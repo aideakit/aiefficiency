@@ -1,6 +1,6 @@
 # AIEFFICIENCY
 
-**AIEFFICIENCY keeps AI coding agents from rerunning tests that already passed, and shows where their test time goes.**
+**AIEFFICIENCY records every test run of your AI coding agents, lets them reuse a passing result instead of repeating it, and shows where their test time goes.**
 
 Version 1.8.2 · Windows · Python 3.11+ · no runtime dependencies · [MIT license](LICENSE)
 
@@ -21,8 +21,19 @@ It works with any AI coding agent that can run a shell command. Everything runs 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/capabilities-dark.svg">
-  <img alt="Six features: a receipt for every check; skips needless repeats; shares results between agents; heavy checks take turns; finds lost time in flaky tests, repeated failures and slow runs; calls AI only when needed." src="docs/images/capabilities-light.svg" width="960">
+  <img alt="Nine features: a receipt for every check; holds needless repeats; agents reuse a passing run or wait for a running one; suggests the next check; heavy checks take turns; brings checks and lessons back after a context reset; spots flaky tests and failures from elsewhere; shows where time went; calls AI only when needed." src="docs/images/capabilities-light.svg" width="960">
 </picture>
+
+| When | What AIEFFICIENCY does |
+| --- | --- |
+| An agent repeats a check that passed | The earlier receipt is returned instead of a new run when the command, folder, files and environment are the same, the run took 15 seconds or more and is less than 6 hours old. The hooks hold only the first repeat, so running the command once more starts a fresh check. `aieff run` reuses the receipt until you add `--force`. |
+| An agent starts a check that is already running | `aieff run` waits for the running check instead of starting a second copy. |
+| An agent has edited files | `aieff plan` lists targeted tests with the reason for each, says when the full suite is needed and which changed files no test covers. |
+| A long check is about to start | It warns when the result may be stale before the run ends, for example while the branch keeps getting new commits. |
+| A check fails | It says when the same failure already appeared on another state of the repository, so the edit is probably not the cause, and when a test looks flaky. |
+| A session resumes or its context is compacted | Through the hooks, a short card brings back the checks that still apply, the checks running now and confirmed lessons from earlier work. |
+| You want to know where the time went | `aieff report --losses` shows waits and other time losses. `aieff report --speed` covers long runs: failures, flaky tests and slowdowns. `aieff report --durations` lists the slowest tests. |
+| An agent process seems stuck | `aieff watchdog scan` reports sustained high CPU, orphaned processes and memory growth. It only observes and never stops a process. |
 
 ## How it works
 
@@ -40,7 +51,7 @@ To turn the Advisor on for a project, add `[speed] agent = true` to its `.aieffi
   <img alt="Three agents need the same 20-minute test run. Without AIEFFICIENCY each runs it: 60 agent-minutes. With it, one run is shared: 20 agent-minutes, 40 minutes saved. Over 30 days on one installation, held repeats saved 8.7 minutes." src="docs/images/savings-light.svg" width="960">
 </picture>
 
-Your savings depend on how often your agents repeat the same check. The [measurements](docs/measurements.md) page has the 30-day figures.
+Your savings depend on how often your agents repeat the same check. The 8.7 minutes in the picture were 0.29% of all check time on that installation. The [measurements](docs/measurements.md) page has the details.
 
 ## A real example
 
@@ -88,10 +99,14 @@ To remove the hooks and the rules block, run `python -I -B bin\aieff.py uninstal
 | Command | What it does |
 | --- | --- |
 | `aieff run -- <test command>` | Runs a check and records a receipt |
-| `aieff result --list` | Lists recent receipts and whether each one still applies |
-| `aieff wait 42` | Waits for check 42 to finish |
+| `aieff run --background -- <test command>` | Starts the check and returns its receipt number at once |
+| `aieff wait 42` | Waits for check 42 to finish, without polling |
+| `aieff result 42` | Shows the outcome of check 42 and whether it still applies to the current files |
+| `aieff result --list` | Lists recent receipts of the project |
 | `aieff plan` | Suggests the next check: a targeted one or the full suite |
+| `aieff slot` | Shows which heavy check holds the machine and who waits |
 | `aieff report --speed --run 42` | Shows where the time of run 42 went |
+| `aieff report --losses --days 7` | Shows waits and other time losses of the last week |
 
 Use the receipt number your run printed in place of `42`. When you need a fresh run, for example after a database or a network service changed, use `aieff run --force -- <command>`. All commands are in the [CLI reference](docs/cli.md).
 
