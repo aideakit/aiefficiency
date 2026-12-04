@@ -2,7 +2,7 @@
 
 **AIEFFICIENCY keeps AI coding agents from rerunning tests that already passed, and shows where their test time goes.**
 
-Version 1.8.1 · Windows · Python 3.11+ · no runtime dependencies · [MIT license](LICENSE)
+Version 1.8.2 · Windows · Python 3.11+ · no runtime dependencies · [MIT license](LICENSE)
 
 [Install](#install) · [Setup guide](docs/setup.md) · [Commands](#everyday-commands) · [Real example](#a-real-example) · [Changelog](CHANGELOG.md)
 
