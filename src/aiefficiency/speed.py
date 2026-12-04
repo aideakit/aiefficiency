@@ -314,6 +314,15 @@ def _m(seconds) -> str:
     return "—" if seconds is None else _f(seconds / 60)
 
 
+def _dur(seconds) -> str:
+    """A span with its unit: seconds under a minute, else minutes (1.8.2: an early stop of 1.8 s read "0.0 min")."""
+    if seconds is None:
+        return "—"
+    if seconds < 60:
+        return f"{_f(seconds, 1)} s" if seconds < 10 else f"{seconds:.0f} s"
+    return f"{_m(seconds)} min"
+
+
 def _short(test: str) -> str:
     return test.split("::")[-1][:60]
 
@@ -324,7 +333,7 @@ def _early_stop_text(e: dict) -> str:
     rest = (f" Runs without first-failure timestamps: {e['without_timing']}. JUnit order estimates only the share "
             "of tests run." if e.get("without_timing") else "")
     if e.get("runs"):
-        return (head + f"Up to {_m(e['saved_s'])} min across failed runs "
+        return (head + f"Up to {_dur(e['saved_s'])} across failed runs "
                 f"#{', #'.join(map(str, e['runs']))} from receipt timings. In-flight tests can reduce the savings." + rest)
     return head + "These receipts lack first-failure timing for the pytest step (`first_failure_s`, `after_first_failure_s`)."
 
@@ -366,8 +375,8 @@ def render_markdown(a: dict, title: str = "", agent: str | None = None, agent_no
     for x in a["red"]:
         names = ", ".join(_short(t) for t in x["failed"]) + (" …" if x["failed_count"] > len(x["failed"]) else "")
         if x.get("after_first_fail_s") is not None:
-            first = (f" The first failure came {_m(x['first_fail_s'])} min into pytest. The step ran for another "
-                     f"{_m(x['after_first_fail_s'])} min (receipt timing)."
+            first = (f" The first failure came {_dur(x['first_fail_s'])} into pytest. The step ran for another "
+                     f"{_dur(x['after_first_fail_s'])} (receipt timing)."
                      + (" This run already used fail-fast." if x.get("fail_fast") else ""))
         elif x.get("first_fail_share_pct") is not None:
             first = f" The first failure appears after ~{_f(x['first_fail_share_pct'], 0)}% of tests in JUnit record order."

@@ -2,6 +2,11 @@
 
 Versions use `x.y.n` with `n` from 0 to 9.
 
+## 1.8.2
+
+- Speed reports show early-stop times under a minute in seconds. A run that stopped 1.8 s after its first failure used to read "Up to 0.0 min"; it now reads "Up to 1.8 s". Times of a minute or more stay in minutes.
+- To update from 1.8.1, pull the new sources and run `python -I -B bin\aieff.py deploy`. The hooks and the rules block do not change, so `install` is not needed.
+
 ## 1.8.1
 
 - Long-check speed reports use `first_failure_s` and `after_first_failure_s` from the project receipt's pytest step to estimate the time an early stop might avoid. Earlier receipts can still provide an estimate based on JUnit ordering.

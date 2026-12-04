@@ -379,6 +379,16 @@ def test_the_report_prices_an_early_stop_from_the_receipt_timing(tmp_path):
     assert "Runs without first-failure timestamps: 1." in text, text
 
 
+def test_short_early_stop_times_read_in_seconds():
+    """1.8.2: a red run stopped 1.766 s after its first failure, and the report said "Up to 0.0 min"."""
+    from aiefficiency import speed
+
+    assert (speed._dur(1.766), speed._dur(2.332), speed._dur(42.4), speed._dur(480.0)) == ("1.8 s", "2.3 s", "42 s",
+                                                                                           "8.0 min")
+    text = speed._early_stop_text({"runs": [7], "saved_s": 1.8, "without_timing": 0})
+    assert "Up to 1.8 s across failed runs #7 from receipt timings" in text, text
+
+
 def test_a_failed_advisor_is_reported_and_a_running_job_leaves_a_mark(tmp_path, monkeypatch):
     from aiefficiency import paths, speed_agent
 
