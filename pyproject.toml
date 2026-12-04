@@ -1,0 +1,21 @@
+[project]
+name = "aiefficiency"
+version = "1.8.1"
+description = "Efficiency signals for coding agents (Claude Code, Codex): check receipts (run, wait, reuse, plan), hold repeated checks on unchanged state, flag no-progress repeats, keep confirmed lessons."
+requires-python = ">=3.11"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-xdist>=3.8.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = ["real_verdict: test the full verdict path, including the optional adapter when available"]
+
+[tool.ruff]
+line-length = 140
+src = ["src"]

@@ -1,0 +1,166 @@
+# Architecture
+
+AIEFFICIENCY is one Python package (`src/aiefficiency`, standard library only) used in two ways: as a hook process that Claude Code and Codex start for their events, and as the `aieff` command line. Both read and write one SQLite database shared by all sessions, agents and projects on the machine.
+
+## Principles
+
+- **Local verification and analytics.** Hooks, receipt matching and speed calculations use deterministic rules over local inputs. An optional background Advisor uses Claude Code only when enabled for the project.
+- **Fail open.** Any error inside a hook is logged and the hook exits silently with code 0. A guard armed before the payload is read ends any hook call after 6 s. The agent's command is never rewritten or wrapped.
+- **Only proven outcomes.** A run counts as passed only when the runner's summary or the command's own exit code proves it. Everything else is failed, not proven, interrupted or lost.
+- **A stored result is never passed off as a new run.** A held repeat says when and by whom the result was produced and asks the agent to report it that way.
+- **Hooks run a deployed release.** The repository sources can be edited, or even broken, without affecting running sessions until `deploy`.
+- **Minimal global footprint.** Hook entries in the clients' settings and one managed block in their global instruction files, generated from one source. AIEFFICIENCY never writes Codex trust state and never edits a project's own rules except on an explicit `aieff rules connect`.
+- **Hooks are kept only where data shows a net gain.** For example, hooks after file reads were dropped because identical re-reads were 8 of 8,690 in three weeks of the author's transcripts, while each hook call would have cost about 75 ms.
+
+## Components
+
+```mermaid
+flowchart TB
+    subgraph clients["Clients"]
+        CC["Claude Code"]
+        CX["Codex"]
+    end
+    subgraph runtime["runtime/"]
+        HL["aieff_hook.py<br/>stable hook launcher"]
+        CL["aieff.py, aieff.cmd, aieff<br/>stable CLI launchers"]
+        CUR["current<br/>active and previous release"]
+        REL["releases/version-time-hash/<br/>copied package"]
+    end
+    subgraph state["state/"]
+        DB[("aieff.sqlite3")]
+        OUT["out/project/run-N.log"]
+        LES["projects/id/lessons.jsonl"]
+        BAK["backups/"]
+    end
+    REPO["src/aiefficiency<br/>repository sources"] -- "aieff deploy" --> REL
+    CC -- "events" --> HL
+    CX -- "events" --> HL
+    AG["agent shell"] -- "aieff run / result / wait" --> CL
+    HL --> CUR --> REL
+    CL --> CUR
+    REL --> DB
+    REL --> OUT
+    REL --> LES
+    GL["knowledge/lessons.jsonl<br/>global lessons"] --> REL
+
+    classDef agent fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
+    classDef core fill:#ede9fe,stroke:#7c3aed,color:#3b0764
+    classDef store fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef project fill:#fef3c7,stroke:#d97706,color:#78350f
+    class CC,CX,AG agent
+    class HL,CL,CUR,REL core
+    class DB,OUT,LES,BAK,GL store
+    class REPO project
+    style clients fill:transparent,stroke:#0284c7,stroke-dasharray:5 4
+    style runtime fill:transparent,stroke:#7c3aed,stroke-dasharray:5 4
+    style state fill:transparent,stroke:#16a34a,stroke-dasharray:5 4
+```
+
+| Part | Role |
+|---|---|
+| Hook launcher `runtime/aieff_hook.py` | The only path written into client settings. It reads `runtime/current`, puts the active release on `sys.path` and runs it. Its text never changes, so Codex approvals survive updates. |
+| CLI launchers `runtime/aieff.py`, `aieff.cmd`, `aieff` | The same for the command line, in forms that work in PowerShell, cmd and Git Bash. |
+| Releases `runtime/releases/<version>-<time>-<hash>/` | Copies of the package published by `deploy`. `runtime/current` names the active and the previous release with the state folder each one uses; `rollback` swaps them. A release with a newer database schema gets its own copy of the state, so the previous release can still run on the old one. |
+| State `state/` | `aieff.sqlite3` (WAL mode, short busy timeout), check logs, project lessons, backups, error logs. |
+| Global lessons `knowledge/lessons.jsonl` | Lessons confirmed for all projects. |
+| Managed rules block `rules/agent_rules_block.md` | Written into `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` by `install`. |
+
+The database records only what AIEFFICIENCY itself observes: verification runs and receipts (`runs`), signals, repeat streaks, per-context counters, per-test results (`tests`, `run_meta`) and hook timings (`perf`). Rows older than the retention period (30 days) are removed by a cleanup that runs at most once a day from `SessionStart`, or by `aieff gc`. Per-test rows of passing tests are kept for 2 days (7 days for slow ones); failures and skips for 30 days; all rows of a test that ever failed are kept.
+
+## What happens on a shell command
+
+```mermaid
+sequenceDiagram
+    participant A as Agent
+    participant C as Client (Claude Code or Codex)
+    participant H as Hook (deployed release)
+    participant DB as state/aieff.sqlite3
+    A->>C: run "uv run pytest -q | tail -20"
+    C->>H: PreToolUse (command, cwd, session, agent)
+    H->>H: is it a check? key = "uv run pytest -q" (window stripped)
+    H->>H: project snapshot + environment signature
+    H->>DB: newest finished run of this key, folder, snapshot, environment
+    alt passed, took 15 s or more, still fresh, first repeat by this agent
+        DB-->>H: run #42, PASSED, 48 s, by a subagent
+        H-->>C: deny, reason = earlier outcome, author, output tail
+        C-->>A: [AIEFFICIENCY] Held a repeat run ...
+    else anything else
+        H-->>C: allow (silent, or one line of advice)
+        C->>C: runs the command
+        C->>H: PostToolUse / PostToolUseFailure (output, exit code if any)
+        H->>H: judge the outcome, read JUnit or the runner's receipt
+        H->>DB: record run, per-test results, signals
+        H-->>C: optional advice (same failure, shared cause, flaky test)
+    end
+```
+
+1. **Normalise the event** (`events.py`). Claude Code and Codex payloads become one `Event`: client, session, agent, tool kind (shell, wait, read, edit), phase (pre, post, post-failure, session start, compaction, subagent start), command, working folder, output. For Codex, the environment that Codex imposes on every shell command is applied while the event is processed, so the receipt describes the environment the command really ran in.
+2. **Classify the command** (`classify.py`). Is it a verification command? The key drops output windows (`| tail -n N`, `| Select-Object -Last N`, `2>&1`) in their own shell, verbosity flags and known output-only options, and keeps everything else. A check mixed with other steps, a redirected check and a command with `cd` in the middle are not keyed.
+3. **Find the scope** (`roots.py`, `fingerprint.py`). The project root, then a bounded snapshot: with git, HEAD plus the changed, untracked and relevant ignored files (sizes, times and blob ids, so an unchanged file is not read); without git, a folder walk of at most 20,000 files and 1.5 s. The environment signature covers the program, its virtual environment or `node_modules`, sources linked from outside the project and the variables that runner reads.
+4. **Decide** (`detectors.py`). Hold, advise or stay silent. The hold is a `PreToolUse` denial whose reason the model reads; advice is `additionalContext`.
+5. **Record** (`detectors.py`, `verdict.py`, `results.py`, `signals.py`). After the command: the outcome (only when proven), the snapshot before and after, the output tail and a masked log; per-test results from JUnit or the project's runner receipt; signals for long checks.
+
+`aieff run` (`checkrun.py`) follows the same rules but writes the receipt itself, without a client event: it starts the command in a Windows Job Object with kill-on-close, writes a masked log, judges the outcome, compares the snapshot before and after, and stores the receipt. That is why background checks and checks started from either client are visible to every agent.
+
+## Modules
+
+| Module | Purpose |
+|---|---|
+| `hook.py` | Hook entry point for both clients; fail-open, 6 s deadline, import-light hot path. |
+| `_record.py`, `_lazy.py` | Keep the hot path import-light: a frozen record class without `dataclasses`, and a module name that is imported on first use. |
+| `events.py` | Normalises Claude Code and Codex hook payloads into one `Event`. |
+| `classify.py` | Recognises verification commands and builds their keys. |
+| `detectors.py` | Per event: hold a repeat, add advice, or stay silent. |
+| `fingerprint.py` | Bounded snapshots of the working tree and the environment signature of a check. |
+| `roots.py` | Finds the project root of a working folder. |
+| `config.py` | Reads `.aiefficiency.toml`. |
+| `verdict.py` | Decides the outcome of a run: pass only when proven. |
+| `checkrun.py` | Receipts: `aieff run`, `result`, `wait`, `cancel`. |
+| `procwin.py` | Process helpers: liveness with PID-reuse protection, waiting on a process, kill-on-close jobs (Windows via ctypes on kernel32; process groups elsewhere). |
+| `results.py` | Reads per-test results (JUnit, the project's runner receipt) once a check ends. |
+| `project_receipts.py` | Reads finished receipts of an external project runner (`scripts/run_checks.py` format) for reports. |
+| `machine_slot.py` | Coordinates participating heavy checks through an OS-backed lock and a queue. |
+| `speed.py`, `speed_agent.py` | Build long-check speed reports and schedule the optional read-only Advisor. |
+| `losses.py` | Reads existing local transcripts and receipts to measure waits and surface possible losses. |
+| `backup.py` | Takes local SQLite and project lesson backups. |
+| `signals.py` | Shared-cause, flaky-test and "stale before it ends" signals; advice only. |
+| `plan.py` | `aieff plan`: changed files, targeted checks, reasons to widen, uncovered files. |
+| `execution_advice.py` | The preflight part of `aieff plan`: running checks with the same inputs, overlaps with linked worktrees. |
+| `delegation_advice.py` | Before a Claude Code subagent starts: tells the lead about a receipt for a check named in the brief. |
+| `startup.py` | The session-start and post-compaction card. |
+| `project_rules.py` | `aieff rules check\|connect`: one source of project rules for both clients. |
+| `lessons.py` | Lessons: append-only JSONL, project and global scope. |
+| `messages.py` | The short texts agents see. |
+| `redact.py` | Masks common secret forms before command text or output is stored. |
+| `store.py` | SQLite store: schema, retention, cleanup. |
+| `report.py`, `session_report.py`, `repository_report.py`, `period_summary.py`, `never_run.py` | Read-only reports over the same data. |
+| `attribution.py` | Which client, session and subagent an event or receipt belongs to; `unknown` when it cannot be proven. |
+| `watchdog.py` | Observe-only watchdog of agent processes (Windows). |
+| `install.py` | Install, check and remove hooks and the rules block; deploy and roll back releases. |
+| `runtime_launch.py`, `runtime_state.py` | Release selection for the launchers; separate state copies for releases with different database schemas. |
+| `paths.py` | Locations of the program, the runtime and the state. |
+| `cli.py` | The `aieff` command line. |
+
+## Design decisions and the data behind them
+
+These decisions were made from the author's transcripts, A/B rounds and live probes in Claude Code and Codex on Windows. The numbers describe that data, not a general benchmark.
+
+- **Exact repeats are rare, waiting is not.** In three weeks of transcripts (540 Claude Code sessions, 147 Codex sessions, 118 thousand tool calls), exact repeats of a check with no edit in between were 5 of 3,976 runs, and 0 across sessions. The main repeated waste was waiting: 31 series of identical waits in Codex. This moved the focus from holds alone to receipts and single waits.
+- **The outcome comes from the summary line, not the exit code.** Agents almost always append `| tail -n N` or `; echo EXIT=$?`, so the exit code the client sees is that of `tail` or `echo`. Trusting it would record false passes; two such false records were observed before the rule was changed.
+- **Output windows are the same check.** In the first A/B round, a developer and a reviewer wrote the same check as `| tail -n 15` and `| tail -20`, and nothing was held. The key now strips such windows (at most four, in their own shell; stripping more was quadratic on long command lines).
+- **A 15-second threshold.** A held call costs the agent an extra model turn (5–8 s plus re-reading context), so short checks are cheaper to repeat.
+- **One Claude Code handler per event, without `if` filters.** A live probe showed that Claude Code runs every matching `if` handler as its own process, and all of them for a command it cannot split. With 16 keyword handlers the hook ran 2.3 times per shell command on average (3,918 launches for 1,681 commands in one day); one handler runs exactly once.
+- **The session card shows only what an agent cannot cheaply learn.** The first card included git state and the last log entry; a comparison showed no saved step or second, because agents read them anyway. The default card now holds only the project-rules gap and checks that still hold.
+- **Documents count, logs do not.** A changed document cancels reuse even for a check that does not read documents: an extra run is cheaper than trusting a stale result.
+- **"Access denied" is not "ended".** In the Codex sandbox, opening a process started outside it fails. A process counts as ended only when its PID is gone from the process list; otherwise its state is unknown and the receipt is left as it is.
+- **Receipt author from the process tree.** When both clients' environment variables are present (Codex started from a Claude Code shell, or the reverse), the client is the nearest agent process among the command's parents; without that evidence the receipt says `ambiguous` instead of guessing.
+- **Stale-before-it-ends is advice only.** On a busy day 13 of 15 long checks became stale within an hour with or without the advice, so the signal cannot separate those runs from the rest; it is shown once per check, branch and state.
+- **Watchdog: age plus CPU is not a hang.** On a labelled set, "old and busy" found 1 of 4 hangs with 2 false alarms in 3; "outlived its verified parent by 30 s" found 3 of 4 with no false alarms in 3. Only the second became a warning.
+
+## Limits of the design
+
+- Databases, network services and most environment variables are outside both the snapshot and the environment signature.
+- Codex passes no exit code to hooks and sends no event for a command that went to the background.
+- The snapshot compares files at the start and end of a run; a change that is reverted in between is not seen.
+- `aieff plan` matches tests statically.
+- Watchdog thresholds other than the CPU and orphan rules have no calibration data.

@@ -1,0 +1,12 @@
+# Created by `aieff install` / `aieff deploy`: deployed releases and working data of this installation
+/runtime/
+/state/
+# Global lessons confirmed on this machine (`aieff lesson promote` + `confirm`)
+/knowledge/
+
+# Python and tools
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/

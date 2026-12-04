@@ -1,0 +1,54 @@
+# Changelog
+
+Versions use `x.y.n` with `n` from 0 to 9.
+
+## 1.8.1
+
+- Long-check speed reports use `first_failure_s` and `after_first_failure_s` from the project receipt's pytest step to estimate the time an early stop might avoid. Earlier receipts can still provide an estimate based on JUnit ordering.
+- The project runner adapter recognizes `run_checks --full --fail-fast` and keeps partial receipts out of ordinary full-run comparisons and validity checks.
+- Public installations keep the model-based Advisor off until a project enables it. The CLI uses a portable, built-in read-only prompt and tool list.
+- The machine slot uses a neutral default lock name. External compatible runners can use `AIEFF_MACHINE_LOCK` and explicitly declare that their `run_checks` wrapper owns the slot.
+- The managed rules block asks agents to connect a project on first use: in a project with tests and no `.aiefficiency.toml`, the agent creates the file from the setup guide, adds `.check-results/` to `.gitignore` and tells the user.
+- Run `python -I -B bin\aieff.py install --dry-run` and then `install` with the same launcher when upgrading from 1.5.6. This refreshes both the runtime and the managed rules. Review any changed Codex hook registrations in `/hooks`.
+
+## 1.7.4 through 1.8.0
+
+- Added the machine slot for participating heavy checks, daily state backups, improved project receipt correlation and diagnostics for hook deadlines and stopped checks.
+- Added local loss and speed reports, worker replay estimates and background speed analysis. The optional Advisor looks for new unexpected failed checks or comparable slowdowns and follows per-repository rate limits.
+- Added `aieff mark expected-red` support to the speed workflow so deliberate failures can be excluded from Advisor triggers.
+
+## 1.5.7 through 1.7.3
+
+- Improved recognition of shell wrappers, quoting and pipelines, and strengthened Git snapshot checks for index and file changes.
+- Added targeted-first guidance, measured wait and stalled-run reporting, long-check duration notices, loss analysis and SQLite backups.
+
+## 1.5.6 (2026-12-02)
+
+A cheaper hook process for ordinary shell commands. Advice, holds and stored data are unchanged; the hook set and the rules block did not change, so `deploy` is enough and `install` is not needed.
+
+- The hooks before and after an ordinary command (Claude Code, Codex, and Claude Code's `PostToolUseFailure`) no longer import modules they never use: `dataclasses` with `inspect`, `subprocess`, `shutil`, `uuid` and `procwin` with `ctypes`. Together these took about 28 ms of a 113 ms hook call (`python -X importtime`).
+- `_record.frozen_record` replaces `@dataclass(frozen=True)` for `RunChecksInvocation`, `Actor` and `CheckInputs`; it gives `__init__` with defaults, equality, hashing, `repr`, immutability and `__match_args__`, and nothing else from `dataclasses`.
+- `_lazy.lazy_module` binds `shutil`, `subprocess` and `procwin` in `checkrun.py` and `subprocess` in `fingerprint.py`, and imports them on first use; `uuid` is imported inside `cancel`. A check still loads `subprocess` at its first git call.
+- Paired bench against 1.5.5 (20 alternating runs, median): after an ordinary command 25–29 ms faster, before it 14 ms faster, check hooks and session start about 10 ms faster. That is about 22% less per ordinary command, or about 2,150 s over 30 days at the author's command rate. Held repeats still save less time than the hooks cost.
+- One database transaction per post event, which would have saved about 5 ms more, was tried and not taken: with 3 to 8 hooks writing at once it lost every write of 1 to 4 events out of 240 (`database is locked` after 2 s) and made other writers wait longer.
+- New test file `tests/test_hook_import_cost.py`.
+
+## 1.5.5 (2026-12-02), first public release
+
+The first public version. Compared with the author's private 1.5.5 it differs only in what makes it portable:
+
+- `install` writes the Python that runs it into the hook commands (`pythonw.exe` next to it on Windows) instead of a fixed interpreter path; `AIEFF_PYTHONW` still overrides it.
+- The optional external helper tools (a stricter test-verdict parser and ChangeCheck for `aieff plan`) are used only when `AIEFF_TOOLS_ROOT` points to them.
+- The managed rules block links to `docs/usage.md` of the installation (`{AIEFF_HOME}` is filled in by `install`) and no longer mentions the author's maintenance agent.
+- `bin/aieff.cmd` uses `python` from `PATH`, or `AIEFF_PYTHON`.
+- Documentation rewritten in English: `README.md` and `docs/`. The README reports measured results (30 days of use, hook speed of 1.4.5 against 1.5.1) with charts in `docs/images/`.
+- Test files named by topic (for example `test_busy_state_database.py`) instead of by the audit or review that added them; sample paths in tests and comments no longer come from the author's machine. The tests themselves are unchanged.
+
+## How the features arrived
+
+- **1.0**: hold a repeated check on unchanged files; no-progress advice for the same failure or the same output; lessons.
+- **1.1**: the session-start card; one source of project rules (`aieff rules check|connect`).
+- **1.2**: check receipts (`aieff run`, `result`, `wait`, `cancel`, `plan`); environment signature; the optional Codex `wait_agent` hook; one Claude Code handler per event instead of keyword-filtered handlers (1.2.10).
+- **1.3**: per-test results and long-check signals (shared cause, flaky test, stale before it ends, durations).
+- **1.4**: session, repository and period reports; `aieff context`; plan preflight; the process watchdog; advice to the lead before a Claude Code subagent starts; bounded storage of per-test results.
+- **1.5**: holds work without per-project input declarations for direct calls of known runners; faster git snapshots; fewer false holds (git-ignored inputs, pytest cache settings, sources linked from outside the project, shell-aware output windows); the Codex shell environment is part of a Codex receipt.

@@ -1,0 +1,1741 @@
+"""Check receipts: run a check once and keep a receipt that any agent can rely on later.
+
+`aieff run -- <command>` runs a check (tests, build, lint) in the foreground, or with --background detached
+from the calling tool call, and records a receipt in the shared `runs` table:
+
+- outcome: pass only when proven (runner summary or the command's own exit code), else fail, unknown,
+  interrupted, or lost (the runner process ended without writing a result);
+- provenance: client and session that started it, project root and folder, start and end time, duration;
+- scope: the project state it ran on (fingerprint at start) and whether files changed while it ran;
+- the full log (masked), its last lines, and an optional label/scope given by the caller.
+
+The hooks treat these receipts like the runs they record themselves, so a repeat of the same check on the same
+state is held for any agent, and an identical check that is still running is pointed out instead of started
+twice. `aieff result`, `aieff wait` and `aieff cancel` read, await and stop a receipt from any session,
+subagent or client. Reading or waiting never writes a new receipt; an intentional independent repeat is
+`aieff run --force`.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import sys
+import threading
+import time
+from collections import deque
+
+from . import classify, config, store
+from ._lazy import lazy_module
+from .paths import cwd_key
+from .redact import named_values, redact
+
+# Needed only to start, watch or stop a process; a hook process that does none of that never imports them.
+shutil = lazy_module("shutil")
+subprocess = lazy_module("subprocess")
+procwin = lazy_module(f"{__package__}.procwin")  # ctypes
+
+LOG_CAP_BYTES = 64 * 1024 * 1024        # beyond this the log keeps its head and notes the cut
+FINAL_REDACT_MAX = 8 * 1024 * 1024      # whole-log masking pass (multi-line secrets) up to this size
+JUDGE_TAIL_BYTES = 512 * 1024
+TAIL_LINES = 20
+TAIL_CHARS = 2000
+LABEL = {"pass": "PASSED", "fail": "FAILED", "unknown": "FINISHED, outcome not proven",
+         "interrupted": "INTERRUPTED", "lost": "UNKNOWN: its runner ended without recording a result",
+         "incomplete": "INCOMPLETE", "running": "RUNNING"}
+RECEIPT_VERSION = 3
+EXIT = {"pass": 0, "fail": 1, "error": 2, "running": 3, "stale": 4, "other": 5, "timeout": 124}
+# Several receipts (aieff wait A B): the first code present in this order wins, so a failure is never masked.
+_EXIT_PRECEDENCE = (EXIT["fail"], EXIT["other"], EXIT["running"], EXIT["stale"], EXIT["pass"])
+
+# Keep annotations bound to their receipt even if a restored or repaired database reuses an integer ID.
+_EXPECTED_RED_KEY = "printf('%!.26g', r.t_start)"
+_EXPECTED_RED_MATCH = (
+    "s.type='expected_red' AND s.run_id=r.id AND s.project IS r.project AND s.client IS r.client "
+    f"AND s.session IS r.session AND s.key={_EXPECTED_RED_KEY} AND r.t_start IS NOT NULL"
+)
+EXPECTED_RED_JOIN = (
+    " LEFT JOIN signals marked ON r.outcome='fail' AND marked.id=("
+    f"SELECT MAX(s.id) FROM signals s WHERE {_EXPECTED_RED_MATCH} AND s.status='marked') "
+)
+
+
+# --- who and what -----------------------------------------------------------------------------
+
+def identity() -> dict:
+    """Client and session of the agent that runs this command, as one pair from one context.
+
+    Each client sets its own variables for the commands it runs, and a client started from the other one's
+    shell inherits the other's variables too (receipt #83: Codex under Claude Code carried both
+    CLAUDE_CODE_SESSION_ID and CODEX_THREAD_ID). With one client's variables present, that client. With both,
+    the nearest agent process among this command's ancestors decides, and the session comes from that client's
+    own variable (the inner client set it last). No usable chain: "ambiguous" with no session, never the other
+    client's session."""
+    env = os.environ
+    claude = {"client": "claude", "session": env.get("CLAUDE_CODE_SESSION_ID", "")}
+    codex_session = next((env[k] for k in ("CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_CONVERSATION_ID")
+                          if env.get(k)), "")
+    codex = {"client": "codex", "session": codex_session}
+    has_claude = bool(env.get("CLAUDE_CODE_SESSION_ID") or env.get("CLAUDECODE"))
+    has_codex = bool(codex_session) or any(k.startswith("CODEX_") for k in env)
+    if has_claude and has_codex:
+        nearest = _nearest_agent(procwin.ancestor_names())
+        return {"claude": claude, "codex": codex}.get(nearest, {"client": "ambiguous", "session": ""})
+    if has_claude:
+        return claude
+    if has_codex:
+        return codex
+    return {"client": "cli", "session": ""}
+
+
+def _nearest_agent(names: list[str] | None) -> str | None:
+    """claude or codex: the first agent executable up the parent chain (codex.exe, codex-command-runner-*.exe,
+    claude.exe; on other systems the process names codex and claude)."""
+    for name in names or []:
+        base = os.path.splitext(name.lower())[0] if name.lower().endswith(".exe") else name.lower()
+        if base == "codex" or base.startswith("codex-"):
+            return "codex"
+        if base == "claude":
+            return "claude"
+    return None
+
+
+def display_command(argv: list[str]) -> str:
+    return subprocess.list2cmdline(argv) if os.name == "nt" else " ".join(_sh_quote(a) for a in argv)
+
+
+def parse_display_command(text: str) -> tuple[str, ...] | None:
+    """The argv that display_command rendered as this text, or None. The parse counts only when rendering it again gives
+    back exactly this text: display_command is one-to-one, so that argv is the only one with this text (review 1.5.x,
+    P3.2: a stored `aieff run` text with a quoted word such as `-k "a or b"`)."""
+    if not text:
+        return None
+    if os.name == "nt":
+        argv = _split_windows(text)
+    else:
+        import shlex
+
+        try:
+            argv = shlex.split(text)
+        except ValueError:
+            return None
+    if not argv or display_command(argv) != text:
+        return None
+    return tuple(argv)
+
+
+def _split_windows(text: str) -> list[str]:
+    """Words of a Windows command line by the C runtime rules that subprocess.list2cmdline writes for."""
+    args, i, n = [], 0, len(text)
+    while i < n:
+        while i < n and text[i] in " \t":
+            i += 1
+        if i >= n:
+            break
+        word, quoted = [], False
+        while i < n and (quoted or text[i] not in " \t"):
+            c = text[i]
+            if c == "\\":
+                j = i
+                while j < n and text[j] == "\\":
+                    j += 1
+                if j < n and text[j] == '"':
+                    word.append("\\" * ((j - i) // 2))
+                    if (j - i) % 2:
+                        word.append('"')
+                        j += 1
+                else:
+                    word.append("\\" * (j - i))
+                i = j
+            elif c == '"':
+                quoted = not quoted
+                i += 1
+            else:
+                word.append(c)
+                i += 1
+        args.append("".join(word))
+    return args
+
+
+def _sh_quote(a: str) -> str:
+    import shlex
+
+    return shlex.quote(a)
+
+
+def exec_spec(argv: list[str], shell: bool, cwd: str | None = None) -> tuple[list[str] | str, bool]:
+    """What to start and whether its exit code is the check's own (no shell pipeline around it)."""
+    if shell:
+        text = " ".join(argv)
+        trusted = classify_exit_reliable(text)
+        if os.name == "nt":
+            return f'cmd.exe /d /s /c "{text}"', trusted
+        return ["/bin/sh", "-c", text], trusted
+    name = argv[0]
+    if cwd and os.path.dirname(name):
+        exe = os.path.abspath(os.path.join(cwd, name))
+    else:
+        exe = shutil.which(name) or name
+    if os.name == "nt" and os.path.splitext(exe)[1].lower() in (".cmd", ".bat"):
+        # Batch files run through cmd.exe; quote the whole line the way cmd /s expects.
+        return f'cmd.exe /d /s /c "{subprocess.list2cmdline([exe, *argv[1:]])}"', True
+    return [exe, *argv[1:]], True
+
+
+def classify_exit_reliable(text: str) -> bool:
+    from .verdict import exit_reliable
+
+    return exit_reliable(text)
+
+
+def _ago(t: float, now: float | None = None) -> str:
+    now = now or time.time()
+    s = max(0, now - t)
+    clock = time.strftime("%H:%M", time.localtime(t))
+    if s < 90:
+        return f"{clock} (just now)"
+    if s < 5400:
+        return f"{clock} ({int(s // 60)} min ago)"
+    if s < 36 * 3600:
+        return f"{clock} ({s / 3600:.0f} h ago)"
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(t)) + f" ({s / 86400:.0f} days ago)"
+
+
+def _dur(ms) -> str:
+    if ms is None:
+        return "?"
+    s = ms / 1000
+    if s >= 120:
+        return f"{s / 60:.1f} min"
+    return f"{s:.0f} s" if s >= 10 else f"{s:.1f} s"
+
+
+def _who(row) -> str:
+    client = row["client"] or "?"
+    sess = (row["session"] or "")[:8]
+    agent = row["agent"] or ""
+    via = "aieff run" if row["source"] == "run" else "hook"
+    who = f"{client}" + (f" session {sess}" if sess else "") + (f" subagent {agent[:8]}" if agent else "")
+    return f"{who} (recorded by {via})"
+
+
+# --- lookup of earlier and running receipts ----------------------------------------------------
+
+def _same_dir(a: str, b: str) -> bool:
+    return cwd_key(a) == cwd_key(b)
+
+
+STARTING_GRACE_S = 60  # a receipt gets its runner's pid within moments of its start; older without one: never started
+
+
+def runner_alive(row) -> bool | None:
+    if row["source"] != "run" or not row["pid"]:
+        return None
+    if row["runner_created_ticks"] is not None:
+        return procwin.alive(row["pid"], created_ticks=row["runner_created_ticks"])
+    live = procwin.alive(row["pid"], row["pid_created"])
+    # A Windows PID without its creation time can establish absence, but cannot identify the original runner.
+    return None if procwin.IS_WIN and row["pid_created"] is None and live is True else live
+
+
+def _starting(row) -> bool:
+    """Recorded by `aieff run`, its runner not registered yet (between the insert and the start of the runner)."""
+    return (row["source"] == "run" and not row["pid"] and row["t_start"] is not None
+            and time.time() - row["t_start"] < STARTING_GRACE_S)
+
+
+def _cancelling(row) -> bool:
+    pending = row["cancel_requested"]
+    return bool(pending and time.time() - float(pending.split(":", 1)[0]) < CANCEL_GRACE_S)
+
+
+def running_same(con, project: str, identity_key: str | None, eff: str, fp_value: str | None,
+                 exclude_id: int = 0, env: str = ""):
+    """Find an equivalent current reservation in this directory before limiting results."""
+    if not (identity_key and fp_value and env):
+        return None
+    rows = con.execute(
+        "SELECT * FROM runs WHERE project=? AND identity_key=? AND cwd_key=? AND receipt_version=? "
+        "AND outcome='running' AND source='run' AND fp_pre=? AND env=? AND env_post IS NULL AND cancel_requested IS NULL "
+        "AND id<>? ORDER BY t_start DESC, id DESC LIMIT 5",
+        (project, identity_key, cwd_key(eff), RECEIPT_VERSION, fp_value, env, exclude_id),
+    ).fetchall()
+    for row in rows:
+        # The hook path calls this too: marking a dead runner lost must never wait for another writer there.
+        row, live = _reconcile_runner(con, row, wait=False)
+        if (row is not None and row["outcome"] == "running" and row["cancel_requested"] is None
+                and row["env_post"] is None and (live is True or _starting(row))):
+            return row
+    return None
+
+
+# --- reading a receipt ---------------------------------------------------------------------------
+
+def mark_expected_red(con, run_id: int, note: str | None = None, *, remove: bool = False) -> dict:
+    """Annotate an existing failure. The write lock serializes repeated marks against each other and GC."""
+    note = redact(note)[:TAIL_CHARS] if note is not None else None
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        row = con.execute(
+            f"SELECT r.*, {_EXPECTED_RED_KEY} AS annotation_key FROM runs r WHERE r.id=?", (run_id,)
+        ).fetchone()
+        if row is None:
+            raise ValueError(f"no recorded check with id {run_id}")
+        if row["outcome"] != "fail" or row["t_start"] is None or not row["project"]:
+            raise ValueError(f"check #{run_id} must be a recorded failure to mark it as expected red")
+        status = "removed" if remove else "marked"
+        now = time.time()
+        changed = con.execute(
+            "UPDATE signals SET status=?, t=?, detail=COALESCE(?, detail) WHERE id IN ("
+            f"SELECT s.id FROM runs r JOIN signals s ON {_EXPECTED_RED_MATCH} WHERE r.id=?)",
+            (status, now, note, run_id),
+        ).rowcount
+        if not changed and not remove:
+            con.execute(
+                "INSERT INTO signals(t,project,client,session,agent,type,key,run_id,status,detail) "
+                "VALUES(?,?,?,?,?,'expected_red',?,?,?,?)",
+                (now, row["project"], row["client"], row["session"], row["agent"], row["annotation_key"],
+                 run_id, status, note),
+            )
+        con.execute("COMMIT")
+    except BaseException:
+        con.execute("ROLLBACK")
+        raise
+    return {"id": run_id, "outcome": row["outcome"], "expected_red": not remove}
+
+
+_OUTCOME_REASON_TEXT = {
+    "background": "The client reported that the check moved to the background.",
+    "interrupted": "The client or runner reported an interruption.",
+    "no_response": "The completion hook carried no tool response.",
+    "no_post_event": "The client sent no completion event within 6 hours.",
+    "no_exit_code": "The client reported a failure without an exit code (denied, rejected or stopped before the end).",
+    "no_final_summary": "The captured check output has no final summary.",
+    "timeout": "The check stopped at its time limit.",
+    "cancelled": "A cancellation was confirmed.",
+    "runner_lost": "The runner ended without recording a result.",
+    "runner_never_started": "The runner never registered.",
+    "unknown": "Outcome reason unknown.",
+}
+
+
+def outcome_reason(row) -> str | None:
+    from .verdict import NO_FINAL_SUMMARY
+
+    outcome, verdict = row["outcome"], row["verdict"]
+    if outcome == "incomplete":
+        return verdict if verdict in ("background", "interrupted", "no_response", "no_post_event", "no_exit_code") \
+            else "unknown"
+    if outcome == "unknown":
+        return "no_final_summary" if verdict == NO_FINAL_SUMMARY else "unknown"
+    if outcome == "interrupted":
+        return verdict if verdict in ("cancelled", "timeout", "interrupted") else "unknown"
+    if outcome == "lost":
+        note = row["note"] or ""
+        if note.endswith("runner process ended without recording a result"):
+            return "runner_lost"
+        if note.endswith("its runner never started"):
+            return "runner_never_started"
+        return "unknown"
+    return None
+
+def mark_lost_if_dead(con, row):
+    """A receipt still 'running' whose runner process is gone: record that its fate is unknown."""
+    return _reconcile_runner(con, row)[0]
+
+
+def _reconcile_runner(con, row, *, wait: bool = True):
+    """Mark a receipt whose runner is gone as lost. wait=False (hook path) tries once without waiting for another
+    writer and leaves the row for the next unlocked reader; wait=True (CLI) waits at most store.BUSY_BUDGET_S."""
+    if row is None or row["outcome"] != "running" or row["source"] != "run":
+        return row, None
+    live = runner_alive(row)
+    if _cancelling(row):
+        return row, live
+    if live is False:
+        note = "runner process ended without recording a result"
+    elif not row["pid"] and row["t_start"] is not None and not _starting(row):
+        note = "its runner never started"
+    else:
+        return row, live
+    sql = ("UPDATE runs SET outcome='lost', t_end=?, note=COALESCE(note,'') || ? "
+           "WHERE id=? AND outcome='running' AND source='run' AND cancel_requested IS ? "
+           "AND pid IS ? AND pid_created IS ? AND runner_created_ticks IS ? AND t_start IS ?")
+    args = (time.time(), note, row["id"], row["cancel_requested"], row["pid"], row["pid_created"],
+            row["runner_created_ticks"], row["t_start"])
+    if wait:
+        store.write_within(con, sql, args)
+    elif not store.write_now(con, sql, args):
+        return row, live
+    # A runner may have registered or completed after the input row was read.
+    current = con.execute("SELECT * FROM runs WHERE id=?", (row["id"],)).fetchone()
+    return current, runner_alive(current) if current is not None and current["outcome"] == "running" else None
+
+
+def _env_detail(when: str, before: str | None, now: str | None) -> str:
+    from . import fingerprint
+
+    what = fingerprint.env_difference(before, now)
+    text = f"declared inputs or the execution environment changed {when}"
+    return f"{text}: {what}" if what else text
+
+
+PROJECT_RECEIPT_NOTE = "project receipt of this run: "  # project_receipts.run_note: the runner's receipt of this run
+IGNORED_PART = ";i="  # the value of a built-in declaration: project snapshot, then the digest of Git-ignored inputs
+
+
+def _base_value(value: str | None) -> str | None:
+    return value.split(IGNORED_PART, 1)[0] if value else value
+
+
+def ignored_changes(before, after) -> list[str]:
+    """Git-ignored inputs that differ between two snapshots of one run (for its note)."""
+    a, b = getattr(before, "git_ignored", {}), getattr(after, "git_ignored", {})
+    return sorted(p for p in a.keys() | b.keys() if a.get(p) != b.get(p) and a.get(p, (0,))[0] != -1 and b.get(p, (0,))[0] != -1)
+
+
+def applicability(row, fp, env: str) -> dict:
+    """Evaluate a finished receipt against the inputs of this invocation or read request."""
+    if row["receipt_version"] != RECEIPT_VERSION or not row["identity_key"]:
+        return {"state": "unknown", "detail": "no current receipt evidence for this command"}
+    if row["fp_pre"] is None:
+        return {"state": "unknown", "detail": f"project state was unknown when it ran ({row['fp_desc'] or '?'})"}
+    if row["fp_post"] != row["fp_pre"]:
+        return {"state": "changed_during", "detail": "project state changed or became unreadable during the check"}
+    if row["env"] and row["env"] != row["env_post"]:
+        return {"state": "env_changed", "detail": _env_detail("during the check", row["env"], row["env_post"])}
+    if not row["env"]:
+        return {"state": "unknown", "detail": f"complete command inputs were unavailable ({row['fp_desc'] or '?'})"}
+    if fp is None or fp.value is None:
+        return {"state": "unknown", "detail": f"current project state unavailable ({fp.note if fp else 'policy or root'})"}
+    if fp.value != row["fp_post"]:
+        if _base_value(fp.value) == _base_value(row["fp_post"]):
+            newest = fp.git_ignored_newest()
+            where = f" (newest: {newest[1]})" if newest and newest[0] / 1e9 > (row["t_end"] or 0) else ""
+            return {"state": "changed_since", "detail": f"a Git-ignored file changed, appeared or was removed since it ran{where}"}
+        return {"state": "changed_since", "detail": f"project files changed since it ran (now: {fp.describe()})"}
+    if not env:
+        return {"state": "unknown", "detail": fp.note or "complete command inputs are unavailable"}
+    if env != row["env_post"]:
+        return {"state": "env_changed", "detail": _env_detail("since the check", row["env_post"], env)}
+    return {"state": "holds", "detail": f"files and declared inputs unchanged since it ran ({fp.describe()})"}
+
+
+def batch_root(cwd, snapshots=None):
+    """Resolve an effective directory once within this read request, including Git ignore policy."""
+    from . import fingerprint
+
+    if snapshots is None:
+        return fingerprint.resolve_root(cwd)
+    key = ("cwd", cwd_key(cwd))
+    if key not in snapshots:
+        snapshots[key] = fingerprint.resolve_root(cwd)
+    return snapshots[key]
+
+
+def _run_scope(cwd, invocation, ambiguous, snapshots=None) -> tuple[str, str]:
+    from . import fingerprint
+
+    target = invocation.target if invocation else None
+    if target:
+        key = ("selected worktree", cwd_key(target))
+        if snapshots is not None and key in snapshots:
+            verified = snapshots[key]
+        else:
+            verified = fingerprint.selected_git_worktree(target)
+            if snapshots is not None:
+                snapshots[key] = verified
+        if verified:
+            return verified, "git"
+    root, kind = batch_root(cwd, snapshots)
+    return root, "unknown" if ambiguous or target else kind
+
+
+def run_scope(cwd: str, command: str, argv: tuple[str, ...] | None = None, *, shell: bool = False) -> tuple[str, str]:
+    """Resolve the check's project scope independently of its execution directory."""
+    invocation, ambiguous = classify._parse_run_checks(command, cwd, None if shell else argv)
+    return _run_scope(cwd, invocation, ambiguous)
+
+
+def shell_scope_command(cwd: str, command: str) -> tuple[str, str]:
+    """Keep the original shell command unless a literal cd && run_checks can be separated."""
+    effective = classify.effective_cwd(cwd, command)
+    prefix, separator, body = command.partition("&&")
+    if not separator or "\r" in command or "\n" in command or (os.name == "nt" and "'" in command):
+        return effective, command
+    words = classify._literal_run_checks_argv(prefix)
+    head = prefix.lstrip().split(maxsplit=1)
+    if not words or not head or (head[0].lower() if os.name == "nt" else head[0]) != "cd":
+        return effective, command
+    switches, path = words[1:-1], words[-1]
+    target = classify._run_checks_path(path, cwd)
+    if len(words) < 2 or not target or not _same_dir(effective, target) or not os.path.isdir(target):
+        return effective, command
+    if os.name == "nt":
+        same_drive = os.path.splitdrive(cwd)[0].lower() == os.path.splitdrive(target)[0].lower()
+        if switches and tuple(s.lower() for s in switches) != ("/d",) or not switches and not same_drive:
+            return effective, command
+    elif switches or path.startswith("-") or os.environ.get("CDPATH") and not os.path.isabs(path):
+        return effective, command
+    invocation, ambiguous = classify._parse_run_checks(body, effective)
+    if body.lstrip().startswith("&") or not (invocation and invocation.target or ambiguous):
+        return effective, command
+    return effective, body.strip()
+
+
+def validity(row, snapshots: dict | None = None, *, built_in: bool = True) -> dict:
+    """built_in=False (session cards): a receipt that rests on the built-in inputs of a project without declarations
+    (audit F-01 route a) is not checked here: a card would compute a project snapshot for every recent receipt in every
+    linked worktree at each session or subagent start. `aieff result` and the hold before a repeat still check it."""
+    if row["outcome"] == "running":
+        return {"state": "running", "detail": "still running"}
+    if row["outcome"] not in ("pass", "fail", "unknown"):
+        return {"state": "not_applicable", "detail": "no result to apply"}
+    if (row["receipt_version"] != RECEIPT_VERSION or not row["identity_key"] or
+            not row["fp_pre"] or row["fp_post"] != row["fp_pre"] or
+            not row["env"] or row["env"] != row["env_post"]):
+        return applicability(row, None, "")
+    if not built_in and not _project_declares_inputs(row["root"], snapshots):
+        return {"state": "unchecked", "detail": "built-in inputs, not checked on this card"}
+    fp, env = receipt_inputs(row, snapshots)
+    return applicability(row, fp, env)
+
+
+def _project_declares_inputs(root: str, snapshots: dict | None) -> bool:
+    policy_key = ("policy", cwd_key(root))
+    if snapshots is not None and policy_key in snapshots:
+        cfg = snapshots[policy_key]
+    else:
+        cfg = config.load(root)
+        if snapshots is not None:
+            snapshots[policy_key] = cfg
+    return bool(cfg.check_inputs)
+
+
+def receipt_inputs(row, snapshots: dict | None = None):
+    """Read current inputs from the exact registered scope of this receipt."""
+    from . import fingerprint
+
+    root = row["root"]
+    cwd = row["cwd"] or root
+    policy_key = ("policy", cwd_key(root))
+    if snapshots is None:
+        cfg = config.load(root)
+    else:
+        if policy_key not in snapshots:
+            snapshots[policy_key] = config.load(root)
+        cfg = snapshots[policy_key]
+    if not cfg.enabled or cfg.error:
+        return None, ""
+    stored = row["cmd_key"] or ""
+    # The argv this receipt ran, when its text gives it back exactly: a declaration without --root covers it, and
+    # its own argv then lacks the --root that selects the worktree.
+    ran = parse_display_command(stored)
+    if ran is not None and command_identity(stored, cwd, ran, "direct") != row["identity_key"]:
+        ran = None
+    called = classify._parse_run_checks(stored, cwd, ran)[0]
+    inputs = _declared_inputs(cfg, root, cwd, row["identity_key"], called) or _receipt_default_inputs(cfg, cwd, row)
+    argv = ran if inputs and ran and inputs in cfg.check_inputs else inputs.argv if inputs else None
+    invocation, ambiguous = classify._parse_run_checks(row["cmd_key"], cwd, argv)
+    effective, kind = _run_scope(cwd, invocation, ambiguous, snapshots)
+    if not _same_dir(root, effective) or row["kind"] != kind:
+        return None, ""
+    key = (cwd_key(root), kind, cfg.fp_ignore)
+    if snapshots is not None and key in snapshots:
+        fp = snapshots[key]
+    else:
+        fp = fingerprint.compute(root, kind, cfg.fp_ignore)
+        if snapshots is not None:
+            snapshots[key] = fp
+    # A receipt with a hashed runner stores the combined value: compare after _input_coverage adds the runner.
+    if fp.value != _base_value(row["fp_pre"]) and _hashed_runner(cwd, invocation, root) is None:
+        return fp, ""
+    return _input_coverage(fp, cfg, cwd, row["cmd_key"], argv, inputs, invocation)
+
+
+def _receipt_default_inputs(cfg, cwd: str, row):
+    """The built-in declaration for a receipt whose command text gives back its identity as a direct call."""
+    if cfg.check_inputs or not cfg.default_inputs or not row["identity_key"]:
+        return None
+    stored = row["cmd_key"] or ""
+    # A summary window counts only in the shell where it works (review 1.5.x, P0.8). A Claude row does not say whether
+    # Bash or PowerShell ran it, nor a Codex row which shell its call named: each family is tried, and only the text whose
+    # identity is the one the hook recorded counts (a window the shell refused kept the window in that identity), so a
+    # fresh windowed receipt is checked again (review 1.5.2, Codex P3.2).
+    for shell in dict.fromkeys((receipt_shell_tool(row), "Bash", "PowerShell")):
+        text = window_variant_base(stored, shell) or stored
+        direct = classify.simple_argv(text)
+        if direct and command_identity(text, cwd, None, "raw") == row["identity_key"]:
+            return _default_inputs(cfg, direct)
+    # An `aieff run` argv with a quoted word (`-k "a or b"`): its stored text is display_command(argv) (P3.2).
+    argv = parse_display_command(stored)
+    if argv and command_identity(stored, cwd, argv, "direct") == row["identity_key"]:
+        return _default_inputs(cfg, argv)
+    return None
+
+
+def receipt_shell_tool(row) -> str:
+    """The shell_tool name for the text of a stored receipt: "codex" for a Codex hook row; "" when the row does not
+    name the shell (a Claude row: Bash or PowerShell; an `aieff run` row runs no shell text)."""
+    return "codex" if (row["source"] or "hook") == "hook" and row["client"] == "codex" else ""
+
+
+def running_applies(row, snapshots: dict) -> bool:
+    if (row["receipt_version"] != RECEIPT_VERSION or not row["identity_key"] or not row["env"] or
+            row["env_post"] is not None or row["cancel_requested"] is not None):
+        return False
+    fp, env = receipt_inputs(row, snapshots)
+    return bool(fp and fp.value and fp.value == row["fp_pre"] and env == row["env"])
+
+
+def tail_of(row, lines: int = TAIL_LINES) -> str:
+    if lines <= 0:
+        return ""
+    path = row["out_file"]
+    if row["outcome"] != "running" and row["out_tail"]:
+        text = row["out_tail"]
+    elif path and os.path.isfile(path):
+        try:
+            with open(path, "rb") as f:
+                f.seek(max(0, os.path.getsize(path) - 64 * 1024))
+                text = f.read().decode("utf-8", "replace")
+        except OSError:
+            text = ""
+    else:
+        text = row["out_tail"] or ""
+    out = "\n".join(text.rstrip().splitlines()[-lines:])
+    return out[-TAIL_CHARS * 2:]
+
+
+def describe(con, row, lines: int = TAIL_LINES, snapshots: dict | None = None, *, reconcile: bool = True) -> dict:
+    if reconcile:
+        row, live = _reconcile_runner(con, row)
+    else:
+        live = runner_alive(row) if row["outcome"] == "running" else None
+    v = validity(row, snapshots)
+    status = row["outcome"]
+    if status == "running" and row["source"] != "run":
+        status = "running_unconfirmed"  # hook-recorded: the client may never send the completion event
+    marked = None
+    if row["outcome"] == "fail":
+        marked = con.execute(
+            "SELECT marked.detail FROM runs r" + EXPECTED_RED_JOIN
+            + "WHERE r.id=? AND r.project IS ? AND r.t_start IS ? AND marked.id IS NOT NULL",
+            (row["id"], row["project"], row["t_start"]),
+        ).fetchone()
+    item = {
+        "id": row["id"], "status": status, "outcome": row["outcome"], "how": row["verdict"] or "",
+        "outcome_reason": outcome_reason(row), "expected_red": marked is not None,
+        "expected_red_note": (marked["detail"] or "") if marked is not None else "",
+        "exit_code": row["exit_code"], "command": row["cmd_key"], "cwd": row["cwd"], "root": row["root"],
+        "started": row["t_start"], "ended": row["t_end"], "duration_ms": row["duration_ms"],
+        "by": {"client": row["client"], "session": row["session"], "agent": row["agent"],
+               "source": row["source"] or "hook", "role": row["agent_role"] or "unknown",
+               "surface": row["surface"] or "unknown", "task_id": row["task_id"] or "unknown",
+               "turn_id": row["turn_id"] or "unknown", "tool_use_id": row["tool_use_id"] or "unknown"},
+        "label": row["label"] or "", "scope": row["scope"] or "", "background": bool(row["bg"]),
+        "note": row["note"] or "", "runner_alive": live,
+        "project_state_at_start": row["fp_desc"] or "", "validity": v,
+        "log": row["out_file"] or "", "tail": tail_of(row, lines), "signals": _signal_lines(con, row["id"]),
+    }
+    if row["outcome"] == "running":
+        item["wait_reason"] = _wait_reason(row, live)
+        if item["wait_reason"] == "runner_active" and not row["child_pid"]:
+            ahead = _machine_slot_ahead(row)
+            if ahead is not None:
+                item["wait_reason"], item["machine_slot"] = "machine_slot", ahead
+    return item
+
+
+def _machine_slot_ahead(row) -> str | None:
+    """Who is ahead when this receipt's runner waits for the machine slot (its live ticket in the queue), else None."""
+    try:
+        from . import machine_slot
+
+        ahead = machine_slot.waiting_for(row["pid"])
+    except Exception:  # noqa: BLE001 - a display detail never hides the receipt
+        return None
+    return None if ahead is None else machine_slot.describe(ahead)
+
+
+def _wait_reason(row, live: bool | None) -> str:
+    if row["source"] != "run":
+        return "unknown"
+    if _cancelling(row):
+        return "cancellation_pending"
+    if _starting(row):
+        return "runner_starting"
+    return "runner_active" if live is True else "unknown"
+
+
+def wait_reason_text(reason: str, ahead: str = "") -> str:
+    if reason == "machine_slot":
+        return ("The check has not started: it waits for the machine slot (heavy checks run one at a time on this "
+                f"computer; light checks are not held). Ahead of it: {ahead or 'another heavy run'}.")
+    return {
+        "runner_active": "The check runner is alive. Progress is unknown.",
+        "runner_starting": "Waiting for the check runner to register.",
+        "cancellation_pending": "A cancellation request is pending.",
+        "unknown": "Wait reason unknown.",
+    }[reason]
+
+
+def _signal_lines(con, run_id: int) -> list[str]:
+    try:
+        from . import signals
+
+        return signals.note_lines(signals.notes_of(con, run_id))
+    except Exception:  # noqa: BLE001 - an older database or a broken note must not hide the receipt
+        return []
+
+
+def render(d: dict, now: float | None = None) -> str:
+    now = now or time.time()
+    head = LABEL.get(d["outcome"], d["outcome"].upper())
+    if d["status"] == "running_unconfirmed":
+        head = "NO RESULT YET (hook-recorded; the client may not report its end, e.g. a command moved to the background)"
+    reason = d.get("outcome_reason")
+    how = f" ({d['how']})" if d["how"] and d["outcome"] in ("pass", "fail", "unknown", "interrupted") else ""
+    if reason == "no_final_summary":
+        how = ""  # The outcome reason restates this exact verdict evidence.
+    lines = [f"[AIEFFICIENCY] check #{d['id']}: {head}{how}"]
+    if reason:
+        lines.append(_OUTCOME_REASON_TEXT[reason])
+    if d.get("expected_red"):
+        evidence = d.get("expected_red_note")
+        lines.append(f"Marked as expected red: {evidence}" if evidence else "Marked as expected red.")
+    lines.append(f"command: {d['command']}   (in {d['cwd']})")
+    if d["label"] or d["scope"]:
+        lines.append("label/scope: " + " | ".join(x for x in (d["label"], d["scope"]) if x))
+    by = f"{d['by']['client'] or '?'}" + (f" session {d['by']['session'][:8]}" if d["by"]["session"] else "")
+    if d["by"]["agent"]:
+        by += f" subagent {d['by']['agent'][:8]}"
+    if d["outcome"] == "running":
+        lines.append(f"started {_ago(d['started'], now)} by {by}, running {_dur((now - d['started']) * 1000)}")
+        lines.append(wait_reason_text(d["wait_reason"], d.get("machine_slot", "")))
+    else:
+        lines.append(f"ran {_ago(d['started'], now)}, took {_dur(d['duration_ms'])}, by {by}"
+                     + (" in the background" if d["background"] else ""))
+    lines.append(f"project state at start: {d['project_state_at_start']}")
+    v = d["validity"]
+    word = {"holds": "HOLDS for the current files", "changed_since": "does NOT describe the current files",
+            "changed_during": "does not describe a single state", "unknown": "validity unknown",
+            "env_changed": "does NOT describe the current environment",
+            "running": "", "not_applicable": ""}[v["state"]]
+    if v["state"] == "unknown" and PROJECT_RECEIPT_NOTE in d["note"]:
+        # The project's receipt confirms this run's verdict; only reuse for the current files stays unverified
+        # (a multi-agent test series lead, 04.12.2026: "validity unknown" beside a confirmed GREEN or RED read as an unknown result).
+        lines.append("result confirmed by the project receipt of this run (note below); whether it holds for the "
+                     f"current files is unverified: {v['detail']}")
+    elif word:
+        lines.append(f"result {word}: {v['detail']}")
+    if d["note"]:
+        lines.append(f"note: {d['note']}")
+    if d["log"]:
+        lines.append(f"log: {d['log']}")
+    if d["tail"]:
+        lines.append("last lines:\n" + d["tail"])
+    lines += d.get("signals") or []
+    if d["outcome"] == "pass" and v["state"] == "holds":
+        lines.append("This is the receipt of that run, not a new run: when you rely on it, say which run it was "
+                     "(id, when, by whom).")
+    return "\n".join(lines)
+
+
+def exit_for(d: dict) -> int:
+    if d["outcome"] == "running":
+        return EXIT["running"]
+    if d["outcome"] == "fail":
+        return EXIT["fail"]
+    if d["outcome"] == "pass":
+        # A PASS whose validity is merely unknown is still a pass (its text says "validity unknown"); 4 only when the
+        # receipt is known not to describe the current files or environment.
+        stale = d["validity"]["state"] in ("changed_since", "env_changed", "changed_during")
+        return EXIT["stale"] if stale else EXIT["pass"]
+    return EXIT["other"]
+
+
+def exit_for_all(items: list[dict]) -> int:
+    """One exit code for several receipts: fail 1, then lost/interrupted/unproven 5, running 3, stale 4, pass 0."""
+    codes = {exit_for(d) for d in items}
+    return next(code for code in _EXIT_PRECEDENCE if code in codes)
+
+
+def find(con, run_id: int | None = None, project_dir: str | None = None, command: str | None = None,
+         running_only: bool = False):
+    if run_id:
+        return con.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
+    from . import fingerprint
+    from .paths import project_id
+
+    root, _ = fingerprint.resolve_root(project_dir or os.getcwd())
+    sql, args = "SELECT * FROM runs WHERE project=?", [project_id(root)]
+    if running_only:
+        # Only `aieff run` checks can be awaited: a hook-recorded start may never get its end event (a command the
+        # user rejected, or one Codex moved to a background session), audit A6.
+        sql += " AND outcome='running' AND source='run'"
+    if command:
+        sql += " AND (cmd_key LIKE ? OR loose_key LIKE ?)"
+        like = f"%{command.strip()}%"
+        args += [like, like]
+    sql += " ORDER BY t_start DESC, id DESC LIMIT 1"
+    newest_closed = None
+    while (row := con.execute(sql, args).fetchone()) is not None:
+        if not running_only:
+            return row
+        row = mark_lost_if_dead(con, row)
+        if row is not None and row["outcome"] == "running":
+            return row
+        if newest_closed is None:
+            newest_closed = row
+    return newest_closed
+
+
+# --- waiting and cancelling ----------------------------------------------------------------------
+
+def wait(con, ids: list[int], timeout_s: float, any_done: bool = False) -> tuple[list, bool]:
+    """Wait for a terminal receipt, using the runner's handle when available.
+
+    Re-read the receipts between waits because a terminal write can precede process exit.
+    """
+    deadline = time.monotonic() + max(0.0, timeout_s)
+    step = 0.2
+    while True:
+        rows = [mark_lost_if_dead(con, con.execute("SELECT * FROM runs WHERE id=?", (i,)).fetchone()) for i in ids]
+        if any(r is None for r in rows):
+            raise KeyError(f"no check with id {ids[[r is None for r in rows].index(True)]}")
+        pending = [r for r in rows if r["outcome"] == "running"]
+        if not pending or (any_done and len(pending) < len(rows)):
+            return rows, True
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return rows, False
+        tracked = [r for r in pending if r["source"] == "run" and r["pid"] and not r["cancel_requested"]]
+        if tracked and (len(pending) == 1 or (not any_done and len(tracked) == len(pending))):
+            r = tracked[0]
+            if procwin.wait_exit(r["pid"], r["pid_created"], min(left, 2.0), created_ticks=r["runner_created_ticks"]):
+                time.sleep(min(left, 0.05))
+            continue
+        time.sleep(min(step, max(0.0, left)))
+        step = min(step * 1.5, 3.0)
+
+
+CANCEL_GRACE_S = 120
+
+
+def cancel(con, run_id: int, by: str) -> dict:
+    row = con.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
+    if row is None:
+        raise KeyError(f"no check with id {run_id}")
+    if row["outcome"] != "running":
+        return {"id": run_id, "cancelled": False, "note": f"already {row['outcome']}"}
+    if row["source"] != "run" or not row["pid"]:
+        return {"id": run_id, "cancelled": False, "note": "no tracked runner to stop"}
+    if row["pid_created"] is None or not procwin.IS_WIN:
+        return {"id": run_id, "cancelled": False, "note": "runner process identity cannot be established"}
+    pending = row["cancel_requested"]
+    if _cancelling(row):
+        return {"id": run_id, "cancelled": False, "note": "another cancellation is in progress"}
+    from uuid import uuid4
+
+    intent = f"{time.time()}:{uuid4().hex}"
+    reserved = con.execute("UPDATE runs SET cancel_requested=? WHERE id=? AND outcome='running' AND cancel_requested IS ?",
+                           (intent, run_id, pending)).rowcount
+    if not reserved:
+        return {"id": run_id, "cancelled": False, "note": "receipt changed before cancellation could start"}
+    stopped = False
+    try:
+        stopped = procwin.terminate(row["pid"], row["pid_created"]) and procwin.wait_exit(
+            row["pid"], row["pid_created"], 10)
+        if stopped:
+            store.write_retry(con, "UPDATE runs SET outcome='interrupted', t_end=?, verdict='cancelled', note=?, "
+                              "cancel_requested=NULL WHERE id=? AND outcome='running' AND cancel_requested=?",
+                              (time.time(), f"cancelled by {by}", run_id, intent))
+    finally:
+        store.write_retry(con, "UPDATE runs SET cancel_requested=NULL WHERE id=? AND cancel_requested=?", (run_id, intent))
+    final = con.execute("SELECT outcome, verdict FROM runs WHERE id=?", (run_id,)).fetchone()
+    if stopped and tuple(final) == ("interrupted", "cancelled"):
+        return {"id": run_id, "cancelled": True}
+    note = f"already {final['outcome']}" if final["outcome"] != "running" else "could not confirm runner stopped"
+    return {"id": run_id, "cancelled": False, "note": note}
+
+
+# --- running ----------------------------------------------------------------------------------
+
+class RunSpec:
+    def __init__(self, argv: list[str], cwd: str, shell: bool = False, label: str = "", scope: str = "",
+                 timeout_s: float = 0.0, background: bool = False, live: bool = False, heavy: bool = False):
+        self.argv, self.cwd, self.shell = argv, os.path.abspath(cwd), shell
+        self.label, self.scope, self.timeout_s = label, scope, timeout_s
+        self.background, self.live, self.heavy = background, live, heavy
+        self.display = " ".join(argv) if shell else display_command(argv)
+
+
+def keys_for(display: str) -> tuple[str, str, bool, str]:
+    key = redact(display)
+    base, windowed = classify.window_base(classify.command_key(key))
+    argv = classify.simple_argv(base)
+    loose = display_command(list(classify._safe_runner_flags(argv))) if argv else base
+    return key, base, windowed, loose
+
+
+def _identity(values, cwd: str, mode: str) -> str:
+    data = json.dumps([RECEIPT_VERSION, mode, cwd_key(cwd), values], ensure_ascii=True, separators=(",", ":"))
+    return hashlib.sha256(data.encode("ascii")).hexdigest()
+
+
+def shell_rewrites_argv(argv: tuple[str, ...], tool_name: str = "") -> bool:
+    """Git Bash (the Claude Bash tool on Windows) removes backslash escapes and rewrites POSIX paths (/e/x into E:/x)
+    before a Windows program sees its arguments, so the same text is another argv there than in PowerShell (also the
+    Codex shell on Windows), cmd or a direct call (audit F-17, A3). Elsewhere simple_argv already refuses backslashes
+    and a POSIX path is literal."""
+    if os.name != "nt" or tool_name.lower() != "bash":
+        return False
+    return any("\\" in arg or arg.startswith("/") or "=/" in arg for arg in argv)
+
+
+def command_identity(display: str, cwd: str, argv: tuple[str, ...] | None = None, mode: str = "raw",
+                     tool_name: str = "") -> str | None:
+    """tool_name: the client tool that runs a raw text (Bash, PowerShell ...); it matters only where that shell
+    changes the words (shell_rewrites_argv), so a receipt stays shared across shells that pass the same argv."""
+    # A masked argument cannot be reconstructed for another invocation. Keep its history only.
+    if redact(display) != display or sensitive_values(argv or ()):
+        return None
+    if mode == "raw":
+        argv = classify.simple_argv(display)
+        if argv and shell_rewrites_argv(argv, tool_name):
+            argv, mode = None, "raw:bash"
+        elif argv:
+            mode = "direct"  # A literal external command carries these exact argv boundaries.
+    values = classify._safe_runner_flags(argv) if argv else display
+    return _identity(values, cwd, mode)
+
+
+def window_shell(tool_name: str) -> str:
+    """The shell family that runs a client tool's text, for its summary windows: Claude `Bash` is Git Bash on Windows,
+    `PowerShell` is PowerShell, and Codex (detectors.shell_tool gives "codex") runs pwsh.exe on Windows and bash
+    elsewhere; a Codex call that names its shell gets "Bash", "PowerShell" or "shell:<name>" from shell_tool; "" when
+    unknown."""
+    name = tool_name.lower()
+    if name == "codex":
+        return "powershell" if os.name == "nt" else "bash"
+    return {"bash": "bash", "powershell": "powershell"}.get(name, "")
+
+
+def window_variant_base(command: str, tool_name: str = "") -> str | None:
+    """A direct check behind an output window that keeps its summary in view (`python -m pytest -q 2>&1 | tail -n 5`):
+    the check itself, which the hooks match like the bare command (audit F-02; the 1.2.x base_key). None otherwise.
+    tool_name: the client tool that runs the text (detectors.shell_tool); a window counts only in the shell where it
+    works (review 1.5.x, P0.8), and an unknown tool keeps every window."""
+    base = classify.summary_window_base(command, window_shell(tool_name))
+    return base if base and classify.simple_argv(base) else None
+
+
+def hook_identity(command: str, cwd: str, argv: tuple[str, ...] | None, tool_name: str = "") -> str | None:
+    """Identity of a command a client tool runs (hooks): an argv call as it is, a text as its shell passes it, a text
+    with a summary-keeping window as the check behind the window."""
+    if argv is not None:
+        return command_identity(command, cwd, argv, "direct")
+    return command_identity(window_variant_base(command, tool_name) or command, cwd, None, "raw", tool_name)
+
+
+def plan_identities(command: str, cwd: str) -> set[str]:
+    return {key for key in (command_identity(command, cwd), command_identity(command, cwd, mode="shell")) if key}
+
+
+def sensitive_values(argv: tuple[str, ...]) -> tuple[str, ...]:
+    found = []
+    for i, arg in enumerate(argv):
+        if not arg.startswith("-"):
+            continue
+        name, eq, value = arg.partition("=")
+        probe = f"{name}=aieff-mask-probe"
+        if redact(probe) != probe:
+            secret = value if eq else argv[i + 1] if i + 1 < len(argv) else ""
+            if secret:
+                found.append(secret)
+    return tuple(found)
+
+
+def _mask_values(text: str, values: tuple[str, ...]) -> str:
+    for value in values:
+        text = text.replace(value, "<redacted>")
+    return redact(text)
+
+
+# Route (a) of audit F-01 (owner decision 02.12.2026): a direct call of a known runner without any declaration in the
+# project is treated as declared with no extra files and with the variables below, each hashed with its value or as
+# absent. They change what the runner collects, imports or how it judges, though no project file shows it:
+#  - all runners: CI (jest/playwright/pytest plugins switch modes), TZ and LANG/LC_ALL (time and locale dependent tests);
+#  - Python: PYTEST_ADDOPTS (extra options), PYTEST_PLUGINS / PYTEST_DISABLE_PLUGIN_AUTOLOAD (plugin set),
+#    PYTHONPATH / PYTHONHOME / PYTHONSAFEPATH / PYTHONNOUSERSITE / PYTHONUSERBASE (module lookup), PYTHONOPTIMIZE
+#    (-O strips asserts), PYTHONWARNINGS / PYTHONDEVMODE (warnings as errors), PYTHONHASHSEED (set order),
+#    PYTHONUTF8 / PYTHONLEGACYWINDOWSFSENCODING (encoding errors), PYTHONINTMAXSTRDIGITS (int parsing limit),
+#    PYTHONCASEOK / PYTHONPLATLIBDIR (imports), PYTHONWARNDEFAULTENCODING / PYTHONASYNCIODEBUG (warnings, debug mode),
+#    PYTHONBREAKPOINT, PYTHON_GIL; uv also UV_* (environment, index and Python selection) and the content of the
+#    UV_ENV_FILE files. A pytest mode that reads .pytest_cache (--lf, --sw ...) in PYTEST_ADDOPTS, `-o addopts=` or an
+#    ini file's addopts turns route (a) off like the same option on the command line (review 02.12 V-2): the cache
+#    is not hashed, since a pass after a failure rewrites it and would void every such receipt.
+#    PYTHONIOENCODING counts by what it does (fingerprint.python_stdio, 1.5.4): the Claude Code PowerShell tool sets
+#    utf-8:surrogateescape, the UTF-8 mode default, while the hook process never has it (V-1); ascii does change what
+#    a child process can print (review 1.5.2, Codex P0.1);
+#  - Node: NODE_OPTIONS (flags, --require), NODE_PATH (module lookup), NODE_ENV (configuration); npm also NPM_CONFIG_*;
+#  - Cargo: CARGO_* (profiles, target, features through config), RUSTFLAGS / RUSTDOCFLAGS / RUSTC / RUSTC_WRAPPER /
+#    RUSTUP_TOOLCHAIN (another compiler or flags), RUST_TEST_THREADS (parallel tests), RUST_MIN_STACK (stack size).
+# The hook sees the client's environment, not a variable set inside the command (`A=1 pytest` is not a direct call);
+# other external state (network, databases, services) stays outside, as the hold text says (`aieff run --force`).
+_COMMON_ENV = ("CI", "TZ", "LANG", "LC_ALL")
+_PYTHON_ENV = ("PYTEST_ADDOPTS", "PYTEST_PLUGINS", "PYTEST_DISABLE_PLUGIN_AUTOLOAD", "PYTHONPATH", "PYTHONHOME",
+               "PYTHONSAFEPATH", "PYTHONNOUSERSITE", "PYTHONUSERBASE", "PYTHONOPTIMIZE", "PYTHONWARNINGS",
+               "PYTHONDEVMODE", "PYTHONHASHSEED", "PYTHONUTF8", "PYTHONLEGACYWINDOWSFSENCODING", "PYTHONINTMAXSTRDIGITS",
+               "PYTHONCASEOK", "PYTHONPLATLIBDIR", "PYTHONWARNDEFAULTENCODING", "PYTHONASYNCIODEBUG", "PYTHONBREAKPOINT",
+               "PYTHON_GIL")
+_NODE_ENV = ("NODE_OPTIONS", "NODE_PATH", "NODE_ENV")
+_CARGO_ENV = ("RUSTFLAGS", "RUSTDOCFLAGS", "RUSTC", "RUSTC_WRAPPER", "RUSTUP_TOOLCHAIN", "RUST_TEST_THREADS",
+              "RUST_MIN_STACK")
+DEFAULT_ENV = {"pytest": (_PYTHON_ENV, ()), "unittest": (_PYTHON_ENV, ()), "uv": (_PYTHON_ENV, ("UV_",)),
+               "node": (_NODE_ENV, ()), "npm": (_NODE_ENV, ("NPM_CONFIG_",)), "cargo": (_CARGO_ENV, ("CARGO_",))}
+# pytest options that read the cache of an earlier run (.pytest_cache is outside the fingerprint) or never end.
+_STATEFUL_PYTEST = {"--lf", "--last-failed", "--ff", "--failed-first", "--nf", "--new-first", "--sw", "--stepwise",
+                    "--sw-skip", "--stepwise-skip", "--sw-reset", "--stepwise-reset", "--cache-clear"}
+_STATEFUL_TEXT = re.compile(r"(?<![\w-])(?:" + "|".join(sorted(map(re.escape, _STATEFUL_PYTEST))) + r")(?![\w-])")
+# Where pytest finds addopts: the first of these in the folder of its path arguments or above it (a -c file too).
+_PYTEST_INI = ("pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini", "pyproject.toml", "tox.ini", "setup.cfg")
+_UV_RUN_FLAGS = {"--no-sync", "--frozen", "--locked", "--offline"}
+
+
+def _program_name(word: str) -> str:
+    name = os.path.basename(word.replace("\\", "/")).lower()
+    for suffix in (".exe", ".cmd", ".bat"):
+        name = name.removesuffix(suffix)
+    return name
+
+
+def default_runner(argv: tuple[str, ...]) -> str | None:
+    """The known runner of a direct call (pytest, unittest, uv, cargo, npm, node), or None."""
+    if not argv:
+        return None
+    head, args = _program_name(argv[0]), list(argv[1:])
+    if any(a in ("--watch", "--watchAll") for a in args):
+        return None
+    if head == "uv":
+        rest = _uv_rest(args)
+        return "uv" if rest and default_runner(tuple(rest)) in ("pytest", "unittest") else None
+    if head == "cargo":
+        return "cargo" if args[:1] == ["test"] else None
+    if head == "npm":
+        return "npm" if args[:1] == ["test"] or args[:2] == ["run", "test"] else None
+    if head == "node":
+        return "node" if args[:1] == ["--test"] else None
+    if head in ("pytest", "py.test"):
+        runner, rest = "pytest", args
+    elif classify._PYTHON.fullmatch(head):
+        pos = classify._python_target(args)
+        if args[pos:pos + 1] != ["-m"] or len(args) <= pos + 1 or args[pos + 1] not in ("pytest", "unittest"):
+            return None
+        runner, rest = args[pos + 1], args[pos + 2:]
+    else:
+        return None
+    # `-o addopts=--lf` and `-oaddopts=--lf` carry the option inside a value (review 02.12 V-2, P0.4).
+    if runner == "pytest" and any(w in _STATEFUL_PYTEST for a in rest for w in a.replace("=", " ").split()):
+        return None
+    return runner
+
+
+def _uv_rest(args: list[str]) -> list[str]:
+    rest = args[1:] if args[:1] == ["run"] else []
+    while rest and rest[0] in _UV_RUN_FLAGS:
+        rest = rest[1:]
+    return rest
+
+
+def _pytest_args(direct: tuple[str, ...]) -> list[str]:
+    """The words after pytest itself (`pytest ...`, `python -m pytest ...`, `uv run [flags] pytest ...`)."""
+    words = list(direct)
+    for i, word in enumerate(words):
+        if _program_name(word) in ("pytest", "py.test") or word == "pytest" and i and words[i - 1] == "-m":
+            return words[i + 1:]
+    return []
+
+
+def _pytest_config_files(args: list[str], cwd: str) -> list[str]:
+    """Files pytest may take addopts from: a -c/--config-file file, and the ini candidates of the folder of every path
+    argument and of cwd, each up to the filesystem root (pytest starts at the common folder of its path arguments and
+    climbs past the project root; reading every candidate errs on the safe side)."""
+    files, starts = [], [os.path.abspath(cwd)]
+    for i, a in enumerate(args):
+        value = None
+        if a in ("-c", "--config-file") and i + 1 < len(args):
+            value = args[i + 1]
+        elif a.startswith("--config-file="):
+            value = a.split("=", 1)[1]
+        elif a.startswith("-c") and not a.startswith("--") and len(a) > 2:
+            value = a[2:]
+        if value:
+            files.append(os.path.join(cwd, value))
+        elif not a.startswith("-"):
+            path = os.path.join(cwd, a.split("::", 1)[0])
+            if os.path.isdir(path):
+                starts.append(os.path.abspath(path))
+            elif os.path.isfile(path):
+                starts.append(os.path.dirname(os.path.abspath(path)))
+    seen = set()
+    for here in starts:
+        while os.path.normcase(here) not in seen:
+            seen.add(os.path.normcase(here))
+            files += [os.path.join(here, name) for name in _PYTEST_INI]
+            parent = os.path.dirname(here)
+            if parent == here:
+                break
+            here = parent
+    return files
+
+
+def _pytest_reads_cache(direct: tuple[str, ...], runner: str, cwd: str, root: str) -> str:
+    """Why a built-in pytest declaration does not apply: a cache-reading mode outside the command line."""
+    if runner == "uv" and default_runner(tuple(_uv_rest(list(direct[1:])))) != "pytest" or runner not in ("pytest", "uv"):
+        return ""
+    if _STATEFUL_TEXT.search(os.environ.get("PYTEST_ADDOPTS", "")):
+        return "PYTEST_ADDOPTS selects a pytest mode that reads .pytest_cache"
+    for path in _pytest_config_files(_pytest_args(direct), cwd):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                text = f.read(1024 * 1024)
+        except OSError:
+            continue
+        # Whole-line comments say nothing (review 1.5.2, Codex P3.1); any other mention counts, on the safe side.
+        text = "\n".join(line for line in text.splitlines() if not line.lstrip().startswith(("#", ";")))
+        if "addopts" in text and _STATEFUL_TEXT.search(text):
+            return f"{path} adds a pytest option that reads .pytest_cache"
+    return ""
+
+
+def _default_inputs(cfg, direct: tuple[str, ...] | None):
+    """The built-in declaration of route (a), or None (declarations present, opted out, not a known runner)."""
+    if not direct or cfg.check_inputs or not cfg.default_inputs:
+        return None
+    runner = default_runner(direct)
+    if runner is None:
+        return None
+    if runner == "uv" and (os.environ.get("UV_WORKING_DIR") or os.environ.get("UV_PROJECT")):
+        return None  # uv runs the project of another folder (review 1.5.2, Codex P0.6)
+    names, prefixes = DEFAULT_ENV[runner]
+    found = {key.upper() if os.name == "nt" else key for key in os.environ
+             if prefixes and key.upper().startswith(prefixes)}
+    return config.CheckInputs(tuple(direct), ".", (), (), tuple(sorted({*_COMMON_ENV, *names, *found})), runner)
+
+
+def _builtin_files(runner: str, cwd: str) -> tuple[str, ...]:
+    """Absolute paths that a built-in declaration hashes with their content or as absent (V-4: uv's env files)."""
+    out = set()
+    if runner == "uv":
+        out.update(os.path.normcase(os.path.abspath(os.path.join(cwd, p)))
+                   for p in os.environ.get("UV_ENV_FILE", "").split())
+    return tuple(sorted(out))
+
+
+def _declared_inputs(cfg, root: str, cwd: str, identity: str | None,
+                     invocation: classify.RunChecksInvocation | None = None):
+    """The one declaration of this command. invocation: the literal run_checks call with a selected --root; a
+    declaration written without --root then covers it, so one committed declaration serves every linked worktree."""
+    if not identity:
+        return None
+    selected = invocation if invocation is not None and invocation.target is not None else None
+    matches = []
+    for entry in cfg.check_inputs:
+        here = _same_dir(os.path.join(root, entry.cwd), cwd)
+        if not here and entry.cwd != ".":
+            continue
+        declared = classify.parse_run_checks(display_command(entry.argv), cwd, entry.argv)
+        if command_identity(display_command(entry.argv), cwd, entry.argv, "direct") == identity:
+            runner_call = declared
+        elif selected is not None and declared is not None and declared.target is None \
+                and declared.input_argv == selected.input_argv:
+            runner_call = selected  # The worktree path is the one word a committed declaration cannot know.
+        else:
+            continue
+        # A root declaration also covers its run_checks launched from another worktree with a hashed runner.
+        if here or _hashed_runner(cwd, runner_call, root):
+            matches.append(entry)
+    return matches[0] if len(matches) == 1 else None
+
+
+def _run_checks_test_input(arg: str, cwd: str, root: str) -> str:
+    # the project runner gives the selected copy priority, and accepts a launch-relative path when it only exists there.
+    prefix = ""
+    flag, eq, value = arg.partition("=")
+    if flag in classify._RUN_CHECKS_TESTS and eq:
+        prefix, arg = flag + eq, value
+    path, sep, node = arg.partition("::")
+    if not path or os.path.isabs(path) or path.startswith(("http://", "https://")):
+        return prefix + arg
+    in_root = os.path.join(root, path)
+    if not os.path.exists(in_root) and os.path.exists(os.path.join(cwd, path)):
+        return prefix + arg
+    return prefix + in_root + sep + node
+
+
+def _hashed_runner(cwd: str, invocation: classify.RunChecksInvocation | None, root: str) -> str | None:
+    """The scripts/ folder of a run_checks runner in another worktree of the selected repository, or None.
+    the project runner launches its main copy's scripts/run_checks.py with --root <linked worktree> (audit F-04): the
+    runner reads everything else from the selected root, so its own folder's *.py files are the extra input."""
+    from . import fingerprint
+
+    if invocation is None or invocation.target is None:
+        return None
+    folder = os.path.dirname(invocation.script) if invocation.script else os.path.join(cwd, "scripts")
+    try:
+        rel = os.path.relpath(os.path.realpath(folder), os.path.realpath(root))
+    except ValueError:
+        rel = os.pardir
+    if rel != os.pardir and not rel.startswith(os.pardir + os.sep):
+        return None  # Inside the selected worktree: its snapshot already covers the runner.
+    return folder if fingerprint.same_git_repository(os.path.dirname(folder), root) else None
+
+
+def _with_runner(fp, folder: str):
+    from copy import copy
+
+    from . import fingerprint
+
+    found = fingerprint.runner_digest(folder)
+    if found is None:
+        return fingerprint.Fingerprint(fp.root, fp.kind, None, note="run_checks runner folder is unreadable or redirected")
+    digest, count = found
+    combined = copy(fp)
+    combined.value = hashlib.sha256(f"{fp.value}\0run_checks runner\0{digest}".encode("ascii")).hexdigest()
+    combined.note = "; ".join(filter(None, (fp.note, f"runner {folder}: {count} *.py file(s)")))
+    return combined
+
+
+def _run_checks_input_argv(cwd: str, invocation: classify.RunChecksInvocation,
+                           *, root: str | None = None, hashed_runner: bool = False) -> tuple[str, ...] | None:
+    av = list(invocation.input_argv)
+    if root is not None:
+        for pos in invocation.test_inputs:
+            av[pos] = _run_checks_test_input(av[pos], cwd, root)
+    if invocation.script is not None:
+        if hashed_runner:
+            del av[len(av) - len(invocation.args) - 1]  # The runner path: its folder is hashed instead.
+        return tuple(av)
+    # A namespace package may be shadowed elsewhere. Safe-path flags also change module lookup.
+    module_index = len(av) - len(invocation.args) - 2
+    flags = av[1:module_index]
+    if (os.environ.get("PYTHONSAFEPATH") or
+            any(arg.startswith("-") and any(flag in arg for flag in "IP") and
+                not arg.startswith(("-W", "-X", "-V:")) for arg in flags)):
+        return None
+    script = os.path.join(cwd, "scripts", "run_checks.py")
+    initializer = os.path.join(cwd, "scripts", "__init__.py")
+    if not os.path.isfile(script) or not os.path.isfile(initializer):
+        return None
+    return tuple(av) if hashed_runner else (*av, script, initializer)
+
+
+def _input_coverage(fp, cfg, cwd: str, command: str, argv: tuple[str, ...] | None, inputs,
+                    invocation: classify.RunChecksInvocation | None = None):
+    from . import fingerprint
+
+    input_argv = argv
+    runner = None
+    if invocation and invocation.target:
+        runner = _hashed_runner(cwd, invocation, fp.root)
+        input_argv = _run_checks_input_argv(cwd, invocation, root=fp.root, hashed_runner=runner is not None)
+        if input_argv is None:
+            return fingerprint.Fingerprint(fp.root, fp.kind, None, note="run_checks module source is uncertain"), ""
+    gap = fingerprint.input_gap(command, cwd, fp.root, fp.kind, cfg.fp_ignore, input_argv, inputs.files if inputs else ())
+    if gap:
+        return fingerprint.Fingerprint(fp.root, fp.kind, None, note=gap), ""
+    if fp.value is None:
+        return fp, ""
+    if runner is not None:
+        fp = _with_runner(fp, runner)
+        if fp.value is None:
+            return fp, ""
+    builtin = inputs is not None and bool(inputs.runner)
+    if builtin and not fp.git_ignored_complete:
+        return fingerprint.Fingerprint(fp.root, fp.kind, None, note="too many Git-ignored entries to check"), ""
+    reason = _pytest_reads_cache(inputs.argv, inputs.runner, cwd, fp.root) if builtin else ""
+    if reason:
+        return fingerprint.Fingerprint(fp.root, fp.kind, None, note=reason), ""
+    if inputs is None:
+        env, note = "", "no unique input declaration for this command and working directory"
+    else:
+        program = fingerprint.env_signature(command, cwd, fp.root, argv)
+        extra = _builtin_files(inputs.runner, cwd) if builtin else ()
+        stdio = builtin and inputs.runner in ("pytest", "unittest", "uv")
+        env, note = fingerprint.input_signature(program, fp.root, inputs.files, inputs.env, inputs.optional_env, extra,
+                                                stdio)
+    ignored = fp.ignored_digest() if builtin else ""
+    if ignored:
+        from copy import copy
+
+        # Git-ignored inputs of a built-in declaration (V-3): deleted, copied in with an old time or changed while the
+        # check ran, they change the value like a tracked file.
+        fp = copy(fp)
+        fp.value = f"{fp.value}{IGNORED_PART}{ignored}"
+    if note:
+        from copy import copy
+
+        fp = copy(fp)
+        fp.note = f"{fp.note}; {note}" if runner is not None else note
+    return fp, env
+
+
+def snapshot_inputs(root: str, kind: str, cfg, cwd: str, command: str, argv: tuple[str, ...] | None = None,
+                    *, shell: bool = False, tool_name: str = ""):
+    from . import fingerprint
+
+    if not cfg.enabled or cfg.error:
+        # Name the error so the agent can fix the file (audit F-19); a disabled project keeps the short note.
+        note = f"project configuration unavailable: {cfg.error}" if cfg.error else "project configuration unavailable"
+        return fingerprint.Fingerprint(root, kind, None, note=note), ""
+    direct = None if shell else argv or classify.simple_argv(command)
+    if argv is None and direct and shell_rewrites_argv(direct, tool_name):
+        direct = None  # Its real argv is not this text's words: no declaration describes it.
+    identity = command_identity(command, cwd, direct, "direct") if direct else None
+    invocation, ambiguous = classify._parse_run_checks(command, cwd, argv)
+    inputs = _declared_inputs(cfg, root, cwd, identity, invocation) or (_default_inputs(cfg, direct) if identity else None)
+    if ambiguous or invocation and invocation.target:
+        selected, selected_kind = _run_scope(cwd, invocation, ambiguous)
+        if selected_kind != "git" or kind != selected_kind or not _same_dir(root, selected):
+            return fingerprint.Fingerprint(root, kind, None, note="effective Git worktree is uncertain or changed"), ""
+        if invocation and invocation.script is None and shell and argv is not None:
+            return fingerprint.Fingerprint(root, kind, None, note="run_checks module environment is uncertain"), ""
+    fp = fingerprint.compute(root, kind, cfg.fp_ignore)
+    return _input_coverage(fp, cfg, cwd, command, direct, inputs, invocation)
+
+
+def input_description(fp) -> str:
+    return f"{fp.describe()}; {fp.note}" if fp.value and fp.note else fp.describe()
+
+
+def reusable(con, spec: RunSpec):
+    """(earlier passing receipt on this state, identical receipt still running, project info)."""
+    from . import detectors
+    from .paths import project_id
+
+    eff, command = shell_scope_command(spec.cwd, spec.display) if spec.shell else (spec.cwd, spec.display)
+    argv = None if spec.shell else tuple(spec.argv)
+    root, kind = run_scope(eff, command, argv, shell=spec.shell)
+    cfg = config.load(root)
+    safe_display = _mask_values(spec.display, sensitive_values(argv or ()))
+    key, base, windowed, loose = keys_for(safe_display)
+    ident = command_identity(spec.display, eff, argv, "shell" if spec.shell else "direct")
+    fp, env = snapshot_inputs(root, kind, cfg, eff, command, argv, shell=spec.shell)
+    project = project_id(root)
+    info = {"root": root, "kind": kind, "cfg": cfg, "key": key, "base": base, "windowed": windowed, "loose": loose,
+            "fp": fp, "project": project, "env": env, "eff": eff, "identity": ident}
+    if not cfg.enabled or not cfg.gate_rerun:
+        return None, None, info
+    earlier = detectors.latest_reusable(con, project, ident, eff, fp, cfg, time.time(), env)
+    return earlier, running_same(con, project, ident, eff, fp.value, env=env), info
+
+
+def start_record(con, spec: RunSpec, info: dict, actor=None) -> int:
+    from . import results
+    from .attribution import caller, cli_actor
+    from .paths import state_dir
+
+    actor = actor or caller(con, cli_actor(), info["project"], info["eff"], None if spec.shell else tuple(spec.argv))
+    fp = info["fp"]
+    cur = con.execute(
+        "INSERT INTO runs(project, root, kind, cwd, cmd_key, base_key, loose_key, windowed, client, session, agent, "
+        "tool_use_id, fp_pre, fp_desc, t_start, outcome, source, label, scope, bg, env, receipt_version, identity_key, cwd_key, "
+        "junit_hint, git_branch,agent_role,surface,task_id,turn_id) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'running','run',?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (info["project"], info["root"], info["kind"], info.get("eff", spec.cwd), info["key"], info["base"], info["loose"],
+         int(info["windowed"]), actor.client, actor.session, actor.agent if actor.agent else "" if actor.call else None, actor.call,
+         fp.value, input_description(fp), time.time(),
+         redact(spec.label)[:200], redact(spec.scope)[:500], int(spec.background), info["env"], RECEIPT_VERSION,
+         info["identity"], cwd_key(info["eff"]), results.junit_hint(spec.argv, spec.cwd) if not spec.shell else None,
+         fp.branch, actor.role, actor.surface, actor.task, actor.turn))
+    run_id = cur.lastrowid
+    out_dir = state_dir() / "out" / info["project"]
+    out_dir.mkdir(parents=True, exist_ok=True)
+    con.execute("UPDATE runs SET out_file=? WHERE id=?", (str(out_dir / f"run-{run_id}.log"), run_id))
+    return run_id
+
+
+def _set_runner(con, run_id: int) -> bool:
+    pid = os.getpid()
+    ticks = procwin.own_created_ticks()
+    cur = store.write_retry(con, "UPDATE runs SET pid=?, pid_created=?, runner_created_ticks=? "
+                            "WHERE id=? AND outcome='running' AND cancel_requested IS NULL "
+                            "AND (pid IS NULL OR (pid=? AND (runner_created_ticks IS NULL OR runner_created_ticks=?)))",
+                            (pid, procwin.created_seconds(ticks), ticks, run_id, pid, ticks))
+    return cur.rowcount == 1
+
+
+class _Pump(threading.Thread):
+    """Copy the child's output into the masked log line by line; keep the last lines for live echo."""
+
+    def __init__(self, stream, log_path: str, live: bool, secrets: tuple[str, ...] = ()):
+        super().__init__(daemon=True)
+        self.stream, self.log_path, self.live = stream, log_path, live
+        self.secrets = secrets
+        self.written = 0
+        self.cut = False
+        self.recent: deque[str] = deque(maxlen=200)
+        self.cargo_lines: list[str] = []  # every `test result:` line, summed over the whole run
+
+    def run(self):
+        from .verdict import CARGO_RESULT
+
+        with open(self.log_path, "ab") as log:
+            for raw in iter(self.stream.readline, b""):
+                line = _mask_values(raw.decode("utf-8", "replace"), self.secrets)
+                if "test result:" in line and CARGO_RESULT.search(line) and len(self.cargo_lines) < 100000:
+                    self.cargo_lines.append(line)
+                data = line.encode("utf-8", "replace")
+                if self.written + len(data) <= LOG_CAP_BYTES:
+                    log.write(data)
+                    log.flush()
+                    self.written += len(data)
+                elif not self.cut:
+                    log.write(b"\n[... output beyond the log cap was not kept ...]\n")
+                    self.cut = True
+                self.recent.append(line)
+                if self.live:
+                    try:
+                        sys.stdout.write(line)
+                        sys.stdout.flush()
+                    except (OSError, ValueError):
+                        pass
+
+
+def _read_tail(path: str, nbytes: int) -> str:
+    try:
+        with open(path, "rb") as f:
+            size = os.path.getsize(path)
+            f.seek(max(0, size - nbytes))
+            return f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+def _final_redact(path: str) -> None:
+    try:
+        if os.path.getsize(path) > FINAL_REDACT_MAX:
+            return
+        with open(path, "rb") as f:
+            text = f.read().decode("utf-8", "replace")
+        masked = redact(text)
+        if masked != text:
+            tmp = path + ".tmp"
+            with open(tmp, "wb") as f:
+                f.write(masked.encode("utf-8", "replace"))
+            os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def execute(con, run_id: int, spec: RunSpec) -> dict:
+    """Run the check of receipt `run_id` here and complete the receipt. The runner joins a kill-on-close job
+    first, so whatever ends this process also ends the check's process tree. A heavy check first waits for the
+    machine slot (machine_slot.py); its duration counts from the start of the check, after the wait."""
+    claimed = _set_runner(con, run_id)
+    row = con.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
+    if row is None:
+        raise ValueError(f"no such check #{run_id}")
+    if not claimed:
+        return describe(con, row)
+    job = procwin.OwnJob()
+    what, trusted = exec_spec(spec.argv, spec.shell, spec.cwd)
+    log_path = row["out_file"]
+    with open(log_path, "wb"):
+        pass
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    cfg_start = config.load(row["root"])
+    argv = None if spec.shell else tuple(spec.argv)
+    try:
+        slot, slot_note = _take_machine_slot(run_id, spec, cfg_start)
+    except _SlotStop as stop:
+        store.write_retry(con, "UPDATE runs SET outcome='interrupted', verdict=?, t_end=?, duration_ms=0, note=? "
+                          "WHERE id=? AND outcome='running'", (stop.how, time.time(), redact(stop.note)[:300], run_id))
+        return describe(con, con.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone())
+    try:
+        return _execute_started(con, run_id, spec, row, job, what, trusted, log_path, flags, cfg_start, argv, slot,
+                                slot_note)
+    finally:
+        if slot is not None:
+            slot.close()
+
+
+class _SlotStop(Exception):
+    def __init__(self, how: str, note: str):
+        super().__init__(note)
+        self.how, self.note = how, note
+
+
+def _take_machine_slot(run_id: int, spec: RunSpec, cfg):
+    """Wait here, in the runner, for the machine slot when the check is heavy (machine_slot.py). Returns (slot, note):
+    slot None when the check is light, nested in a holder, or the slot cannot be used, in which case the note says
+    so and the check runs uncoordinated, as before 1.7.4. Raises _SlotStop when the wait reached the check's own
+    --timeout or was interrupted: the check did not start."""
+    from . import machine_slot
+
+    try:
+        mode, _why = machine_slot.mode_for(spec.display, None if spec.shell else spec.argv, spec.cwd, cfg,
+                                           heavy=spec.heavy)
+    except Exception as exc:  # noqa: BLE001 - classification must never stop the check
+        return None, f"machine slot unavailable ({type(exc).__name__}); the check ran without it"
+    if mode is None:
+        return None, ""
+
+    def on_wait(state, record):
+        if not spec.background:
+            _print_safe(f"[AIEFFICIENCY] check #{run_id} waits for the machine slot: {state} "
+                        f"{machine_slot.describe(record)}. Light checks are not affected.\n")
+
+    try:
+        held = machine_slot.acquire(machine_slot.holder_info(mode, spec.cwd, f"aieff run #{run_id}"),
+                                    on_wait=on_wait, timeout_s=spec.timeout_s or None)
+    except machine_slot.SlotTimeout as exc:
+        raise _SlotStop("timeout", f"not started: the time limit of {spec.timeout_s:.0f} s passed while it waited "
+                                   f"for the machine slot ({exc})") from exc
+    except KeyboardInterrupt as exc:
+        raise _SlotStop("interrupted", "interrupted (Ctrl+C) while it waited for the machine slot; not started") from exc
+    except Exception as exc:  # noqa: BLE001 - the slot is a courtesy to other checks; never lose this one
+        note = f"machine slot unavailable ({exc}); the check ran without it"
+        if not spec.background:
+            _print_safe(f"[AIEFFICIENCY] check #{run_id}: {note}.\n")
+        return None, note
+    try:
+        held.watch_nested()
+    except RuntimeError:
+        pass  # no watcher thread: a nested run_checks would wait until this check ends (documented limit)
+    return held, ""
+
+
+def _print_safe(text: str) -> None:
+    try:
+        sys.stdout.write(text)
+        sys.stdout.flush()
+    except (OSError, ValueError, AttributeError):
+        pass
+
+
+def _execute_started(con, run_id, spec, row, job, what, trusted, log_path, flags, cfg_start, argv, slot,
+                     slot_note: str = "") -> dict:
+    from .verdict import judge
+
+    effective, command = shell_scope_command(spec.cwd, spec.display) if spec.shell else (spec.cwd, spec.display)
+    start_fp, start_env = snapshot_inputs(row["root"], row["kind"], cfg_start, effective, command,
+                                         argv, shell=spec.shell)
+    if (slot is not None and slot.waited_s >= 1 and start_fp.value is not None
+            and (start_fp.value != row["fp_pre"] or start_env != row["env"])):
+        # Files or the environment changed while the check waited for the machine slot, not while it ran: the
+        # receipt describes the state at its real start (agents keep editing during a long wait).
+        store.write_retry(con, "UPDATE runs SET fp_pre=?, fp_desc=?, env=? WHERE id=? AND outcome='running'",
+                          (start_fp.value, input_description(start_fp), start_env, run_id))
+        row = con.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone()
+        slot_note = "project state taken after the wait for the machine slot (files changed meanwhile)"
+    if row["env"] and (start_env != row["env"] or start_fp.value != row["fp_pre"]):
+        store.write_retry(con, "UPDATE runs SET env_post=? WHERE id=? AND outcome='running'", (start_env, run_id))
+    t0 = time.perf_counter()
+    note, outcome, how, code = slot_note, None, "", None
+    try:
+        proc = subprocess.Popen(what, cwd=spec.cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, creationflags=flags,
+                                start_new_session=(os.name != "nt"),
+                                env={**os.environ, **slot.env} if slot is not None else None)
+    except OSError as exc:
+        store.write_retry(con, "UPDATE runs SET outcome='fail', verdict=?, t_end=?, duration_ms=0, note=? WHERE id=?",
+                          ("could not start", time.time(), redact(f"start failed: {exc}")[:300], run_id))
+        return describe(con, con.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone())
+    secrets = named_values(spec.display) if spec.shell else sensitive_values(tuple(spec.argv))
+    pump = _Pump(proc.stdout, log_path, spec.live, secrets)
+    pump.start()
+    child_ticks = procwin.child_created_ticks(proc)
+    if child_ticks is not None:
+        try:
+            con.execute("UPDATE runs SET child_pid=?,child_created_ticks=? WHERE id=?", (proc.pid, child_ticks, run_id))
+        except sqlite3.Error:
+            pass
+    try:
+        code = proc.wait(timeout=spec.timeout_s or None)
+    except subprocess.TimeoutExpired:
+        outcome, how, note = "interrupted", "timeout", f"stopped after the time limit of {spec.timeout_s:.0f} s"
+    except KeyboardInterrupt:
+        outcome, how, note = "interrupted", "interrupted", "interrupted (Ctrl+C)"
+    if outcome == "interrupted":
+        if job.handle:
+            job.kill_others()
+        else:
+            procwin.terminate(proc.pid, None)
+        try:
+            code = proc.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            code = None
+    pump.join(timeout=10)
+    duration = int((time.perf_counter() - t0) * 1000)
+    text = _read_tail(log_path, JUDGE_TAIL_BYTES)
+    complete_output = not pump.cut and not pump.is_alive() and os.path.getsize(log_path) <= JUDGE_TAIL_BYTES
+    if outcome is None:
+        from .verdict import cargo_totals
+
+        outcome, how = judge(spec.display, text, code, exit_trusted=trusted, cargo=cargo_totals(pump.cargo_lines),
+                             output_complete=complete_output)
+    if pump.cut:
+        note = (note + "; " if note else "") + f"log cut at {LOG_CAP_BYTES // (1024 * 1024)} MB"
+    if slot is not None:
+        slot.close()  # free the machine as soon as the check ends, before the snapshot and the JUnit import
+        if slot_note := slot.note():
+            note = (note + "; " if note else "") + slot_note
+    _final_redact(log_path)
+    cfg = config.load(row["root"])
+    end_fp, env_post = snapshot_inputs(row["root"], row["kind"], cfg, effective, command, argv, shell=spec.shell)
+    fp_post = end_fp.value
+    if start_env != row["env"] and env_post == row["env"]:
+        env_post = start_env
+    if not cfg.enabled or start_fp.value != row["fp_pre"] or row["fp_pre"] is None or fp_post != row["fp_pre"]:
+        if row["fp_pre"] is not None:
+            reason = "project files changed while it ran"
+            if not cfg.enabled:
+                reason = "project checking was disabled at completion"
+            elif start_fp.value and fp_post and _base_value(start_fp.value) == _base_value(fp_post):
+                changed = ignored_changes(start_fp, end_fp)
+                shown = ", ".join(changed[:3]) + (" ..." if len(changed) > 3 else "")
+                reason = (f"Git-ignored files changed while it ran ({shown or 'entries'}); a file the check itself "
+                          "writes belongs in [fingerprint] ignore of .aiefficiency.toml")
+            elif start_fp.value is None:
+                reason = f"project snapshot unavailable before execution ({start_fp.note or 'no snapshot'})"
+            elif fp_post is None:
+                reason = f"project snapshot unavailable at completion ({end_fp.note or 'no snapshot'})"
+            note = (note + "; " if note else "") + redact(reason)
+        fp_post = None
+    if argv and complete_output and outcome in ("pass", "fail"):
+        from .project_receipts import run_note
+
+        project_note = run_note(spec.cwd, argv, spec.display, text, row["t_start"], time.time())
+        note = (note + "; " if note else "") + project_note if project_note else note
+    tail = "\n".join(redact(text).rstrip().splitlines()[-TAIL_LINES:])[-TAIL_CHARS:]
+    from .detectors import _h, stable_text
+
+    # Only a receipt still 'running' is completed: a cancel that already closed it keeps its account.
+    store.write_retry(con,
+                      "UPDATE runs SET outcome=?, verdict=?, exit_code=?, t_end=?, duration_ms=?, out_hash=?, "
+                      "out_tail=?, fp_post=?, env_post=?, note=?, cancel_requested=NULL,duration_source='runner' "
+                      "WHERE id=? AND outcome='running'",
+                      (outcome, how, code, time.time(), duration, _h(stable_text(text)), tail, fp_post,
+                       env_post, note or None, run_id))
+    analyse(con, run_id, cfg)
+    return describe(con, con.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone())
+
+
+def analyse(con, run_id: int, cfg) -> list[str]:
+    """Per-test results and the long-check signals of a finished run (results.py, signals.py); never fails the run."""
+    try:
+        from . import results, signals
+
+        imported = results.ingest(con, run_id)
+        if imported is None or imported["status"] != "complete":
+            return []
+        notes = signals.evaluate(con, run_id, cfg.common_window_hours,
+                                 cfg.long_check_minutes * 60 if cfg.durations_notice else None)
+        try:
+            from . import speed_agent  # 1.7.6: the speed report of the lead's long checks, in a detached process
+
+            speed_agent.maybe_start(con, run_id, cfg)
+        except Exception:  # noqa: BLE001, S110 - the report is optional; the signals below still show
+            pass
+        return signals.note_lines(notes)
+    except Exception:  # noqa: BLE001 - optional analysis; the receipt is already complete
+        return []
+
+
+def spawn_background(run_id: int, spec: RunSpec) -> int:
+    """Start the detached invocation. On Windows the immediate PID can be a Python redirector."""
+    pkg_parent = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    args = ["run", "--attach", str(run_id), "--cwd", spec.cwd]
+    if spec.shell:
+        args.append("--shell")
+    if spec.timeout_s:
+        args += ["--timeout", str(spec.timeout_s)]
+    if spec.heavy:
+        args.append("--heavy")
+    args += ["--", *spec.argv]
+    code = ("import sys; sys.path.insert(0, sys.argv[1]); from aiefficiency.cli import main; "
+            "sys.exit(main(sys.argv[2:]))")
+    py = sys.executable
+    if os.name == "nt":
+        w = os.path.join(os.path.dirname(py), "pythonw.exe")
+        py = w if os.path.isfile(w) else py
+    cmd = [py, "-I", "-B", "-c", code, pkg_parent, *args]
+    kw: dict = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL,
+                "cwd": spec.cwd, "close_fds": True}
+    if os.name == "nt":
+        base = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
+        try:
+            return subprocess.Popen(cmd, creationflags=base | 0x01000000, **kw).pid  # + CREATE_BREAKAWAY_FROM_JOB
+        except OSError:
+            return subprocess.Popen(cmd, creationflags=base, **kw).pid  # the caller's job forbids breakaway
+    return subprocess.Popen(cmd, start_new_session=True, **kw).pid
+
+
+def reuse_text(row, info: dict) -> str:
+    d_ago = _ago(row["t_end"])
+    how = f" ({row['verdict']})" if row["verdict"] else ""
+    return (f"[AIEFFICIENCY] not run again: check #{row['id']} (`{row['cmd_key']}`) PASSED{how} at {d_ago}, "
+            f"took {_dur(row['duration_ms'])}, by {_who(row)}, on the same project state ({info['fp'].describe()}). "
+            "This is that earlier result, not a new run; say so when you report it. "
+            "For an independent repeat (flakiness, changed environment or external state) add --force.")
+
+
+def expected_ms(con, row) -> int | None:
+    """Typical duration of this check here: median of its last finished runs (same project and command up to
+    output flags), so a waiting agent can pick one timeout that covers the rest instead of several short ones."""
+    rows = con.execute("SELECT duration_ms FROM runs WHERE project=? AND loose_key=? AND id<>? AND duration_ms>0 "
+                       "AND outcome IN ('pass','fail','unknown') ORDER BY t_end DESC LIMIT 5",
+                       (row["project"], row["loose_key"], row["id"])).fetchall()
+    vals = sorted(r[0] for r in rows)
+    return vals[len(vals) // 2] if vals else None
+
+
+DESKTOP_WAIT_CAP_S = 170   # Claude Desktop moves any foreground command to the background after 180 s (1.7.0)
+
+
+def in_claude_desktop() -> bool:
+    """True inside a command run by Claude Desktop, which sets this variable for its shell tools."""
+    return os.environ.get("CLAUDE_CODE_ENTRYPOINT") == "claude-desktop"
+
+
+def wait_hint(con, row, now: float | None = None) -> str:
+    now = now or time.time()
+    exp = expected_ms(con, row)
+    if not exp:
+        return ""
+    left = max(0.0, exp / 1000 - (now - row["t_start"]))
+    suggest = int(left * 1.3 + 30)
+    if in_claude_desktop() and suggest > DESKTOP_WAIT_CAP_S:
+        return (f"Earlier runs of this check took about {_dur(exp)}; about {_dur(left * 1000)} should be left: wait with "
+                f"`--timeout {DESKTOP_WAIT_CAP_S}` (seconds) per call and repeat if it is still running.")
+    return (f"Earlier runs of this check took about {_dur(exp)}; about {_dur(left * 1000)} should be left: wait once with "
+            f"`--timeout {suggest}` (seconds).")
+
+
+# Units and real tool limits (Codex 0.166 tool descriptions; Claude Bash tool): one wait, then at most one long
+# continuation per 5 minutes; never short polls.
+_WAIT_HOW_CLAUDE = "Claude: give the tool call a timeout above it (ms, up to 600000). "
+_WAIT_HOW_CLAUDE_DESKTOP = (
+    f"Claude Desktop moves any foreground command to the background after 180 s whatever the tool timeout, so wait with "
+    f"`aieff wait N --timeout {DESKTOP_WAIT_CAP_S}` per call (a main agent may instead run the command with "
+    f"`run_in_background` and rely on the completion notification). ")
+_WAIT_HOW_CODEX = ("Codex: exec_command returns after "
+                   "at most 30 s on Windows (yield_time_ms 10000-30000); if it returns a session_id, continue with one empty "
+                   "write_stdin with yield_time_ms up to 300000 (it returns as soon as the wait ends), not with short polls.")
+WAIT_HOW = _WAIT_HOW_CLAUDE + _WAIT_HOW_CODEX
+
+
+def wait_how() -> str:
+    """How to wait in the client at hand; WAIT_HOW is the text outside Claude Desktop."""
+    return (_WAIT_HOW_CLAUDE_DESKTOP + _WAIT_HOW_CODEX) if in_claude_desktop() else WAIT_HOW
+
+
+def running_text(row) -> str:
+    return (f"[AIEFFICIENCY] an identical check #{row['id']} (`{row['cmd_key']}`) is already running on this project "
+            f"state since {_ago(row['t_start'])}, started by {_who(row)}.")

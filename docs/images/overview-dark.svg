@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="372" viewBox="0 0 980 372" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">How AIEFFICIENCY fits into a project</title>
+<desc id="d">Project_X assigns tasks to Claude Code and Codex. Their shell events go to the AIEFFICIENCY hooks and their long checks go through aieff run and the machine slot. Both write receipts with files, environment and outcome. Receipts return to the agents as held repeats, the session card and aieff plan.</desc>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6e7681"/></marker>
+<filter id="s" x="-10%" y="-10%" width="120%" height="140%"><feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#1f2328" flood-opacity="0.10"/></filter>
+</defs>
+<rect x="0.5" y="0.5" width="979" height="371" rx="10" fill="#0d1117" stroke="rgba(240,246,252,0.12)"/>
+<text x="24" y="34" font-size="16" font-weight="600" fill="#e6edf3">How AIEFFICIENCY fits into a project</text>
+<text x="24" y="56" font-size="12.5" fill="#9198a1">The project assigns work. Agents run checks. AIEFFICIENCY records what each check proved and hands it back.</text>
+<rect x="204" y="88" width="196" height="214" rx="14" fill="#257de0" fill-opacity="0.07" stroke="#257de0" stroke-opacity="0.55" stroke-dasharray="6 5"/>
+<rect x="220" y="78" width="109" height="20" rx="10" fill="#0d1117" stroke="#257de0" stroke-opacity="0.55"/>
+<text x="274.7" y="92" text-anchor="middle" font-size="10.5" font-weight="700" letter-spacing="1.1" fill="#257de0">CODING AGENTS</text>
+<rect x="430" y="88" width="526" height="214" rx="14" fill="#7c5cff" fill-opacity="0.07" stroke="#7c5cff" stroke-opacity="0.55" stroke-dasharray="6 5"/>
+<rect x="446" y="78" width="105" height="20" rx="10" fill="#0d1117" stroke="#7c5cff" stroke-opacity="0.55"/>
+<text x="498.7" y="92" text-anchor="middle" font-size="10.5" font-weight="700" letter-spacing="1.1" fill="#7c5cff">AIEFFICIENCY</text>
+<path d="M174,188 C189.0,188 189.0,188 204,188" fill="none" stroke="#6e7681" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M378,145 C415.0,145 415.0,145 452,145" fill="none" stroke="#6e7681" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="371.8" y="135.0" width="86.3" height="20" rx="10" fill="#21262d" stroke="rgba(240,246,252,0.12)"/>
+<text x="415.0" y="149.0" text-anchor="middle" font-size="11.5" fill="#c9d1d9">shell events</text>
+<path d="M378,243 C415.0,243 415.0,243 452,243" fill="none" stroke="#6e7681" stroke-width="1.6" marker-end="url(#a)"/>
+<rect x="380.1" y="233.0" width="69.9" height="20" rx="10" fill="#21262d" stroke="rgba(240,246,252,0.12)"/>
+<text x="415.0" y="247.0" text-anchor="middle" font-size="11.5" fill="#c9d1d9">aieff run</text>
+<path d="M600,243 C611.0,243 611.0,243 622,243" fill="none" stroke="#6e7681" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M770,145 C785.0,145 785.0,172 800,172" fill="none" stroke="#6e7681" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M770,243 C785.0,243 785.0,214 800,214" fill="none" stroke="#6e7681" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M868,244 L868,336 L302,336 L302,302" fill="none" stroke="#6e7681" stroke-width="1.6" stroke-dasharray="5 5" marker-end="url(#a)"/>
+<rect x="463.4" y="326.0" width="243.2" height="20" rx="10" fill="#21262d" stroke="rgba(240,246,252,0.12)"/>
+<text x="585.0" y="340.0" text-anchor="middle" font-size="11.5" fill="#c9d1d9">held repeats · session card · aieff plan</text>
+<rect x="24" y="150" width="150" height="76" rx="10" fill="#161b22"/>
+<rect x="24" y="150" width="150" height="76" rx="10" fill="#f2a600" fill-opacity="0.14" stroke="#f2a600" stroke-opacity="0.6"/>
+<rect x="25" y="160" width="4" height="56" rx="2" fill="#f2a600"/>
+<text x="42" y="173.5" font-size="10" font-weight="700" letter-spacing="1.1" fill="#f2a600">PROJECT</text>
+<text x="42" y="192.5" font-size="14" font-weight="600" fill="#e6edf3">Project_X</text>
+<text x="42" y="210.5" font-size="12" fill="#9198a1">tasks · merge criteria</text>
+<rect x="226" y="112" width="152" height="66" rx="10" fill="#161b22"/>
+<rect x="226" y="112" width="152" height="66" rx="10" fill="#257de0" fill-opacity="0.14" stroke="#257de0" stroke-opacity="0.6"/>
+<rect x="227" y="122" width="4" height="46" rx="2" fill="#257de0"/>
+<text x="244" y="130.5" font-size="10" font-weight="700" letter-spacing="1.1" fill="#257de0">CLIENT</text>
+<text x="244" y="149.5" font-size="14" font-weight="600" fill="#e6edf3">Claude Code</text>
+<text x="244" y="167.5" font-size="12" fill="#9198a1">hooks: 7 groups</text>
+<rect x="226" y="210" width="152" height="66" rx="10" fill="#161b22"/>
+<rect x="226" y="210" width="152" height="66" rx="10" fill="#257de0" fill-opacity="0.14" stroke="#257de0" stroke-opacity="0.6"/>
+<rect x="227" y="220" width="4" height="46" rx="2" fill="#257de0"/>
+<text x="244" y="228.5" font-size="10" font-weight="700" letter-spacing="1.1" fill="#257de0">CLIENT</text>
+<text x="244" y="247.5" font-size="14" font-weight="600" fill="#e6edf3">Codex</text>
+<text x="244" y="265.5" font-size="12" fill="#9198a1">hooks: 4 groups</text>
+<rect x="452" y="112" width="318" height="66" rx="10" fill="#161b22"/>
+<rect x="452" y="112" width="318" height="66" rx="10" fill="#7c5cff" fill-opacity="0.14" stroke="#7c5cff" stroke-opacity="0.6"/>
+<rect x="453" y="122" width="4" height="46" rx="2" fill="#7c5cff"/>
+<text x="470" y="130.5" font-size="10" font-weight="700" letter-spacing="1.1" fill="#7c5cff">HOOKS</text>
+<text x="470" y="149.5" font-size="14" font-weight="600" fill="#e6edf3">Before and after each shell command</text>
+<text x="470" y="167.5" font-size="12" fill="#9198a1">hold a repeat · add advice · record</text>
+<rect x="452" y="210" width="148" height="66" rx="10" fill="#161b22"/>
+<rect x="452" y="210" width="148" height="66" rx="10" fill="#7c5cff" fill-opacity="0.14" stroke="#7c5cff" stroke-opacity="0.6"/>
+<rect x="453" y="220" width="4" height="46" rx="2" fill="#7c5cff"/>
+<text x="470" y="228.5" font-size="10" font-weight="700" letter-spacing="1.1" fill="#7c5cff">RUNNER</text>
+<text x="470" y="247.5" font-size="14" font-weight="600" fill="#e6edf3">aieff run</text>
+<text x="470" y="265.5" font-size="12" fill="#9198a1">Job Object · log</text>
+<rect x="622" y="210" width="148" height="66" rx="10" fill="#161b22"/>
+<rect x="622" y="210" width="148" height="66" rx="10" fill="#7c5cff" fill-opacity="0.14" stroke="#7c5cff" stroke-opacity="0.6"/>
+<rect x="623" y="220" width="4" height="46" rx="2" fill="#7c5cff"/>
+<text x="640" y="228.5" font-size="10" font-weight="700" letter-spacing="1.1" fill="#7c5cff">QUEUE</text>
+<text x="640" y="247.5" font-size="14" font-weight="600" fill="#e6edf3">Machine slot</text>
+<text x="640" y="265.5" font-size="12" fill="#9198a1">one heavy check</text>
+<rect x="800" y="142" width="136" height="102" rx="10" fill="#161b22"/>
+<rect x="800" y="142" width="136" height="102" rx="10" fill="#00b894" fill-opacity="0.14" stroke="#00b894" stroke-opacity="0.6"/>
+<rect x="801" y="152" width="4" height="82" rx="2" fill="#00b894"/>
+<text x="818" y="161.5" font-size="10" font-weight="700" letter-spacing="1.1" fill="#00b894">STATE</text>
+<text x="818" y="180.5" font-size="14" font-weight="600" fill="#e6edf3">Receipts</text>
+<text x="818" y="198.5" font-size="12" fill="#9198a1">files</text>
+<text x="818" y="215.5" font-size="12" fill="#9198a1">environment</text>
+<text x="818" y="232.5" font-size="12" fill="#9198a1">outcome</text>
+</svg>

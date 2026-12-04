@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="420" viewBox="0 0 980 420" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">What install changes on your machine</title>
+<desc id="d">bin\aieff.py install deploys launchers and a release into runtime, creates state, adds 7 hook groups and a rules block to ~/.claude, and 4 hook groups and the same rules block to ~/.codex. Following the rules block, the agent later creates .aiefficiency.toml and a .gitignore entry in a project that has tests.</desc>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8c959f"/></marker>
+<filter id="s" x="-10%" y="-10%" width="120%" height="140%"><feDropShadow dx="0" dy="1.5" stdDeviation="2" flood-color="#1f2328" flood-opacity="0.10"/></filter>
+</defs>
+<rect x="0.5" y="0.5" width="979" height="419" rx="10" fill="#ffffff" stroke="rgba(11,11,11,0.10)"/>
+<text x="24" y="34" font-size="16" font-weight="600" fill="#191919">What install changes on your machine</text>
+<text x="24" y="56" font-size="12.5" fill="#666666">Every file is backed up first, written atomically and read back. Your own text and settings stay as they were.</text>
+<path d="M192,220 C212.0,220 212.0,220 232,220" fill="none" stroke="#8c959f" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M408,220 C439.0,220 439.0,117 470,117" fill="none" stroke="#8c959f" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M408,220 C439.0,220 439.0,197 470,197" fill="none" stroke="#8c959f" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M408,220 C439.0,220 439.0,277 470,277" fill="none" stroke="#8c959f" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M408,220 C439.0,220 439.0,357 470,357" fill="none" stroke="#8c959f" stroke-width="1.6" marker-end="url(#a)"/>
+<path d="M708,277 C734.0,277 734.0,268 760,268" fill="none" stroke="#8c959f" stroke-width="1.6" stroke-dasharray="5 5" marker-end="url(#a)"/>
+<path d="M708,357 C734.0,357 734.0,316 760,316" fill="none" stroke="#8c959f" stroke-width="1.6" stroke-dasharray="5 5" marker-end="url(#a)"/>
+<text x="760" y="380" font-size="12" fill="#666666">Created by the agent on first work</text>
+<text x="760" y="397" font-size="12" fill="#666666">in a project with tests; it tells you.</text>
+<rect x="24" y="178" width="168" height="84" rx="10" fill="#ffffff" filter="url(#s)"/>
+<rect x="24" y="178" width="168" height="84" rx="10" fill="#7c5cff" fill-opacity="0.07" stroke="#7c5cff" stroke-opacity="0.6"/>
+<rect x="25" y="188" width="4" height="64" rx="2" fill="#7c5cff"/>
+<text x="42" y="205.5" font-size="10" font-weight="700" letter-spacing="1.1" fill="#7c5cff">CHECKOUT</text>
+<text x="42" y="224.5" font-size="14" font-weight="600" fill="#191919">AIEFFICIENCY</text>
+<text x="42" y="242.5" font-family="ui-monospace, SFMono-Regular, 'Cascadia Mono', Consolas, monospace" font-size="11.5" fill="#666666">C:\Tools\AIEFFICIENCY</text>
+<rect x="232" y="168" width="176" height="104" rx="10" fill="#ffffff" filter="url(#s)"/>
+<rect x="232" y="168" width="176" height="104" rx="10" fill="#7c5cff" fill-opacity="0.07" stroke="#7c5cff" stroke-opacity="0.6"/>
+<rect x="233" y="178" width="4" height="84" rx="2" fill="#7c5cff"/>
+<text x="250" y="188.5" font-size="10" font-weight="700" letter-spacing="1.1" fill="#7c5cff">COMMAND</text>
+<text x="250" y="207.5" font-size="14" font-weight="600" fill="#191919">aieff install</text>
+<text x="250" y="225.5" font-size="12" fill="#666666">backup</text>
+<text x="250" y="242.5" font-size="12" fill="#666666">atomic write</text>
+<text x="250" y="259.5" font-size="12" fill="#666666">read back</text>
+<rect x="470" y="84" width="238" height="66" rx="10" fill="#ffffff" filter="url(#s)"/>
+<rect x="470" y="84" width="238" height="66" rx="10" fill="#00b894" fill-opacity="0.07" stroke="#00b894" stroke-opacity="0.6"/>
+<rect x="471" y="94" width="4" height="46" rx="2" fill="#00b894"/>
+<text x="488" y="102.5" font-size="10" font-weight="700" letter-spacing="1.1" fill="#00b894">INSTALLATION</text>
+<text x="488" y="121.5" font-size="14" font-weight="600" fill="#191919">runtime\</text>
+<text x="488" y="139.5" font-size="12" fill="#666666">launchers · deployed release</text>
+<rect x="470" y="164" width="238" height="66" rx="10" fill="#ffffff" filter="url(#s)"/>
+<rect x="470" y="164" width="238" height="66" rx="10" fill="#00b894" fill-opacity="0.07" stroke="#00b894" stroke-opacity="0.6"/>
+<rect x="471" y="174" width="4" height="46" rx="2" fill="#00b894"/>
+<text x="488" y="182.5" font-size="10" font-weight="700" letter-spacing="1.1" fill="#00b894">INSTALLATION</text>
+<text x="488" y="201.5" font-size="14" font-weight="600" fill="#191919">state\</text>
+<text x="488" y="219.5" font-size="12" fill="#666666">database · logs · backups</text>
+<rect x="470" y="244" width="238" height="66" rx="10" fill="#ffffff" filter="url(#s)"/>
+<rect x="470" y="244" width="238" height="66" rx="10" fill="#257de0" fill-opacity="0.07" stroke="#257de0" stroke-opacity="0.6"/>
+<rect x="471" y="254" width="4" height="46" rx="2" fill="#257de0"/>
+<text x="488" y="262.5" font-size="10" font-weight="700" letter-spacing="1.1" fill="#257de0">CLAUDE CODE</text>
+<text x="488" y="281.5" font-size="14" font-weight="600" fill="#191919">~/.claude</text>
+<text x="488" y="299.5" font-size="12" fill="#666666">settings.json · CLAUDE.md</text>
+<rect x="470" y="324" width="238" height="66" rx="10" fill="#ffffff" filter="url(#s)"/>
+<rect x="470" y="324" width="238" height="66" rx="10" fill="#257de0" fill-opacity="0.07" stroke="#257de0" stroke-opacity="0.6"/>
+<rect x="471" y="334" width="4" height="46" rx="2" fill="#257de0"/>
+<text x="488" y="342.5" font-size="10" font-weight="700" letter-spacing="1.1" fill="#257de0">CODEX</text>
+<text x="488" y="361.5" font-size="14" font-weight="600" fill="#191919">~/.codex</text>
+<text x="488" y="379.5" font-size="12" fill="#666666">hooks.json · AGENTS.md</text>
+<rect x="760" y="226" width="196" height="120" rx="10" fill="#ffffff" filter="url(#s)"/>
+<rect x="760" y="226" width="196" height="120" rx="10" fill="#f2a600" fill-opacity="0.07" stroke="#f2a600" stroke-opacity="0.6"/>
+<rect x="761" y="236" width="4" height="100" rx="2" fill="#f2a600"/>
+<text x="778" y="254.5" font-size="10" font-weight="700" letter-spacing="1.1" fill="#f2a600">YOUR PROJECT</text>
+<text x="778" y="273.5" font-size="14" font-weight="600" fill="#191919">Project root</text>
+<text x="778" y="291.5" font-family="ui-monospace, SFMono-Regular, 'Cascadia Mono', Consolas, monospace" font-size="11.5" fill="#666666">.aiefficiency.toml</text>
+<text x="778" y="308.5" font-family="ui-monospace, SFMono-Regular, 'Cascadia Mono', Consolas, monospace" font-size="11.5" fill="#666666">.gitignore:</text>
+<text x="778" y="325.5" font-family="ui-monospace, SFMono-Regular, 'Cascadia Mono', Consolas, monospace" font-size="11.5" fill="#666666">  .check-results/</text>
+</svg>
