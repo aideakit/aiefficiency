@@ -4,7 +4,7 @@ This walkthrough installs AIEFFICIENCY on Windows, connects a pytest project and
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/setup-steps-dark.svg">
-  <img alt="Four steps: 1 install, doctor and status; 2 connect a project with .aiefficiency.toml and a .gitignore entry; 3 aieff plan and aieff run for the first receipt; 4 hand work over by receipt number. Codex also asks you to approve the new hooks once." src="images/setup-steps-light.svg" width="980">
+  <img alt="Four steps: 1 install with a dry run first, then doctor; 2 connect a project with .aiefficiency.toml and a .gitignore entry; 3 aieff plan and aieff run for the first receipt; 4 hand work over by receipt number with aieff result and aieff wait." src="images/setup-steps-light.svg" width="960">
 </picture>
 
 ## 1. Install for your coding client

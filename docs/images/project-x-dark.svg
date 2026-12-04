@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="300" viewBox="0 0 960 300" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">Where 100.7 minutes of full test runs went</title>
+<desc id="d">Of 100.7 minutes: 43.7 minutes in 3 passed runs, 33.7 minutes in 2 runs failed by the same flaky test, 23.3 minutes in 1 run with another failure.</desc>
+<defs>
+<marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6e7681"/></marker>
+<filter id="s" x="-10%" y="-10%" width="120%" height="140%"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#1f2328" flood-opacity="0.10"/></filter>
+</defs>
+<rect x="0.5" y="0.5" width="959" height="299" rx="12" fill="#0d1117" stroke="rgba(240,246,252,0.12)"/>
+<text x="28" y="44" font-size="21" font-weight="700" fill="#e6edf3">Where 100.7 minutes of full test runs went</text>
+<text x="28" y="70" font-size="14" fill="#9198a1">Six full runs of Project_X, an anonymized project. Two failures came from the same flaky test.</text>
+<rect x="28" y="104" width="388.3018867924529" height="64" rx="10" fill="#00b894" fill-opacity="1.0"/>
+<text x="222.2" y="141.0" text-anchor="middle" font-size="14" font-weight="650" fill="#ffffff">43.7 min</text>
+<rect x="420.3018867924529" y="104" width="298.5302879841112" height="64" rx="10" fill="#f47230" fill-opacity="1.0"/>
+<text x="569.6" y="141.0" text-anchor="middle" font-size="14" font-weight="650" fill="#ffffff">33.7 min</text>
+<rect x="722.8321747765641" y="104" width="205.16782522343595" height="64" rx="10" fill="#f2a600" fill-opacity="1.0"/>
+<text x="825.4" y="141.0" text-anchor="middle" font-size="14" font-weight="650" fill="#ffffff">23.3 min</text>
+<rect x="28" y="190" width="14" height="14" rx="4" fill="#00b894"/>
+<text x="50" y="202" font-size="14" fill="#e6edf3">Passed · 3 runs</text>
+<rect x="420.3018867924529" y="190" width="14" height="14" rx="4" fill="#f47230"/>
+<text x="442.3018867924529" y="202" font-size="14" fill="#e6edf3">Same flaky test · 2 runs</text>
+<rect x="722.8321747765641" y="190" width="14" height="14" rx="4" fill="#f2a600"/>
+<text x="744.8321747765641" y="202" font-size="14" fill="#e6edf3">Other failure · 1 run</text>
+<text x="28" y="252" font-size="13.5" fill="#9198a1">A third of the time went to failures caused by one flaky test. AIEFFICIENCY found it; fixing it is</text>
+<text x="28" y="274" font-size="13.5" fill="#9198a1">the project&#x27;s next step. This is time found, not time already saved.</text>
+</svg>
