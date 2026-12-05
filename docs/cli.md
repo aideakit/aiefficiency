@@ -256,7 +256,7 @@ options:
 
 ### aieff advisor-record
 
-Used by the lead agent after an AIEFFICIENCY request line (`[speed] advisor = "lead"`, see [setup](setup.md#enable-the-advisor)).
+Used by the lead agent after an AIEFFICIENCY request line (`[speed] advisor = "lead"`, see [setup](setup.md#the-advisor)).
 
 ```text
 usage: aieff advisor-record [-h] --case CASE (--answer ANSWER | --declined DECLINED)

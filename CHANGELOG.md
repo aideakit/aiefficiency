@@ -2,13 +2,19 @@
 
 Versions use `x.y.n` with `n` from 0 to 9.
 
+## 1.8.5
+
+- The Advisor is on by default (`[speed] agent = true`). Since 1.8.4 AIEFFICIENCY starts no model by itself: after a failed or slower long check it asks the session's lead agent, which decides whether to start a read-only subagent. Set `[speed] agent = false` to keep speed reports local.
+- The project template in [setup](docs/setup.md) now writes `agent = true`.
+- To update from 1.8.4, pull the new sources and run `python -I -B bin\aieff.py deploy`; `install` is not needed. A project that set `agent = false` keeps it.
+
 ## 1.8.4
 
 - The Advisor now runs in the client of the session that ran the check. With `[speed] agent = true` and the new default `[speed] advisor = "lead"`, AIEFFICIENCY no longer starts Claude Code itself. It writes a task file with the measured facts and shows the lead agent one request line. The lead, in Claude Code or Codex, starts a read-only subagent of its own client with a model and effort it chooses.
 - New command `aieff advisor-record --case <id> --answer <file> --model <model> --effort <effort>` puts the subagent's final message into the speed report. The model and effort are stored as the lead reports them, because the clients do not report them to AIEFFICIENCY. `--declined "<why>"` turns the request down; a declined request does not count against `daily_agent_runs` or `min_gap_minutes`, and its checks do not trigger a new request.
 - While a request waits, later long checks of the session refresh its task without counting again. The request line is repeated only for a new reason.
 - `[speed] advisor = "background"` keeps the 1.8.3 behaviour: AIEFFICIENCY runs Claude Code headless with `model` and `effort`.
-- The managed rules block tells the lead what to do with the request line. To update from 1.8.3, pull the new sources, run `python -I -B bin\aieff.py deploy`, then `install --dry-run` and `install` (the hooks do not change). See [Enable the Advisor](docs/setup.md#enable-the-advisor).
+- The managed rules block tells the lead what to do with the request line. To update from 1.8.3, pull the new sources, run `python -I -B bin\aieff.py deploy`, then `install --dry-run` and `install` (the hooks do not change). See [The Advisor](docs/setup.md#the-advisor).
 
 ## 1.8.3
 

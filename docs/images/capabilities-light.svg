@@ -68,6 +68,6 @@
 <circle cx="680" cy="458.0" r="18" fill="#f2a600"/>
 <path transform="translate(680,458.0) scale(0.9)" d="M-8,-6 H8 V6 H-8 Z M-4,-1 V1 M4,-1 V1 M0,-6 V-10 M-3,10 H3" stroke="#ffffff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="712" y="442.4" font-size="16.5" font-weight="650" fill="#191919">AI only when needed</text>
-<text x="712" y="462.9" font-size="13.5" fill="#5f6368">An optional Advisor looks</text>
+<text x="712" y="462.9" font-size="13.5" fill="#5f6368">The Advisor looks</text>
 <text x="712" y="483.4" font-size="13.5" fill="#5f6368">at real problems only.</text>
 </svg>

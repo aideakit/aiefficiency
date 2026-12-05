@@ -153,7 +153,7 @@ class ProjectConfig:
         self.review_active_minutes = 15.0
         self.durations_notice = True
         self.speed_report = True
-        self.speed_agent = False
+        self.speed_agent = True  # 1.8.5: on by default, as in the lead mode no model starts without the lead
         self.speed_advisor = "lead"  # 1.8.4: the session's own agent starts the advisor in its own client
         self.speed_minutes = 7.0
         self.speed_daily = 2

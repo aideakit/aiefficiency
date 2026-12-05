@@ -7,7 +7,7 @@ leave, leaves a mark that the next hook of any session starts. The job works out
 1. speed.analyse of the lead's series (same repository and session, 24 h) rewrites the stage report;
 2. within [speed] daily_agent_runs per repository in 24 h and no sooner than [speed] min_gap_minutes after the
    repository's previous run (reserved in the ledger before the run, under a repository lock; 1.7.9), and only when
-   the series has an unexpected failure or a slowdown it has not reviewed, it asks for the opt-in Advisor:
+   the series has an unexpected failure or a slowdown it has not reviewed, it asks for the Advisor (on by default since 1.8.5; [speed] agent = false turns it off):
    - [speed] advisor = "lead" (default since 1.8.4): it writes the Advisor's task file and a request notice to the
      session's own agent (Claude Code or Codex), which starts a read-only subagent of its own client with a model and
      effort it chooses and records the answer (`aieff advisor-record`, record()); until then the report says the
@@ -562,7 +562,7 @@ def job(run_id: int, own_job=None) -> int:
                 st.pop("agent_skipped", None)
                 due = _due(a, st) if a.get("runs") else None
                 if not cfg.speed_agent:
-                    st["agent_quiet"] = "the model is disabled in this project's speed settings"
+                    st["agent_quiet"] = "it is turned off in this project's speed settings (`[speed] agent = false`)"
                 elif not due:
                     threshold = speed._f(cfg.speed_slowdown_factor, 2)
                     st["agent_quiet"] = f"the series has no new unexpected failures or slowdowns of ×{threshold} or more"

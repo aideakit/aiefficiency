@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="420" viewBox="0 0 960 420" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
 <title id="t">An AI model is called only for a real problem</title>
-<desc id="d">An AI agent runs a check. AIEFFICIENCY records the result with plain Python, no AI model. If there is no real problem, the agent keeps working. If there is one and the optional Advisor is on, the Advisor reviews it and gives advice to the agent.</desc>
+<desc id="d">An AI agent runs a check. AIEFFICIENCY records the result with plain Python, no AI model. If there is no real problem, the agent keeps working. If there is one, the Advisor (on by default) reviews it and gives advice to the agent.</desc>
 <defs>
 <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6e7681"/></marker>
 <filter id="s" x="-10%" y="-10%" width="120%" height="140%"><feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#1f2328" flood-opacity="0.10"/></filter>
@@ -38,8 +38,8 @@
 <rect x="718" y="228" width="214" height="104" rx="14" fill="#f47230" fill-opacity="0.16" stroke="#f47230" stroke-opacity="0.65" stroke-width="1.3"/>
 <text x="738" y="253.5" font-size="11" font-weight="700" letter-spacing="1.2" fill="#f47230">YES</text>
 <text x="738" y="283.1" font-size="17" font-weight="650" fill="#e6edf3">AI Advisor</text>
-<text x="738" y="304.1" font-size="14" fill="#9198a1">optional · read-only</text>
+<text x="738" y="304.1" font-size="14" fill="#9198a1">on by default · read-only</text>
 <text x="738" y="325.1" font-size="14" fill="#9198a1">advice to the agent</text>
 <text x="28" y="368" font-size="13.5" fill="#9198a1">Real problem: a new, unexpected failure of a long check (7 min or more), or a run 1.3× slower than usual.</text>
-<text x="28" y="392" font-size="13.5" fill="#9198a1">Default Advisor limits: off until a project turns it on; at most 2 runs a day per repository, 60 min apart.</text>
+<text x="28" y="392" font-size="13.5" fill="#9198a1">Default Advisor limits: on, started by your agent; at most 2 runs a day per repository, 60 min apart.</text>
 </svg>

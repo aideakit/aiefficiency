@@ -96,7 +96,7 @@ def test_speed_settings_are_read_and_checked(tmp_path):
     p = tmp_path / "p"
     p.mkdir()
     assert config.load(str(p)).speed_min_gap_minutes == 60.0
-    assert config.load(str(p)).speed_agent is False
+    assert config.load(str(p)).speed_agent is True  # 1.8.5: on by default
     assert config.load(str(p)).speed_advisor == "lead"  # 1.8.4: when enabled, the session's own agent starts it
     (p / ".aiefficiency.toml").write_text('[speed]\nagent = false\nminutes = 12\ndaily_agent_runs = 1\n'
                                           'report_dir = "out/speed"\nmodel = "opus"\neffort = "high"\n'
@@ -438,7 +438,7 @@ def test_by_default_the_sessions_own_agent_starts_the_advisor_and_records_the_an
 
     marker = tmp_path / "claude_started"
     _fake(tmp_path, monkeypatch, f"open({str(marker)!r}, 'w').close()\n")
-    p = repo(tmp_path, "[speed]\nagent = true\n")
+    p = repo(tmp_path, "")  # 1.8.5: no [speed] settings at all, the Advisor is on by default
     (p / ".gitignore").write_text("/Artifacts/\n", encoding="utf-8")
     tree = git(p, "rev-parse", "HEAD^{tree}")
     red, _ = record(p, tmp_path, 1, "a", tree, cases(fail=("test_copy0",)), time.time() - 700, workers=4,

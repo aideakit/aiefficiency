@@ -2,7 +2,7 @@
 
 **AIEFFICIENCY records every test run of your AI coding agents, lets them reuse a passing result instead of repeating it, and shows where their test time goes.**
 
-Version 1.8.4 · Windows · Python 3.11+ · no runtime dependencies · [MIT license](LICENSE)
+Version 1.8.5 · Windows · Python 3.11+ · no runtime dependencies · [MIT license](LICENSE)
 
 [Install](#install) · [Setup guide](docs/setup.md) · [Commands](#everyday-commands) · [Real example](#a-real-example) · [Changelog](CHANGELOG.md)
 
@@ -15,7 +15,7 @@ Version 1.8.4 · Windows · Python 3.11+ · no runtime dependencies · [MIT lice
 
 Think of a shift log on a factory floor. When one AI agent runs the tests, AIEFFICIENCY writes down what was tested, on which files, in which environment, and the result. The next agent reads that entry instead of running the same 20-minute suite again. If a file or the environment changed, the entry no longer applies and the check runs fresh.
 
-It works with any AI coding agent that can run a shell command. Everything runs locally in plain Python. Only the optional Advisor calls an AI model, and only after a project turns it on.
+It works with any AI coding agent that can run a shell command. Everything runs locally in plain Python. AIEFFICIENCY itself calls no AI model. When a long check fails or slows down, it asks your agent to start a read-only Advisor subagent, and your agent decides whether to run it.
 
 ## What it does
 
@@ -39,10 +39,10 @@ It works with any AI coding agent that can run a shell command. Everything runs 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/advisor-dark.svg">
-  <img alt="Step 1: an agent runs a test or a check. Step 2: plain Python records the result. If there is no real problem, the agent keeps working and no model is called. If there is a real problem, the optional read-only AI Advisor gives advice to the agent." src="docs/images/advisor-light.svg" width="960">
+  <img alt="Step 1: an agent runs a test or a check. Step 2: plain Python records the result. If there is no real problem, the agent keeps working and no model is called. If there is a real problem, the read-only AI Advisor, on by default, gives advice to the agent." src="docs/images/advisor-light.svg" width="960">
 </picture>
 
-To turn the Advisor on for a project, add `[speed] agent = true` to its `.aiefficiency.toml`. See [Advisor settings](docs/configuration.md#speed-reports-and-advisor).
+The Advisor is on by default. To turn it off for a project, add `[speed] agent = false` to its `.aiefficiency.toml`. See [Advisor settings](docs/configuration.md#speed-reports-and-advisor).
 
 ## What it can save
 
@@ -113,7 +113,7 @@ Use the receipt number your run printed in place of `42`. When you need a fresh 
 ## Support and limits
 
 - Windows is the tested platform. Linux and macOS are partly covered.
-- The automatic hooks and the rules block are installed for two coding clients today: Claude Code and Codex. Any other agent can call `aieff` directly. The optional Advisor runs as a read-only subagent that the session's lead starts in its own client (Claude Code or Codex); a project can instead let AIEFFICIENCY run it through the Claude Code CLI.
+- The automatic hooks and the rules block are installed for two coding clients today: Claude Code and Codex. Any other agent can call `aieff` directly. The Advisor runs as a read-only subagent that the session's lead starts in its own client (Claude Code or Codex); a project can instead let AIEFFICIENCY run it through the Claude Code CLI.
 - A result is reused only when AIEFFICIENCY can see that nothing changed. Databases, network services and some environment changes are invisible to it, so use `--force` for checks that depend on them.
 - For an exact exit code and a complete receipt, run checks through `aieff run`.
 - The machine slot coordinates only the commands that go through it. A direct shell run can bypass it.

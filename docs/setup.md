@@ -70,7 +70,7 @@ ignore = ["*.md", "*.markdown", "*.rst", "*.log", ".check-results/"]
 
 [speed]
 report = true
-agent = false
+agent = true
 ```
 
 `[checks] full` identifies your complete check. `full_when` tells `aieff plan` when to suggest it. Each `[[checks.rule]]` maps changed paths to a focused check. With `[gate] rerun = false` you can observe the advice while repeated commands continue to run. Change it to `true` to let a hook hold the first eligible repeat of a matching passing check.
@@ -104,11 +104,11 @@ For a benchmark or load test, use `aieff run --heavy -- <command>`. Declared ful
 
 For a task handoff, the lead can pass a receipt number and ask the next agent to check it. For example, “Inspect receipt 42 with `aieff result 42`. If it still applies, use it for the current files. Run the focused check for files you change and return its receipt.”
 
-### Enable the Advisor
+### The Advisor
 
-Since 1.8.4 the Advisor runs in the client of the session that ran the check: a Codex session's lead starts a Codex subagent, a Claude Code session's lead starts a Claude Code subagent, and the lead chooses the model and reasoning effort. No extra sign-in is needed. The public package supplies the Advisor task.
+The Advisor is on by default since 1.8.5. It runs in the client of the session that ran the check: a Codex session's lead starts a Codex subagent, a Claude Code session's lead starts a Claude Code subagent, and the lead chooses the model and reasoning effort. No extra sign-in is needed. The public package supplies the Advisor task.
 
-In the project's `.aiefficiency.toml`, update its existing `[speed]` block.
+These are the defaults; a project's `[speed]` block needs them only to change a value:
 
 ```toml
 [speed]
@@ -135,7 +135,7 @@ For the earlier behaviour, set `advisor = "background"` with `model` and `effort
 3. If `aieff run` leaves the speed job pending, the next supported hook starts it. A later hooked action in the lead session shows the request line (or, in background mode, a notice with the report path). The default folder is `Artifacts/AIEFFICIENCY/` when Git ignores it. Otherwise the file goes under `state/speed/reports/` in the installation.
 4. Open the report and review the Advisor's suggestions. The lead or project owner decides what to change and which follow-up check will measure the effect.
 
-With the Advisor enabled, report and source context can be sent to the configured model provider. Set `agent = false` to keep automatic reporting local. The on-demand speed command reads recorded test data in either mode.
+When the lead runs the Advisor, report and source context go to the model provider of the lead's client. Set `agent = false` to keep automatic reporting local. The on-demand speed command reads recorded test data in either mode.
 
 ## Troubleshooting
 
