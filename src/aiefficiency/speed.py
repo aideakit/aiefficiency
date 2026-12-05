@@ -161,6 +161,10 @@ def facts(con, run_id: int) -> dict | None:
     timed = next((s for s in steps if isinstance(s, dict) and s.get("first_failure_s") is not None
                   and s.get("after_first_failure_s") is not None), None)
     flags = runner_flags(row) or {}
+    try:
+        realtime = (json.loads(meta["notes"] or "{}") or {}).get("realtime") or {}
+    except (TypeError, ValueError, AttributeError):
+        realtime = {}
     return {"id": run_id, "t_start": row["t_start"], "t_end": row["t_end"], "outcome": row["outcome"],
             "mode": _mode(row), "workers": workers, "wall_s": round(wall, 1), "tests": len(tests),
             "test_s": round(sum(t[2] for t in tests), 1), "replay_s": round(sim, 1) if sim is not None else None,
@@ -174,7 +178,7 @@ def facts(con, run_id: int) -> dict | None:
             "fail_fast": "--fail-fast" in flags,
             "failed": sorted(t[0] for t in tests if t[3] == "fail"), "tree": meta["tree"], "state": meta["state"],
             "packages": meta["packages"], "repo": meta["repo"], "changed_during": meta["changed_during"],
-            "receipt": meta["receipt"], "_tests": tests}
+            "receipt": meta["receipt"], "realtime": list(realtime.get("tests") or []), "_tests": tests}
 
 
 def _proof(con, red: dict) -> int | None:
@@ -249,7 +253,8 @@ def analyse(con, run_id: int, min_wall_s: float, now: float | None = None, slowd
                          "unstable_proven_by": by, "first_fail_share_pct": r["first_fail_share_pct"],
                          "workers": r["workers"], "t_end": r["t_end"], "expected_red": r["expected_red"],
                          "expected_note": r["expected_note"], "first_fail_s": r["first_fail_s"],
-                         "after_first_fail_s": r["after_first_fail_s"], "fail_fast": r["fail_fast"]})
+                         "after_first_fail_s": r["after_first_fail_s"], "fail_fast": r["fail_fast"],
+                         "realtime": r["realtime"]})
             if by:
                 unstable_tests.update(r["failed"])
     flaky = [x for x in reds if x["unstable_proven_by"]]
@@ -382,6 +387,10 @@ def render_markdown(a: dict, title: str = "", agent: str | None = None, agent_no
             first = f" The first failure appears after ~{_f(x['first_fail_share_pct'], 0)}% of tests in JUnit record order."
         else:
             first = ""
+        if x.get("realtime") and not x.get("expected_red"):
+            first += (" Real-time bound under load: " + ", ".join(_short(t) for t in x["realtime"][:3])
+                      + " compare measured time with a fixed limit; on a loaded machine such a test fails without a "
+                      "code defect (fix it by counting from the decision point or by a fake clock, not a larger limit).")
         if x.get("expected_red"):
             note = f" ({x['expected_note']})" if x.get("expected_note") else ""
             out.append(f"- #{x['id']} ({_m(x['wall_s'])} min). Expected failure marked with `aieff mark expected-red`"

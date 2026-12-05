@@ -2,6 +2,14 @@
 
 Versions use `x.y.n` with `n` from 0 to 9.
 
+## 1.8.3
+
+- A receipt whose project files changed during the run names the changed paths (up to five, then a count; a moved Git HEAD or branch first). Before, it only said that project files changed.
+- `aieff run` compares the project snapshot with the start while the check runs (`[watch] interval_seconds`, default 30). The first change is noted in the running receipt and in the output of a foreground run. The poll uses `git status` and `git ls-files` only, so it never rewrites the Git index.
+- `[watch] stop = true` stops the check at the first change: the receipt is `interrupted` with verdict `inputs_changed`, the machine slot is released and `aieff run` exits with code 5. It is off by default.
+- A failed test that compares measured real time with a fixed limit is named after the check and in the speed report: under machine load such a test fails without a code defect. In one project's 955 recorded failures the rule flagged 5 tests, all of them such asserts.
+- See [Changes while a check runs](docs/configuration.md#changes-while-a-check-runs). To update from 1.8.2, pull the new sources and run `python -I -B bin\aieff.py deploy`; `install` is not needed.
+
 ## 1.8.2
 
 - Speed reports show early-stop times under a minute in seconds. A run that stopped 1.8 s after its first failure used to read "Up to 0.0 min"; it now reads "Up to 1.8 s". Times of a minute or more stay in minutes.

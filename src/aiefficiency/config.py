@@ -15,6 +15,9 @@
                               # the last WORKLOG entry; false: no card
     [wait]
     extend_agent_waits = true # Codex: lengthen wait_agent only after two timed-out short waits in a row
+    [watch]                   # while an `aieff run` check runs (1.8.3): poll the project snapshot, name a change early
+    interval_seconds = 30     # 0: no polling (the end comparison still decides); a slow snapshot polls less often
+    stop = false              # true: stop the check at the first change (receipt interrupted, never reusable)
     [results]                 # per-test results of a check (1.3.0): junit files and the project's own receipt
     junit = ["reports/*.xml"] # junit globs (from the project root) written during the run, if the log names none
     receipts = ["Artifacts/receipts/*.json"]  # project receipt globs written during the run, if the log names none
@@ -135,6 +138,8 @@ class ProjectConfig:
         self.default_inputs = True
         self.targeted_first = True
         self.wait_extend = True
+        self.watch_interval_s = 30.0
+        self.watch_stop = False
         self.junit_globs: list[str] = []
         self.receipt_globs: list[str] = []
         self.receipt_fields: dict[str, str] = {}
@@ -225,6 +230,14 @@ def load(root: str) -> ProjectConfig:
             cfg.state_card = "full" if str(card).lower() == "full" else bool(card)
             section = "wait"
             cfg.wait_extend = bool((data.get("wait", {}) or {}).get("extend_agent_waits", True))
+            section = "watch"
+            watch = data.get("watch", {}) or {}
+            cfg.watch_interval_s = float(watch.get("interval_seconds", 30))
+            if not 0 <= cfg.watch_interval_s <= 3600:
+                raise ValueError("interval_seconds must be from 0 to 3600")
+            cfg.watch_stop = watch.get("stop", False)
+            if not isinstance(cfg.watch_stop, bool):
+                raise TypeError("stop must be true or false")
             section = "checks"
             checks = data.get("checks", {}) or {}
             cfg.checks = checks if isinstance(checks, dict) else {}

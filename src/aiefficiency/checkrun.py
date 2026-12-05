@@ -316,6 +316,7 @@ _OUTCOME_REASON_TEXT = {
     "no_final_summary": "The captured check output has no final summary.",
     "timeout": "The check stopped at its time limit.",
     "cancelled": "A cancellation was confirmed.",
+    "inputs_changed": "The check was stopped because its project files changed while it ran ([watch] stop).",
     "runner_lost": "The runner ended without recording a result.",
     "runner_never_started": "The runner never registered.",
     "unknown": "Outcome reason unknown.",
@@ -332,7 +333,7 @@ def outcome_reason(row) -> str | None:
     if outcome == "unknown":
         return "no_final_summary" if verdict == NO_FINAL_SUMMARY else "unknown"
     if outcome == "interrupted":
-        return verdict if verdict in ("cancelled", "timeout", "interrupted") else "unknown"
+        return verdict if verdict in ("cancelled", "timeout", "interrupted", "inputs_changed") else "unknown"
     if outcome == "lost":
         note = row["note"] or ""
         if note.endswith("runner process ended without recording a result"):
@@ -361,7 +362,7 @@ def _reconcile_runner(con, row, *, wait: bool = True):
         note = "its runner never started"
     else:
         return row, live
-    sql = ("UPDATE runs SET outcome='lost', t_end=?, note=COALESCE(note,'') || ? "
+    sql = ("UPDATE runs SET outcome='lost', t_end=?, note=COALESCE(note || '; ','') || ? "
            "WHERE id=? AND outcome='running' AND source='run' AND cancel_requested IS ? "
            "AND pid IS ? AND pid_created IS ? AND runner_created_ticks IS ? AND t_start IS ?")
     args = (time.time(), note, row["id"], row["cancel_requested"], row["pid"], row["pid_created"],
@@ -1519,8 +1520,94 @@ def _print_safe(text: str) -> None:
         pass
 
 
+INPUTS_CHANGED = "inputs_changed"  # verdict of a check stopped by [watch] stop
+CHANGED_SHOWN = 5                   # changed paths named in a note; the rest as a count
+WATCH_COST_FACTOR = 20              # a poll waits at least this many times as long as the last snapshot took
+
+
+def shown_paths(paths: list[str]) -> str:
+    more = len(paths) - CHANGED_SHOWN
+    return ", ".join(paths[:CHANGED_SHOWN]) + (f" (+{more} more)" if more > 0 else "")
+
+
+class _InputsChanged(Exception):
+    """[watch] stop: the check's project files changed while it ran; it is stopped."""
+
+
+class _InputWatch:
+    """Poll of the project snapshot while a check runs (1.8.3). Every `[watch] interval_seconds` (30 s by default) the
+    runner takes the same snapshot as at the end (fingerprint.compute: `git --no-optional-locks status` and
+    `ls-files`, never `git diff`, which rewrites the index) and compares it path by path with the start. The first
+    change is written to the running receipt's note (`aieff result`/`wait` show it) and, in the foreground, printed;
+    polling then ends. An incomplete snapshot (a file being written, a nested repository) is no change: the
+    comparison at the end decides. With `[watch] stop = true` the check is stopped at once (_InputsChanged)."""
+
+    def __init__(self, con, run_id: int, spec, root: str, kind: str, cfg, start_fp, t0: float):
+        self.con, self.run_id, self.spec, self.root, self.kind, self.cfg = con, run_id, spec, root, kind, cfg
+        self.start_fp, self.t0 = start_fp, t0
+        self.interval = cfg.watch_interval_s
+        self.next_poll = t0 + self.interval
+        self.seen: list[str] = []
+        self.seen_s = 0.0
+        self.active = True
+
+    @classmethod
+    def start(cls, con, run_id: int, spec, row, cfg, start_fp, t0: float):
+        if (not cfg.enabled or cfg.error or cfg.watch_interval_s <= 0 or row["fp_pre"] is None
+                or start_fp.value is None or not getattr(start_fp, "parts", None)):
+            return None
+        return cls(con, run_id, spec, row["root"], row["kind"], cfg, start_fp, t0)
+
+    def poll(self) -> bool:
+        """One poll; True when it saw the first change."""
+        from . import fingerprint
+
+        try:
+            now = fingerprint.compute(self.root, self.kind, self.cfg.fp_ignore)
+            paths = fingerprint.changed_paths(self.start_fp, now)
+        except Exception:  # noqa: BLE001 - the watch is advice; it must never end or fail the check
+            self.active = False
+            return False
+        self.next_poll = time.perf_counter() + max(self.interval, WATCH_COST_FACTOR * now.ms / 1000)
+        if not paths:
+            return False
+        self.seen, self.seen_s, self.active = paths, time.perf_counter() - self.t0, False
+        what = f"project files changed while it runs, {self.seen_s:.0f} s after its start: {shown_paths(paths)}"
+        try:
+            store.write_retry(self.con, "UPDATE runs SET note=? WHERE id=? AND outcome='running'",
+                              (redact(what), self.run_id))
+        except sqlite3.Error:
+            pass
+        if not self.spec.background:
+            then = ("it is stopped now ([watch] stop = true)" if self.cfg.watch_stop else
+                    "unless they return to their start state, its receipt will not describe one state; it runs on "
+                    "([watch] stop = true in .aiefficiency.toml stops such a check)")
+            _print_safe(f"\n[AIEFFICIENCY] check #{self.run_id}: {redact(what)}; {then}.\n")
+        return True
+
+
+def _wait_watching(proc, timeout_s: float | None, t0: float, watch: _InputWatch | None):
+    """proc.wait with the check's time limit, polling the inputs between waits; raises TimeoutExpired at the limit
+    and _InputsChanged when the watch saw a change and [watch] stop is on."""
+    deadline = t0 + timeout_s if timeout_s else None
+    while True:
+        wait = max(watch.next_poll - time.perf_counter(), 0.0) if watch is not None and watch.active else None
+        if deadline is not None:
+            left = max(deadline - time.perf_counter(), 0.0)
+            wait = left if wait is None else min(wait, left)
+        try:
+            return proc.wait(timeout=wait)
+        except subprocess.TimeoutExpired:
+            if deadline is not None and time.perf_counter() >= deadline:
+                raise
+        due = watch is not None and watch.active and time.perf_counter() >= watch.next_poll
+        if due and watch.poll() and watch.cfg.watch_stop:
+            raise _InputsChanged()
+
+
 def _execute_started(con, run_id, spec, row, job, what, trusted, log_path, flags, cfg_start, argv, slot,
                      slot_note: str = "") -> dict:
+    from . import fingerprint
     from .verdict import judge
 
     effective, command = shell_scope_command(spec.cwd, spec.display) if spec.shell else (spec.cwd, spec.display)
@@ -1556,12 +1643,17 @@ def _execute_started(con, run_id, spec, row, job, what, trusted, log_path, flags
             con.execute("UPDATE runs SET child_pid=?,child_created_ticks=? WHERE id=?", (proc.pid, child_ticks, run_id))
         except sqlite3.Error:
             pass
+    watch = _InputWatch.start(con, run_id, spec, row, cfg_start, start_fp, t0)
     try:
-        code = proc.wait(timeout=spec.timeout_s or None)
+        code = _wait_watching(proc, spec.timeout_s, t0, watch)
     except subprocess.TimeoutExpired:
         outcome, how, note = "interrupted", "timeout", f"stopped after the time limit of {spec.timeout_s:.0f} s"
     except KeyboardInterrupt:
         outcome, how, note = "interrupted", "interrupted", "interrupted (Ctrl+C)"
+    except _InputsChanged:
+        outcome, how = "interrupted", INPUTS_CHANGED
+        note = (note + "; " if note else "") + (f"stopped {watch.seen_s:.0f} s after its start because project files "
+                                                "changed ([watch] stop = true in .aiefficiency.toml)")
     if outcome == "interrupted":
         if job.handle:
             job.kill_others()
@@ -1594,7 +1686,11 @@ def _execute_started(con, run_id, spec, row, job, what, trusted, log_path, flags
         env_post = start_env
     if not cfg.enabled or start_fp.value != row["fp_pre"] or row["fp_pre"] is None or fp_post != row["fp_pre"]:
         if row["fp_pre"] is not None:
-            reason = "project files changed while it ran"
+            # Name the paths (1.8.3): the agent can tell its own edit from another writer's.
+            paths = fingerprint.changed_paths(start_fp, end_fp) or (watch.seen if watch is not None else [])
+            reason = "project files changed while it ran" + (f": {shown_paths(paths)}" if paths else "")
+            if watch is not None and watch.seen:
+                reason += f" (first seen {watch.seen_s:.0f} s after its start)"
             if not cfg.enabled:
                 reason = "project checking was disabled at completion"
             elif start_fp.value and fp_post and _base_value(start_fp.value) == _base_value(fp_post):
@@ -1608,6 +1704,8 @@ def _execute_started(con, run_id, spec, row, job, what, trusted, log_path, flags
                 reason = f"project snapshot unavailable at completion ({end_fp.note or 'no snapshot'})"
             note = (note + "; " if note else "") + redact(reason)
         fp_post = None
+    if how == INPUTS_CHANGED:
+        fp_post = None  # stopped mid-run: whatever the files are now, this receipt never vouches for a state
     if argv and complete_output and outcome in ("pass", "fail"):
         from .project_receipts import run_note
 
