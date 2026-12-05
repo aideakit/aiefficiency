@@ -4,12 +4,12 @@ Generated from `aieff <command> --help` of this version. Everyday commands run t
 
 ```text
 usage: aieff [-h] [--version]
-             {install,uninstall,status,doctor,disable,enable,gc,backup,slot,deploy,rollback,restore-state,report,context,mark,speed-job,ingest,rules,run,result,wait,plan,cancel,watchdog,lesson} ...
+             {install,uninstall,status,doctor,disable,enable,gc,backup,slot,deploy,rollback,restore-state,report,context,mark,speed-job,advisor-record,ingest,rules,run,result,wait,plan,cancel,watchdog,lesson} ...
 
 AIEFFICIENCY: efficiency signals for coding agents
 
 positional arguments:
-  {install,uninstall,status,doctor,disable,enable,gc,backup,slot,deploy,rollback,restore-state,report,context,mark,speed-job,ingest,rules,run,result,wait,plan,cancel,watchdog,lesson}
+  {install,uninstall,status,doctor,disable,enable,gc,backup,slot,deploy,rollback,restore-state,report,context,mark,speed-job,advisor-record,ingest,rules,run,result,wait,plan,cancel,watchdog,lesson}
     install             add hooks (and the rules block) for Claude Code and/or Codex
     uninstall           remove our hooks (and the rules block); other settings stay
     status              installation, trust, database and recent errors
@@ -28,8 +28,10 @@ positional arguments:
     context             show current project context or find a confirmed lesson
     mark                mark a branch review or annotate an expected check failure
     speed-job           internal: refresh the speed report of a long check's series and, within
-                        the daily limit, run the read-only advisor (started by AIEFFICIENCY
-                        itself)
+                        the daily limit, ask the session's lead for the read-only advisor (or run
+                        it in the background)
+    advisor-record      put the final message of the Advisor subagent you started (after an
+                        AIEFFICIENCY request notice) into the speed report, or decline it
     ingest              read per-test results (junit, project receipt) of finished checks again
     rules               project rules: what Claude and Codex load (check) or add @AGENTS.md
                         (connect)
@@ -250,6 +252,24 @@ options:
   --project PROJECT     any folder of the repository (default: the current folder)
   --minutes MINUTES     the review mark ends by itself after this (default 60)
   --done                the review ended
+```
+
+### aieff advisor-record
+
+Used by the lead agent after an AIEFFICIENCY request line (`[speed] advisor = "lead"`, see [setup](setup.md#enable-the-advisor)).
+
+```text
+usage: aieff advisor-record [-h] --case CASE (--answer ANSWER | --declined DECLINED)
+                            [--model MODEL] [--effort EFFORT] [--client CLIENT]
+
+options:
+  -h, --help           show this help message and exit
+  --case CASE          the case id from the notice
+  --answer ANSWER      file with the Advisor's final message ('-': standard input)
+  --declined DECLINED  why you will not run the Advisor for this request
+  --model MODEL        the model you set for the Advisor (default: unknown)
+  --effort EFFORT      the reasoning effort you set (default: unknown)
+  --client CLIENT      codex or claude (default: the client that ran the check)
 ```
 
 ### aieff ingest

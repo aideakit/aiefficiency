@@ -34,7 +34,11 @@
                               # of a red one an unstable test caused (signals.repeat_note); false: neither line
     [speed]                   # speed report of a lead's long checks (speed.py, speed_agent.py, 1.7.6)
     report = true             # after a check of at least `minutes` (or the full check, from 7 min): refresh the report
-    agent = true              # and, on a problem (an unseen red check or slowdown), start the read-only advisor
+    agent = true              # and, on a problem (an unseen red check or slowdown), ask for the read-only advisor
+    advisor = "lead"          # who starts it (1.8.4): "lead" — the session's own agent gets a notice, starts a read-only
+                              # subagent of its client with a model and effort it chooses and records the answer
+                              # (`aieff advisor-record`); "background" — AIEFFICIENCY runs Claude Code itself with
+                              # `model` and `effort` below (those keys apply to "background" only)
     slowdown_factor = 1.3     # a full check this many times the median of its last green comparable checks is a slowdown
     minutes = 7
     daily_agent_runs = 2      # advisor runs per repository in 24 h
@@ -150,6 +154,7 @@ class ProjectConfig:
         self.durations_notice = True
         self.speed_report = True
         self.speed_agent = False
+        self.speed_advisor = "lead"  # 1.8.4: the session's own agent starts the advisor in its own client
         self.speed_minutes = 7.0
         self.speed_daily = 2
         self.speed_min_gap_minutes = 60.0
@@ -189,8 +194,12 @@ def _speed(cfg: ProjectConfig, sp) -> None:
                 and 0 <= cfg.speed_min_gap_minutes <= 1440 and 1.05 <= cfg.speed_slowdown_factor <= 10):
             raise ValueError("minutes, daily_agent_runs (0-50), timeout_minutes (up to 240), min_gap_minutes (0-1440) "
                              "or slowdown_factor (1.05-10) out of range")
+        cfg.speed_advisor = sp.get("advisor", defaults.speed_advisor)
+        if cfg.speed_advisor not in ("lead", "background"):
+            raise ValueError('advisor must be "lead" or "background"')
         # An agent AIEFFICIENCY starts by itself: the owner's cost limits (Haiku, Sonnet or Opus, effort up to xhigh;
-        # never max, Fable or an unlisted family) hold whatever a project file says.
+        # never max, Fable or an unlisted family) hold whatever a project file says. They are checked in either mode,
+        # so a project switching to "background" never meets a model it may not run.
         if not re.fullmatch(r"(?:haiku|sonnet|opus|claude-(?:haiku|sonnet|opus)-[a-z0-9.-]+)", cfg.speed_model):
             raise ValueError("model must be haiku, sonnet, opus or a claude-haiku/sonnet/opus id")
         if cfg.speed_effort not in ("low", "medium", "high", "xhigh"):

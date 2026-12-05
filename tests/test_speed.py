@@ -12,10 +12,12 @@ from conftest import Agent, context
 from test_long_checks import git, record
 from test_long_checks import repo as make_repo
 
+BG = '[speed]\nagent = true\nadvisor = "background"\n'  # AIEFFICIENCY runs the Advisor itself (default: the lead)
 
-def repo(tmp_path):
+
+def repo(tmp_path, speed=BG):
     p = make_repo(tmp_path)
-    (p / ".aiefficiency.toml").write_text("[speed]\nagent = true\n", encoding="utf-8")
+    (p / ".aiefficiency.toml").write_text(speed, encoding="utf-8")
     return p
 
 
@@ -95,6 +97,7 @@ def test_speed_settings_are_read_and_checked(tmp_path):
     p.mkdir()
     assert config.load(str(p)).speed_min_gap_minutes == 60.0
     assert config.load(str(p)).speed_agent is False
+    assert config.load(str(p)).speed_advisor == "lead"  # 1.8.4: when enabled, the session's own agent starts it
     (p / ".aiefficiency.toml").write_text('[speed]\nagent = false\nminutes = 12\ndaily_agent_runs = 1\n'
                                           'report_dir = "out/speed"\nmodel = "opus"\neffort = "high"\n'
                                           'min_gap_minutes = 0\n', encoding="utf-8")
@@ -103,7 +106,8 @@ def test_speed_settings_are_read_and_checked(tmp_path):
             cfg.speed_effort, cfg.speed_min_gap_minutes) == ("", False, 12.0, 1, "out/speed", "opus", "high", 0.0)
     for bad in ('agent = "yes"', 'report_dir = "../x"', 'report_dir = "/abs"', "daily_agent_runs = 99",
                 "min_gap_minutes = -1", "min_gap_minutes = 2000", "slowdown_factor = 1.0", "slowdown_factor = 11",
-                'model = "fable"', 'model = "gpt-6"', 'effort = "max"'):  # the owner's cost limits for automatic agents
+                'model = "fable"', 'model = "gpt-6"', 'effort = "max"',  # the cost limits for automatic agents
+                'advisor = "codex"', "advisor = true"):
         (p / ".aiefficiency.toml").write_text(f"[speed]\n{bad}\n", encoding="utf-8")
         cfg = config.load(str(p))
         # Only the speed report and its advisor turn off; reuse, holds and plans keep working (review 1.7.6, 11).
@@ -230,7 +234,7 @@ def test_the_daily_limit_and_an_unignored_folder(tmp_path, monkeypatch):
 
     _fake(tmp_path, monkeypatch)
     p = repo(tmp_path)  # Artifacts is not ignored here: the report goes to the state folder
-    (p / ".aiefficiency.toml").write_text("[speed]\nagent = true\ndaily_agent_runs = 1\n", encoding="utf-8")
+    (p / ".aiefficiency.toml").write_text(BG + "daily_agent_runs = 1\n", encoding="utf-8")
     tree = git(p, "rev-parse", "HEAD^{tree}")
     first, _ = record(p, tmp_path, 1, "a", tree, cases(fail=("test_copy0",)), time.time() - 2000, workers=4,
                       session="lead")
@@ -283,7 +287,7 @@ def test_the_advisor_runs_on_a_slowdown_and_not_on_a_normal_green_check(tmp_path
 
     _fake(tmp_path, monkeypatch)
     p = repo(tmp_path)
-    (p / ".aiefficiency.toml").write_text('[checks]\nfull = "run_checks --changed"\n[speed]\nagent = true\nmin_gap_minutes = 0\n',
+    (p / ".aiefficiency.toml").write_text('[checks]\nfull = "run_checks --changed"\n' + BG + 'min_gap_minutes = 0\n',
                                           encoding="utf-8")  # the recorded command is the project's full check
     tree = git(p, "rev-parse", "HEAD^{tree}")
     ledger = paths.state_dir() / "speed" / "ledger.jsonl"
@@ -404,6 +408,98 @@ def test_a_failed_advisor_is_reported_and_a_running_job_leaves_a_mark(tmp_path, 
     lock = next(f for f in cases_dir.glob("*.json") if not f.name.endswith(".case.json")).with_suffix(".lock")
     lock.write_text(json.dumps({"pid": os.getpid(), "t": time.time()}), encoding="utf-8")  # a live job holds it
     assert speed_agent.job(rid) == 0 and lock.with_suffix(".more").exists()
+
+
+def _phases():
+    from aiefficiency import paths
+
+    ledger = paths.state_dir() / "speed" / "ledger.jsonl"
+    rows = [json.loads(x) for x in ledger.read_text(encoding="utf-8").splitlines()] if ledger.exists() else []
+    return [r["phase"] for r in rows], rows
+
+
+def _client(rid, client):
+    from aiefficiency import store
+
+    con = store.connect()
+    con.execute("UPDATE runs SET client=? WHERE id=?", (client, rid))
+    con.commit()
+    con.close()
+
+
+def test_by_default_the_sessions_own_agent_starts_the_advisor_and_records_the_answer(tmp_path, monkeypatch):
+    """1.8.4: with the Advisor enabled, a Codex session's long check no longer starts Claude Code in the background.
+    AIEFFICIENCY writes the task and asks the session's own agent, which chooses the model and effort, starts a
+    read-only subagent of its client and records the answer."""
+    import re
+    from pathlib import Path
+
+    from aiefficiency import speed_agent
+
+    marker = tmp_path / "claude_started"
+    _fake(tmp_path, monkeypatch, f"open({str(marker)!r}, 'w').close()\n")
+    p = repo(tmp_path, "[speed]\nagent = true\n")
+    (p / ".gitignore").write_text("/Artifacts/\n", encoding="utf-8")
+    tree = git(p, "rev-parse", "HEAD^{tree}")
+    red, _ = record(p, tmp_path, 1, "a", tree, cases(fail=("test_copy0",)), time.time() - 700, workers=4,
+                    session="codex-lead")
+    _client(red, "codex")
+    assert speed_agent.job(red) == 0
+    assert not marker.exists()  # AIEFFICIENCY started no Claude Code process
+    report = next((p / "Artifacts" / "AIEFFICIENCY").glob("speed_*.md"))
+    assert "The Advisor review is waiting for the session's lead agent" in report.read_text(encoding="utf-8")
+    phases, rows = _phases()
+    assert phases == ["request"] and rows[0]["by"] == "lead" and "model" not in rows[0], rows
+    note = speed_agent.take_notice("codex-lead")
+    assert note and "Start a read-only subagent of your own client" in note and str(report) in note, note
+    assert "advisor-record --case " in note, note
+    case = re.search(r"--case ([0-9a-f]{16})", note).group(1)
+    task = Path(re.search(r"the task in (\S+) as it is", note).group(1)).read_text(encoding="utf-8")
+    assert "started by the lead agent" in task and "Only read: edit no file" in task and f"#{red}" in task, task
+    assert "started in the background" not in task and "Nobody can answer" not in task, task
+    # A passing check meanwhile refreshes the waiting request: no second count against the limits, no second notice.
+    green, _ = record(p, tmp_path, 2, "a", tree, cases(), time.time(), workers=4, session="codex-lead")
+    _client(green, "codex")
+    speed_agent.job(green)
+    assert _phases()[0] == ["request"] and speed_agent.take_notice("codex-lead") is None
+    answer = "**Main point:** the unstable test_copy0 took a third of the series.\n\n| Change | ... |"
+    assert speed_agent.record(case, answer=answer, model="gpt-5.5", effort="medium")[0] == 0
+    text = report.read_text(encoding="utf-8")
+    assert "the unstable test_copy0 took a third" in text and "waiting for the session's lead" not in text, text
+    assert ("Advisor review started by the lead agent (codex; model gpt-5.5, effort medium, as reported by the lead)"
+            " at ") in text and f"for checks #{red}, #{green}." in text, text
+    phases, rows = _phases()
+    assert phases == ["request", "end"] and rows[1]["source"] == "lead" and rows[1]["model"] == "gpt-5.5", rows
+    assert (rows[1]["client"], rows[1]["effort"], rows[1]["reported_by"]) == ("codex", "medium", "lead"), rows
+    assert speed_agent.record(case, answer="again")[0] == 2  # nothing is waiting any more
+    speed_agent.job(green)  # the failed check is reviewed now: nothing to ask
+    assert _phases()[0] == ["request", "end"]
+
+
+def test_a_declined_request_frees_the_limit_and_its_checks_are_not_asked_again(tmp_path):
+    from aiefficiency import cli, speed_agent
+
+    p = repo(tmp_path, "[speed]\nagent = true\ndaily_agent_runs = 1\nmin_gap_minutes = 0\n")
+    tree = git(p, "rev-parse", "HEAD^{tree}")
+    red, _ = record(p, tmp_path, 1, "a", tree, cases(fail=("test_copy0",)), time.time() - 700, workers=4,
+                    session="lead")
+    speed_agent.job(red)
+    note = speed_agent.take_notice("lead")
+    case = note.split("--case ")[1].split()[0]
+    assert speed_agent.record("not-a-case", answer="x")[0] == 2
+    assert speed_agent.record(case, answer="x", model="a;b")[0] == 2  # only short plain names
+    assert cli.main(["advisor-record", "--case", case, "--declined", "red step of test-first work"]) == 0
+    phases, rows = _phases()
+    assert phases == ["request", "declined"] and speed_agent.agent_runs_today(rows[0]["scope"]) == 0, rows
+    report = next((speed_agent._dir() / "reports").rglob("speed_*.md")).read_text(encoding="utf-8")
+    assert "The lead declined the review on" in report and "red step of test-first work" in report, report
+    speed_agent.job(red)  # the declined failed check is not asked about again
+    assert _phases()[0] == ["request", "declined"] and speed_agent.take_notice("lead") is None
+    other, _ = record(p, tmp_path, 2, "a", tree, cases(fail=("test_copy2",)), time.time() - 600, workers=4,
+                      session="lead")
+    speed_agent.job(other)  # a new failed check: asked, and the declined request left the daily run free
+    assert _phases()[0] == ["request", "declined", "request"]
+    assert "Your long checks need a read-only speed review" in speed_agent.take_notice("lead")
 
 
 def test_the_lead_sees_the_notice_on_its_next_shell_call_and_a_subagent_does_not(project):
