@@ -212,6 +212,26 @@ def cmd_speed_job(a) -> int:
     return speed_agent.job(a.run, own_job)
 
 
+def cmd_advisor_record(a) -> int:
+    from . import speed_agent
+
+    answer = None
+    if a.answer is not None:
+        try:
+            if a.answer == "-":
+                answer = sys.stdin.buffer.read().decode("utf-8-sig", "replace")
+            else:
+                with open(a.answer, encoding="utf-8-sig", errors="replace") as f:
+                    answer = f.read(speed_agent.ANSWER_MAX + 1)
+        except OSError as exc:
+            print(f"aieff advisor-record: cannot read the answer: {exc}", file=sys.stderr)
+            return 2
+    code, text = speed_agent.record(a.case, answer=answer, declined=a.declined, model=a.model, effort=a.effort,
+                                    client=a.client)
+    print(f"aieff advisor-record: {text}", file=sys.stderr if code else sys.stdout)
+    return code
+
+
 def cmd_mark(a) -> int:
     from . import checkrun, signals, store
 
@@ -993,9 +1013,21 @@ def main(argv: list[str]) -> int:
     s.set_defaults(fn=cmd_mark)
 
     s = sub.add_parser("speed-job", help="internal: refresh the speed report of a long check's series and, within the "
-                                         "daily limit, run the read-only advisor (started by AIEFFICIENCY itself)")
+                                         "daily limit, ask the session's lead for the read-only advisor (or run it "
+                                         "in the background)")
     s.add_argument("--run", type=int, required=True)
     s.set_defaults(fn=cmd_speed_job)
+
+    s = sub.add_parser("advisor-record", help="put the final message of the Advisor subagent you started (after an "
+                                              "AIEFFICIENCY request notice) into the speed report, or decline it")
+    s.add_argument("--case", required=True, help="the case id from the notice")
+    g = s.add_mutually_exclusive_group(required=True)
+    g.add_argument("--answer", help="file with the Advisor's final message ('-': standard input)")
+    g.add_argument("--declined", help="why you will not run the Advisor for this request")
+    s.add_argument("--model", default="unknown", help="the model you set for the Advisor (default: unknown)")
+    s.add_argument("--effort", default="unknown", help="the reasoning effort you set (default: unknown)")
+    s.add_argument("--client", help="codex or claude (default: the client that ran the check)")
+    s.set_defaults(fn=cmd_advisor_record)
 
     s = sub.add_parser("ingest", help="read per-test results (junit, project receipt) of finished checks again")
     s.add_argument("ids", nargs="*", type=int)

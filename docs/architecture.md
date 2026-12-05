@@ -4,7 +4,7 @@ AIEFFICIENCY is one Python package (`src/aiefficiency`, standard library only) u
 
 ## Principles
 
-- **Local verification and analytics.** Hooks, receipt matching and speed calculations use deterministic rules over local inputs. An optional background Advisor uses Claude Code only when enabled for the project.
+- **Local verification and analytics.** Hooks, receipt matching and speed calculations use deterministic rules over local inputs. AIEFFICIENCY itself calls no model. The optional Advisor, when a project enables it, is a read-only subagent the session's lead starts in its own client; only `[speed] advisor = "background"` makes AIEFFICIENCY start Claude Code.
 - **Fail open.** Any error inside a hook is logged and the hook exits silently with code 0. A guard armed before the payload is read ends any hook call after 6 s. The agent's command is never rewritten or wrapped.
 - **Only proven outcomes.** A run counts as passed only when the runner's summary or the command's own exit code proves it. Everything else is failed, not proven, interrupted or lost.
 - **A stored result is never passed off as a new run.** A held repeat says when and by whom the result was produced and asks the agent to report it that way.

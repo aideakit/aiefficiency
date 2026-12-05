@@ -100,13 +100,13 @@ For a benchmark or load test, use `aieff run --heavy -- <command>`. Declared ful
 | Main agent | The developer starts Claude Code or Codex | A session card when there is applicable evidence, check receipts and advice on shell events |
 | Coding subagent | The lead uses the coding client's normal delegation tools | In Claude Code, delegation advice when the brief names a known check, plus a subagent-start card when relevant |
 | Local speed report | AIEFFICIENCY starts a Python background job after a qualifying check, or the developer runs `aieff report --speed --run <id>` | A report on the session's long checks using stored timing and test evidence |
-| Advisor | AIEFFICIENCY starts an authenticated headless Claude Code process when enabled and eligible | The process can read the report and project files with Claude Code's `Read`, `Grep` and `Glob` tools. The report carries its findings back to the lead. |
+| Advisor | By default (`advisor = "lead"`), the lead of the session that ran the check, after an AIEFFICIENCY request line, as a read-only subagent of its own client. With `advisor = "background"`, AIEFFICIENCY starts an authenticated headless Claude Code process | A task file with the measured facts and the report path. The lead records the answer with `aieff advisor-record`; a background run can read with Claude Code's `Read`, `Grep` and `Glob` tools. The report carries the findings back to the lead. |
 
 For a task handoff, the lead can pass a receipt number and ask the next agent to check it. For example, “Inspect receipt 42 with `aieff result 42`. If it still applies, use it for the current files. Run the focused check for files you change and return its receipt.”
 
 ### Enable the Advisor
 
-Verify that `claude --version` runs in the environment used by the coding client and that Claude Code is signed in. A check can come from Codex or Claude Code. The Advisor itself uses the Claude Code CLI. The public package supplies the Advisor prompt and read tools.
+Since 1.8.4 the Advisor runs in the client of the session that ran the check: a Codex session's lead starts a Codex subagent, a Claude Code session's lead starts a Claude Code subagent, and the lead chooses the model and reasoning effort. No extra sign-in is needed. The public package supplies the Advisor task.
 
 In the project's `.aiefficiency.toml`, update its existing `[speed]` block.
 
@@ -114,15 +114,25 @@ In the project's `.aiefficiency.toml`, update its existing `[speed]` block.
 [speed]
 report = true
 agent = true
-model = "sonnet"
-effort = "medium"
+advisor = "lead"
 daily_agent_runs = 2
 min_gap_minutes = 60
 ```
 
+When the lead's next shell call shows the request line, the lead starts the subagent with the named task file and then records the answer:
+
+```powershell
+aieff advisor-record --case <case id> --answer <file with the final message> --model <model> --effort <effort>
+aieff advisor-record --case <case id> --declined "<why>"
+```
+
+The model and effort are recorded as the lead reports them; the clients do not confirm them to AIEFFICIENCY. Use `unknown` when the client does not show them. A declined request does not count against the rate limits, and its checks do not trigger another request.
+
+For the earlier behaviour, set `advisor = "background"` with `model` and `effort` (Claude model families only). Then verify that `claude --version` runs in the environment used by the coding client and that Claude Code is signed in.
+
 1. Run a qualifying check from the coding session. The default threshold is seven minutes. The background report requires a finished receipt with a proven outcome and recorded session.
 2. The report job looks for a new unexpected failure or a comparable full-check slowdown. The default slowdown trigger is at least `1.3×` the median of three or more previous comparable passes. The rate settings apply per repository. If a failure was deliberate, run `aieff mark expected-red 42 --note "intentional failing regression test"` within five minutes, substituting the actual receipt number.
-3. If `aieff run` leaves the speed job pending, the next supported hook starts it. A later hooked action in the lead session can show a notice with the report path. The default folder is `Artifacts/AIEFFICIENCY/` when Git ignores it. Otherwise the file goes under `state/speed/reports/` in the installation.
+3. If `aieff run` leaves the speed job pending, the next supported hook starts it. A later hooked action in the lead session shows the request line (or, in background mode, a notice with the report path). The default folder is `Artifacts/AIEFFICIENCY/` when Git ignores it. Otherwise the file goes under `state/speed/reports/` in the installation.
 4. Open the report and review the Advisor's suggestions. The lead or project owner decides what to change and which follow-up check will measure the effect.
 
 With the Advisor enabled, report and source context can be sent to the configured model provider. Set `agent = false` to keep automatic reporting local. The on-demand speed command reads recorded test data in either mode.
@@ -136,6 +146,6 @@ With the Advisor enabled, report and source context can be sent to the configure
 | A raw shell check has an unproven outcome | Use `aieff run` so the runner can record the exit status. |
 | A passing receipt says files changed while the check ran | Check the named paths. If the check wrote a JUnit report there, add its output directory to `[fingerprint] ignore`. |
 | No speed report | Check the receipt's duration, outcome, recorded session and JUnit results. Read `aieff report --speed --run <id>` for the data available now. |
-| A speed report has no Advisor review | Check `[speed] agent`, Claude Code access, the trigger and the repository's rate limits. The Advisor section can show why a review was skipped. |
+| A speed report has no Advisor review | Check `[speed] agent`, the trigger and the repository's rate limits. In lead mode the report says when a review waits for the lead; in background mode check Claude Code access. The Advisor section can show why a review was skipped. |
 
 [Configuration keys](configuration.md) · [Everyday usage](usage.md) · [CLI reference](cli.md)

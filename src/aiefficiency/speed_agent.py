@@ -7,8 +7,13 @@ leave, leaves a mark that the next hook of any session starts. The job works out
 1. speed.analyse of the lead's series (same repository and session, 24 h) rewrites the stage report;
 2. within [speed] daily_agent_runs per repository in 24 h and no sooner than [speed] min_gap_minutes after the
    repository's previous run (reserved in the ledger before the run, under a repository lock; 1.7.9), and only when
-   the series has an unexpected failure or a slowdown it has not reviewed, it can run the
-   opt-in Advisor in Claude Code's headless mode with Read, Grep and Glob and add its answer to the report;
+   the series has an unexpected failure or a slowdown it has not reviewed, it asks for the opt-in Advisor:
+   - [speed] advisor = "lead" (default since 1.8.4): it writes the Advisor's task file and a request notice to the
+     session's own agent (Claude Code or Codex), which starts a read-only subagent of its own client with a model and
+     effort it chooses and records the answer (`aieff advisor-record`, record()); until then the report says the
+     review is waiting for the lead;
+   - "background": it runs the Advisor itself in Claude Code's headless mode with Read, Grep and Glob ([speed] model
+     and effort) and adds its answer to the report;
 3. a one-line notice waits for the lead's next shell or wait call (hook.py).
 
 Defaults when enabled: Claude Sonnet, medium effort, at most 2 starts in 24 hours per repository. If the repository
@@ -64,6 +69,18 @@ Return English Markdown in at most 60 lines. Open with one or two sentences answ
 Follow with a table of up to five ideas with the columns Change, Evidence, Estimated gain, Coverage and assumptions,
 Decision owner, First measurement. Finish with one line listing material uncertainties.
 """
+
+_BG_OPENING = ("You are the AIEFFICIENCY Advisor, started in the background after a long check.\n"
+               "Nobody can answer questions during this run.")
+_BG_TOOLS = "Read files with Read, Grep and Glob."
+# 1.8.4 ([speed] advisor = "lead"): the session's own agent starts a read-only subagent of its client with this task;
+# AIEFFICIENCY does not set that subagent's tools, so the task asks for reading only.
+LEAD_PROMPT = PROMPT.replace(_BG_OPENING, (
+    "You are the AIEFFICIENCY Advisor, started by the lead agent of a session after AIEFFICIENCY asked for a review\n"
+    "of its long checks. Work without questions: the lead records your final message as it is.")).replace(
+    _BG_TOOLS, "Only read: edit no file, run no test or check, commit nothing. Use your client's read tools.")
+CASE_RE = re.compile(r"[0-9a-f]{16}")
+ANSWER_MAX = 200_000
 
 
 def _dir() -> Path:
@@ -266,14 +283,22 @@ def _ledger_rows() -> list[dict]:
     return rows
 
 
+def _counted(scope: str) -> list[dict]:
+    """The repository's ledger rows that count against its limits: background `start` rows and lead `request` rows,
+    without a request the lead declined (`aieff advisor-record --declined`; 1.8.4)."""
+    rows = _ledger_rows()
+    declined = {r.get("rid") for r in rows if r.get("phase") == "declined" and r.get("rid")}
+    return [r for r in rows if r.get("scope") == scope and r.get("agent") and r.get("rid", object()) not in declined]
+
+
 def agent_runs_today(scope: str, now: float | None = None) -> int:
     since = (now or time.time()) - 86400
-    return sum(1 for r in _ledger_rows() if r.get("scope") == scope and r.get("agent") and float(r.get("t", 0)) > since)
+    return sum(1 for r in _counted(scope) if float(r.get("t", 0)) > since)
 
 
 def last_agent_start(scope: str) -> float | None:
-    """When the repository's newest advisor run started (its ledger `start` row), or None."""
-    starts = [float(r.get("t", 0)) for r in _ledger_rows() if r.get("scope") == scope and r.get("agent")]
+    """When the repository's newest advisor run started or was asked of the lead (its ledger row), or None."""
+    starts = [float(r.get("t", 0)) for r in _counted(scope)]
     return max(starts) if starts else None
 
 
@@ -289,7 +314,7 @@ def _due(a: dict, st: dict) -> str | None:
     is a problem"; before, a new session's first long check was enough, and #2446 was analysed for no reason)."""
     from .speed import _f, _m
 
-    seen = set(st.get("agent_runs") or [])
+    seen = set(st.get("agent_runs") or []) | set(st.get("declined_runs") or [])
     parts = [f"new failed check #{x['id']}" for x in a.get("red") or []
              if x["id"] not in seen and not x.get("expected_red")]
     parts += [f"slowdown in #{s['id']}, {_m(s['wall_s'])} min, ×{_f(s['ratio'], 2)} the median of {_m(s['median_s'])} min "
@@ -311,8 +336,8 @@ def red_grace_s() -> float:
 def _red_wait(a: dict, st: dict, now: float | None = None) -> float:
     """Seconds to wait before an unseen, unmarked red check counts: `aieff mark expected-red N` often comes a minute
     after the check ends, and the job starts at once (1.8.0, owner: an intended red gets no advisor run)."""
-    seen = set(st.get("agent_runs") or [])
-    ends = [float(x.get("t_end") or 0) for x in a.get("red") or [] if x["id"] not in seen and not x.get("expected_red")]
+    seen = set(st.get("agent_runs") or []) | set(st.get("declined_runs") or [])
+    ends =[float(x.get("t_end") or 0) for x in a.get("red") or [] if x["id"] not in seen and not x.get("expected_red")]
     if not ends:
         return 0.0
     return max(0.0, max(ends) + red_grace_s() - (now or time.time()))
@@ -415,6 +440,26 @@ def _notice(session: str, case: str, path: Path, text: str) -> None:
            json.dumps({"t": time.time(), "path": str(path), "top": top}, ensure_ascii=False))
 
 
+def _request_notice(session: str, case: str, path: Path, request: Path, reason: str) -> None:
+    """1.8.4: ask the session's own agent to start a read-only Advisor subagent (same slot as the report notice)."""
+    d = _dir() / "notices"
+    d.mkdir(parents=True, exist_ok=True)
+    _write(d / f"{_key(session)}_{case}.json",
+           json.dumps({"t": time.time(), "kind": "request", "path": str(path), "request": str(request), "case": case,
+                       "reason": reason}, ensure_ascii=False))
+
+
+def _request_line(data: dict) -> str:
+    from .messages import aieff
+
+    return (f"[AIEFFICIENCY] Your long checks need a read-only speed review ({str(data.get('reason'))[:300]}). "
+            f"Start a read-only subagent of your own client and give it the task in {data.get('request')} as it is; "
+            "choose its model and reasoning effort for this case yourself. Then record its final message with "
+            f"`{aieff()} advisor-record --case {data.get('case')} --answer <file with the message> --model <model> "
+            "--effort <effort>` (the values you actually set, `unknown` when the client does not show them), or "
+            f"`--declined \"<why>\"` instead of `--answer` when you will not run it. The speed report: {data.get('path')}.")
+
+
 def take_notice(session: str) -> str | None:
     """The report notices of this session, once each: the first hook to move a file away shows it."""
     if not session:
@@ -432,7 +477,10 @@ def take_notice(session: str) -> str | None:
             taken.unlink(missing_ok=True)
         if not isinstance(data, dict) or time.time() - float(data.get("t") or 0) > NOTICE_TTL_S:
             continue
-        top = f" The advisor's answer: {data['top']}" if data.get("top") else ""
+        if data.get("kind") == "request":
+            lines.append(_request_line(data))
+            continue
+        top =f" The advisor's answer: {data['top']}" if data.get("top") else ""
         lines.append(f"[AIEFFICIENCY] The speed report of this session's long checks is ready: {data.get('path')}."
                      f"{top} Read its advisor section (at the top): act on the items the lead may decide, bring the "
                      "items marked owner decision to the owner, and attach the file to the stage report. Read-only "
@@ -440,7 +488,7 @@ def take_notice(session: str) -> str | None:
     return "\n".join(lines) or None
 
 
-def _reserve(scope: str, case: str, runs: list[int], cfg) -> str | None:
+def _reserve(scope: str, case: str, runs: list[int], cfg, rid: str | None = None) -> str | None:
     """Count this advisor run against the repository's limits before it starts, under a repository lock, so two
     sessions of one repository cannot both pass the check and a killed job still counts (review 1.7.6, finding 4).
     Limits: [speed] daily_agent_runs in 24 h, and [speed] min_gap_minutes since the previous run (1.7.9, owner
@@ -463,8 +511,12 @@ def _reserve(scope: str, case: str, runs: list[int], cfg) -> str | None:
             return (f"Advisor can run again after {time.strftime('%H:%M', time.localtime(last + gap_s))} "
                     f"(minimum gap {cfg.speed_min_gap_minutes:.0f} min). A later long check can trigger a review "
                     "that includes checks from this interval.")
-        _ledger({"t": now, "scope": scope, "case": case, "agent": True, "phase": "start", "runs": runs,
-                 "model": cfg.speed_model, "effort": cfg.speed_effort})
+        if rid:  # 1.8.4: asked of the lead, who chooses the model and effort and reports them on recording
+            _ledger({"t": now, "scope": scope, "case": case, "agent": True, "phase": "request", "rid": rid,
+                     "runs": runs, "by": "lead"})
+        else:
+            _ledger({"t": now, "scope": scope, "case": case, "agent": True, "phase": "start", "runs": runs,
+                     "model": cfg.speed_model, "effort": cfg.speed_effort})
         return None
     finally:
         lock.unlink(missing_ok=True)
@@ -535,7 +587,11 @@ def job(run_id: int, own_job=None) -> int:
                     a, st, due = evaluate()
                     st["report"] = str(path)
                     _write(path, speed.render_markdown(a, title, st.get("agent"), _agent_note(st)))
-                if cfg.speed_agent and not agent_done and due:
+                st["title"] = title
+                if cfg.speed_agent and not agent_done and due and cfg.speed_advisor == "lead":
+                    agent_done = True
+                    _ask_lead(a, st, due, cfg, scope, key, cases, path, main, row)
+                elif cfg.speed_agent and not agent_done and due:
                     ids = [r["id"] for r in a["runs"]]
                     if why_not := _reserve(scope, key, ids, cfg):
                         st["agent_skipped"] = why_not
@@ -569,13 +625,119 @@ def job(run_id: int, own_job=None) -> int:
     return 0
 
 
+def _ask_lead(a: dict, st: dict, due: str, cfg, scope: str, key: str, cases: Path, path: Path, main: Path,
+              row) -> None:
+    """1.8.4 ([speed] advisor = "lead"): instead of running Claude Code itself, write the Advisor's task and ask the
+    session's own agent (Claude Code or Codex) to start a read-only subagent of its client. A request still waiting is
+    refreshed with the newer series without a second count against the limits; its notice goes again only when the
+    reason changed."""
+    from . import speed
+
+    ids = [r["id"] for r in a["runs"]]
+    pending = st.get("agent_pending") if isinstance(st.get("agent_pending"), dict) else None
+    resend = pending is None or pending.get("reason") != due
+    if pending is None:
+        rid = f"{key}-{int(time.time() * 1000)}"
+        if why_not := _reserve(scope, key, ids, cfg, rid):
+            st["agent_skipped"] = why_not
+            _write(path, speed.render_markdown(a, st.get("title") or "", st.get("agent"), _agent_note(st)))
+            return
+        pending = {"rid": rid, "t": time.time(), "scope": scope}
+    case = cases / f"{key}.case.json"
+    request = cases / f"{key}.request.md"
+    _write(case, json.dumps(a, ensure_ascii=False, indent=1))
+    _write(request, LEAD_PROMPT.format(main=main, ids=", ".join(f"#{i}" for i in ids), newest=ids[-1], case=case,
+                                       report=path, reason=due))
+    pending.update(runs=ids, reason=due, request=str(request), client=str(row["client"] or "unknown"))
+    st["agent_pending"] = pending
+    _write(path, speed.render_markdown(a, st.get("title") or "", st.get("agent"), _agent_note(st)))
+    if resend:
+        _request_notice(str(row["session"]), key, path, request, due)
+
+
+FIELD_RE = re.compile(r"[A-Za-z0-9_.:/ +-]{1,80}")
+
+
+def record(case: str, *, answer: str | None = None, declined: str | None = None, model: str = "unknown",
+           effort: str = "unknown", client: str | None = None) -> tuple[int, str]:
+    """`aieff advisor-record` (1.8.4): the lead puts its Advisor's final message into the report, with the model and
+    effort it says it set (the client does not confirm them to AIEFFICIENCY), or declines the request. A declined
+    request does not count against the repository's limits, and its checks are not asked about again."""
+    from . import speed
+
+    if not CASE_RE.fullmatch(case or ""):
+        return 2, "--case must be the 16-character case id from the notice"
+    for name, value in (("--model", model), ("--effort", effort), ("--client", client or "x")):
+        if not FIELD_RE.fullmatch(value or ""):
+            return 2, f"{name} must be a short plain name"
+    if (answer is None) == (declined is None):
+        return 2, "give either --answer or --declined"
+    text = (answer or "").strip()
+    if answer is not None and not text:
+        return 2, "the answer is empty"
+    if len(text) > ANSWER_MAX:
+        return 2, f"the answer is longer than {ANSWER_MAX} characters"
+    cases = _dir() / "cases"
+    lock = cases / f"{case}.lock"
+    for _ in range(50):
+        if _acquire(lock, 0):
+            break
+        time.sleep(0.1)
+    else:
+        return 3, "the speed job of this case is refreshing the report; record again in a minute"
+    try:
+        st_path = cases / f"{case}.json"
+        st = _load(st_path)
+        pending = st.get("agent_pending")
+        if not isinstance(pending, dict):
+            return 2, f"no Advisor request is waiting for case {case}"
+        try:
+            a = json.loads((cases / f"{case}.case.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return 2, f"the measured facts of case {case} are missing; the next long check asks again"
+        now = time.time()
+        common = {"t": now, "scope": pending.get("scope"), "case": case, "agent": False, "rid": pending.get("rid"),
+                  "runs": pending.get("runs"), "since_request_s": round(now - float(pending.get("t") or now), 1)}
+        st.pop("agent_pending", None)
+        if declined is not None:
+            why = declined.strip()[:300] or "no reason given"
+            st["agent_declined"] = f"{time.strftime('%d.%m %H:%M', time.localtime(now))}: {why}"
+            st["declined_runs"] = sorted(set(st.get("declined_runs") or []) | set(pending.get("runs") or []))
+            _ledger({**common, "phase": "declined", "why": why})
+        else:
+            by = {"client": client or pending.get("client") or "unknown", "model": model, "effort": effort}
+            st.update(agent=text, agent_runs=pending.get("runs") or [], agent_t=now, agent_reason=pending.get("reason"),
+                      agent_tokens=None, agent_error=None, agent_by=by)
+            st.pop("agent_declined", None)
+            _ledger({**common, "phase": "end", "source": "lead", "ok": True, **by, "reported_by": "lead"})
+        path = Path(st.get("report") or "")
+        if st.get("report"):
+            _write(path, speed.render_markdown(a, st.get("title") or "", st.get("agent"), _agent_note(st)))
+        _write(st_path, json.dumps(st, ensure_ascii=False))
+        return 0, ("declined; " if declined is not None else "recorded; ") + f"the speed report: {path}"
+    finally:
+        lock.unlink(missing_ok=True)
+
+
 def _agent_note(st: dict) -> str:
     parts = []
     if st.get("agent"):
         when = time.strftime("%d.%m %H:%M", time.localtime(float(st.get("agent_t") or 0)))
         runs = ", #".join(str(r) for r in st.get("agent_runs") or [])
-        parts.append(f"Read-only Advisor review at {when} for checks #{runs}."
+        by = st.get("agent_by") if isinstance(st.get("agent_by"), dict) else None
+        who = ("Read-only Advisor review" if by is None else
+               f"Advisor review started by the lead agent ({by.get('client')}; model {by.get('model')}, effort "
+               f"{by.get('effort')}, as reported by the lead)")
+        parts.append(f"{who} at {when} for checks #{runs}."
                      + (f" Triggered by {st['agent_reason']}." if st.get("agent_reason") else ""))
+    pending = st.get("agent_pending") if isinstance(st.get("agent_pending"), dict) else None
+    if pending:
+        when = time.strftime("%d.%m %H:%M", time.localtime(float(pending.get("t") or 0)))
+        runs = ", #".join(str(r) for r in pending.get("runs") or [])
+        parts.append(f"The Advisor review is waiting for the session's lead agent to start it (requested {when} for "
+                     f"checks #{runs}; task: {pending.get('request')}).")
+    if st.get("agent_declined"):
+        parts.append(f"The lead declined the review on {st['agent_declined']}.")
     if st.get("agent_quiet"):
         parts.append(f"Advisor skipped this update because {st['agent_quiet']}.")
     if st.get("agent_error"):

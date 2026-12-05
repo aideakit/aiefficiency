@@ -52,6 +52,8 @@ stop = false                   # true: stop the check at the first change of its
 [speed]
 report = true                  # refresh the local long-check speed report
 agent = false                  # opt in to model-based Advisor reviews in this repository
+advisor = "lead"               # 1.8.4: the session's lead starts it in its own client; "background": AIEFFICIENCY
+                               # starts Claude Code itself with model, effort and timeout_minutes below
 minutes = 7.0                  # long-check threshold
 slowdown_factor = 1.3          # compare with the median of previous comparable passes
 min_gap_minutes = 60.0         # minimum time between Advisor starts per repository
@@ -140,7 +142,11 @@ If a project has its own check runner that writes a JSON receipt, point to the f
 
 The local speed job runs after a qualifying completed check with a recorded session and outcome. A project can change `minutes`. A recognized full check can also qualify at the built-in seven-minute floor when `minutes` is higher. The report uses stored test results and receipts. If Git ignores the report path under `report_dir`, the report is written there. Otherwise it goes under `<state>/speed/reports`.
 
-Set `agent = true` to let a report trigger the Advisor through an authenticated Claude Code CLI. The model receives the report context and may read local source through the Claude Code read tools. It runs only for an unexpected failed check it has not reviewed or a qualifying slowdown, subject to the gap and rolling limit. Set `agent = false` to keep the reports local. Set `report = false` to stop automatic speed reports. `aieff report --speed --run <id>` still reads recorded data on request.
+Set `agent = true` to let a report trigger the Advisor. It runs only for an unexpected failed check it has not reviewed or a qualifying slowdown, subject to the gap and rolling limit.
+
+With `advisor = "lead"` (the default since 1.8.4), AIEFFICIENCY starts no model itself. It writes a task file with the measured facts, marks the report as waiting, and shows the lead of the session that ran the check one request line on its next shell or wait call. The lead starts a read-only subagent of its own client (Codex or Claude Code) with a model and effort it chooses, then records the final message with `aieff advisor-record` (see [setup](setup.md#enable-the-advisor)). The model and effort are kept as reported by the lead. The request counts against the limits; a declined one gives its count back. While a request waits, later long checks of the session refresh its task without a second count, and the line is repeated only for a new reason.
+
+With `advisor = "background"`, AIEFFICIENCY runs the Advisor itself through an authenticated Claude Code CLI with `model` and `effort`. The model receives the report context and may read local source through the Claude Code read tools. Set `agent = false` to keep the reports local. Set `report = false` to stop automatic speed reports. `aieff report --speed --run <id>` still reads recorded data on request.
 
 The slowdown comparison uses 3–10 comparable passing checks from the preceding 30 days. It groups by run family and checks worker count when known. A fresh unexpected failure gives the agent up to five minutes to mark a deliberate failure with `aieff mark expected-red <id> --note "<reason>"`.
 
