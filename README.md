@@ -2,7 +2,7 @@
 
 **AIEFFICIENCY records every test run of your AI coding agents, lets them reuse a passing result instead of repeating it, and shows where their test time goes.**
 
-Version 1.8.2 · Windows · Python 3.11+ · no runtime dependencies · [MIT license](LICENSE)
+Version 1.8.3 · Windows · Python 3.11+ · no runtime dependencies · [MIT license](LICENSE)
 
 [Install](#install) · [Setup guide](docs/setup.md) · [Commands](#everyday-commands) · [Real example](#a-real-example) · [Changelog](CHANGELOG.md)
 

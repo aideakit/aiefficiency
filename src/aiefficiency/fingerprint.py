@@ -82,6 +82,9 @@ class Fingerprint:
         # Git-ignored inputs: relative path -> (size, mtime_ns); a folder has size -1 and time 0 (its entries count).
         self.git_ignored: dict[str, tuple[int, int]] = {}
         self.git_ignored_complete = True
+        # What each input path contributed to the value (16 hex per path; HEAD_PART for Git HEAD and branch), so two
+        # complete snapshots can name the paths that differ (changed_paths, 1.8.3); empty when value is None.
+        self.parts: dict[str, str] = {}
 
     def describe(self) -> str:
         if self.value is None:
@@ -445,6 +448,32 @@ def _hash_fields(h, *fields) -> None:
     h.update(json.dumps(fields, ensure_ascii=True, separators=(",", ":")).encode("ascii") + b"\n")
 
 
+HEAD_PART = ":HEAD"  # key of Fingerprint.parts for the Git HEAD commit and branch (no path starts with ':')
+HEAD_SHOWN = "(Git HEAD or branch)"
+
+
+def _add_part(parts: dict, key: str, *fields) -> None:
+    h = parts.get(key)
+    if h is None:
+        h = parts[key] = hashlib.sha256()
+    _hash_fields(h, *fields)
+
+
+def _finish_parts(parts: dict) -> dict[str, str]:
+    return {key: h.hexdigest()[:16] for key, h in parts.items()}
+
+
+def changed_paths(before: Fingerprint, after: Fingerprint) -> list[str]:
+    """Input paths whose part of the value differs between two complete snapshots of one root, sorted, with a moved
+    Git HEAD or branch first as HEAD_SHOWN; [] when either snapshot is incomplete. The exclusions are the snapshot's
+    own ([fingerprint] ignore, journals, output folders); Git-ignored inputs are named by checkrun.ignored_changes."""
+    a, b = getattr(before, "parts", None) or {}, getattr(after, "parts", None) or {}
+    if before.value is None or after.value is None or not a or not b:
+        return []
+    changed = sorted(key for key in a.keys() | b.keys() if a.get(key) != b.get(key) and key != HEAD_PART)
+    return [HEAD_SHOWN, *changed] if a.get(HEAD_PART) != b.get(HEAD_PART) else changed
+
+
 def _git_fingerprint(root: str, ignore: tuple[str, ...]) -> Fingerprint:
     t0 = time.perf_counter()
     fp = Fingerprint(root=root, kind="git", value=None)
@@ -475,6 +504,7 @@ def _git_fingerprint(root: str, ignore: tuple[str, ...]) -> Fingerprint:
             raise ValueError(f"git status rc={status.returncode}, git ls-files rc={index.returncode}")
         h = hashlib.sha256()
         _hash_fields(h, ignore)
+        parts: dict = {}
         paths = {}
         blobs = {}  # tracked path -> blob id in the index, for paths git status reports unchanged
         for record in _records(index.stdout):
@@ -487,16 +517,19 @@ def _git_fingerprint(root: str, ignore: tuple[str, ...]) -> Fingerprint:
                 if stage == "0" and tag == "H":
                     blobs[path] = oid
                 _hash_fields(h, path, meta)
+                _add_part(parts, path, meta)
         count = 0
         status_lines = iter(_records(status.stdout))
         for token in status_lines:
             if token.startswith("# branch.oid "):
                 fp.head = token.removeprefix("# branch.oid ")
                 _hash_fields(h, token)
+                _add_part(parts, HEAD_PART, token)
             elif token.startswith("# branch.head "):
                 branch = token.removeprefix("# branch.head ")
                 fp.branch = None if branch == "(detached)" else branch
                 _hash_fields(h, token)
+                _add_part(parts, HEAD_PART, token)
             elif token.startswith("! "):
                 # Ignored entries enter only a built-in declaration's value (checkrun._input_coverage).
                 _note_git_ignored(fp, root, token[2:], ignored_prefixes, excluded_untracked, ignored_deadline)
@@ -526,6 +559,8 @@ def _git_fingerprint(root: str, ignore: tuple[str, ...]) -> Fingerprint:
                 else:
                     paths[path] = marker != "?"
                 _hash_fields(h, token, orig)
+                for named in (path, orig) if orig else (path,):
+                    _add_part(parts, named, token, orig)
                 count += 1
         for name in ROOT_CONFIG_FILES:
             paths.setdefault(name, True)
@@ -543,10 +578,14 @@ def _git_fingerprint(root: str, ignore: tuple[str, ...]) -> Fingerprint:
                 key = _file_key(full)
                 if key is not None and key[2] < racy_from and key[3] < changed_before:
                     _hash_fields(h, path, _blob_form(key, oid))
+                    _add_part(parts, path, _blob_form(key, oid))
                     continue
-            _hash_fields(h, path, scanner.content(full, missing=missing, blob=oid))
+            content = scanner.content(full, missing=missing, blob=oid)
+            _hash_fields(h, path, content)
+            _add_part(parts, path, content)
         fp.files = count
         fp.value = "g4:" + h.hexdigest()
+        fp.parts = _finish_parts(parts)
     except (OSError, subprocess.TimeoutExpired, ValueError, IndexError, StopIteration) as exc:
         fp.note = f"incomplete Git snapshot ({type(exc).__name__})"
         if isinstance(exc, ValueError):
@@ -611,10 +650,13 @@ def _walk_fingerprint(root: str, ignore: tuple[str, ...]) -> Fingerprint:
                             seen.append((rel, scanner.content(entry.path)))
         h = hashlib.sha256()
         _hash_fields(h, ignore)
+        parts: dict = {}
         for rel, content in sorted(seen):
             _hash_fields(h, rel, content)
+            _add_part(parts, rel, content)
         fp.files = len(seen)
         fp.value = "w2:" + h.hexdigest()
+        fp.parts = _finish_parts(parts)
     except (OSError, ValueError) as exc:
         fp.note = f"incomplete folder snapshot ({type(exc).__name__})"
         if isinstance(exc, ValueError):

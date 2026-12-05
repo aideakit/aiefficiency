@@ -195,6 +195,8 @@ def evaluate(con, run_id: int, window_h: float, durations_min_s: float | None = 
     c = common_cause(con, run_id, window_h)
     u = unstable(con, run_id, set(c["tests"]) if c and c["cross_branch"] else None)
     notes = {"common": c, "unstable": u}
+    if realtime := (notes_of(con, run_id) or {}).get("realtime"):
+        notes["realtime"] = realtime  # results.ingest: failed asserts on measured real time (1.8.3)
     if durations_min_s is not None and (r := repeat_note(con, run_id, durations_min_s, u)):
         notes["repeat"] = r
     if durations_min_s is not None and (d := durations_note(con, run_id, durations_min_s)):
@@ -209,7 +211,15 @@ def note_lines(notes: dict | None) -> list[str]:
     lines = [common_text(notes["common"])] if notes.get("common") else []
     lines += unstable_lines(notes.get("unstable") or {"strict": [], "env_flip": [], "soft": []})
     lines += [repeat_text(notes["repeat"])] if notes.get("repeat") else []
+    lines += [realtime_text(notes["realtime"])] if notes.get("realtime") else []
     return lines + ([durations_text(notes["durations"])] if notes.get("durations") else [])
+
+
+def realtime_text(r: dict) -> str:
+    names = ", ".join(_short(t) for t in r["tests"][:3]) + (" ..." if r["count"] > 3 else "")
+    return (f"[AIEFFICIENCY] {r['count']} failed test(s) compare measured real time with a fixed bound ({names}): "
+            "under machine load such a test fails with no defect in the code. Re-run them alone on the same files "
+            "first; a lasting fix measures from the moment of the decision or uses a fake clock, not a larger bound.")
 
 
 # --- cost of a red long check that an unstable test caused (1.7.5) ------------------------------------------------

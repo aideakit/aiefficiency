@@ -557,6 +557,8 @@ def cmd_run(a) -> int:
                 pass  # Keep the full receipt when optional suppression has no state.
         _print(checkrun.render(d))
         if d["outcome"] == "interrupted":
+            if d["how"] == checkrun.INPUTS_CHANGED:
+                return checkrun.EXIT["other"]
             return 124 if d["how"] == "timeout" else 130
         if d["outcome"] == "fail" and not d["exit_code"]:
             # FAILED by the output while the shell line exited 0 (its last part): never report success (audit A4).

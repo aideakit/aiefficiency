@@ -73,6 +73,27 @@ _SIG_PATH = re.compile(r"(?:[A-Za-z]:)?(?:[\\/][\w.\-~]+){2,}[\\/]?")
 _SIG_NUM = re.compile(r"\d+(?:\.\d+)?")
 
 
+# A failed assert that compares measured real time with a fixed bound (1.8.3). Under machine load such a test goes red
+# with no defect in the code (in one project's week of full runs, 5 of 7 unstable red ones, e.g. `assert (106865.99 -
+# 106859.95) < 5.4`). Read from the failure message only: pytest shows the two clock readings it subtracted (a reading
+# of 1000 s or more; a fake clock starts near 0), or an order comparison with a fractional number and the real clock it
+# called (`where ... = <built-in function monotonic>()`). On that project's 955 recorded failures this flags the 5
+# real-time asserts and nothing else; a rule on test names (deadline, timeout) also flagged a fake-clock test, so there is none.
+_RT_DIFF = re.compile(r"\bassert\s+\(?\s*(\d+\.\d+)\s*-\s*\d+\.\d+\s*\)?\s*[<>]=?\s*\d+(?:\.\d+)?")
+_RT_ORDER = re.compile(r"\bassert\b[^\n]*?(?:\d+\.\d+\s*[<>]=?\s*\d|\d\s*[<>]=?\s*\d+\.\d+)")
+_RT_CLOCK = re.compile(r"\b(?:monotonic|perf_counter)(?:_ns)?\b|\btime\.time\b")
+CLOCK_READING_MIN = 1000.0
+REALTIME_LISTED = 10
+
+
+def realtime_bound(message: str) -> bool:
+    """The failure message shows an assert on measured real time against a fixed bound."""
+    message = message or ""
+    if any(float(m.group(1)) >= CLOCK_READING_MIN for m in _RT_DIFF.finditer(message)):
+        return True
+    return bool(_RT_ORDER.search(message) and _RT_CLOCK.search(message))
+
+
 def signature(message: str) -> str:
     """The failure's first line with what differs between machines, copies and runs masked (addresses, hashes, paths,
     numbers): two runs failing for the same reason get the same signature."""
@@ -822,5 +843,10 @@ def ingest(con, run_id: int, log_text: str | None = None) -> dict | None:
     if saved is None:
         return None
     status, detail = saved
+    if status == "complete":
+        realtime = [c[0] for c in cases if c[1] == "fail" and realtime_bound(c[3])]
+        if realtime:  # signals.evaluate keeps this key when it writes its notes
+            con.execute("UPDATE run_meta SET notes=? WHERE run_id=?",
+                        (json.dumps({"realtime": {"tests": realtime[:REALTIME_LISTED], "count": len(realtime)}}), run_id))
     return {"receipt": sources.receipt, "junit": sources.junit, "tests": len(tests) if status == "complete" else 0,
             "state": metadata[3], "status": status, "detail": detail}

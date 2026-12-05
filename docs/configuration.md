@@ -45,6 +45,10 @@ common_window_hours = 48       # how far back to look for the same failures on o
 review_dirs = []               # folders of running reviews, from the repository's main folder, e.g. ["Artifacts/reviews/*"]
 review_active_minutes = 15     # a review folder written within this time counts as a running review
 
+[watch]                        # while an `aieff run` check runs (1.8.3)
+interval_seconds = 30          # compare the project snapshot with the start this often; 0 turns polling off
+stop = false                   # true: stop the check at the first change of its inputs
+
 [speed]
 report = true                  # refresh the local long-check speed report
 agent = false                  # opt in to model-based Advisor reviews in this repository
@@ -119,6 +123,14 @@ env = ["FIXTURE_MODE"]            # names of non-secret environment variables th
 - Do not declare a check that depends on the network, a service, an external database, global packages that change, the clock, or uncontrolled writes during the test. Leave it undeclared and use `aieff run --force` when you need a fresh result.
 
 The snapshot compares files at the start and at the end of a run. A file that changed and returned to the same bytes in between is not noticed.
+
+### Changes while a check runs
+
+Since 1.8.3 a receipt whose project files changed during the run names the changed paths (up to five, then a count; a moved Git HEAD or branch first), so an agent can tell its own document edit from someone else's code change. Exclusions are the same as for the snapshot.
+
+`aieff run` also compares the snapshot with the start every `[watch] interval_seconds` while the check runs. It uses `git status` and `git ls-files` only, never `git diff`, so it does not rewrite the Git index. The first change goes into the running receipt's note (`aieff result` and `aieff wait` show it) and, for a foreground run, into its output. Polling then stops and the end comparison decides as before. A check shorter than the interval is never polled, and a slow snapshot is polled less often. An incomplete snapshot (a file being written, a nested repository) is not treated as a change.
+
+With `stop = true` the check stops at the first change: the process tree is ended, the machine slot is released, the receipt is `interrupted` with verdict `inputs_changed` and is never reused, and `aieff run` exits with code 5. Checks recorded by the hook, not by `aieff run`, are not polled and do not name paths.
 
 ### Per-test results from your own runner
 
