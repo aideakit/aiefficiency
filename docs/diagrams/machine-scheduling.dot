@@ -1,0 +1,33 @@
+// The machine slot: one heavy check per machine, a short side lane, and aging in the queue.
+digraph "Machine scheduling" {
+  graph [rankdir=TB, bgcolor="transparent", fontname="Segoe UI", fontcolor="@TEXT@", pad=0.25, nodesep=0.45, ranksep=0.45];
+  node  [shape=box, style="rounded,filled", fontname="Segoe UI", fontsize=14, fontcolor="@TEXT@", color="@EDGE@",
+         fillcolor="@FILL@", penwidth=1.4, margin="0.20,0.10"];
+  edge  [color="@EDGE@", fontname="Segoe UI", fontsize=13, fontcolor="@TEXT@", penwidth=1.3, arrowsize=0.8];
+
+  req    [label="aieff run -- <check>\n(hooks never wait for the slot)", color="@BLUE@", penwidth=2];
+  heavy  [label="Heavy?", shape=diamond, style=filled, margin="0.05,0.05"];
+  light  [label="Light full\ncheck?", shape=diamond, style=filled, margin="0.05,0.05"];
+  now    [label="Runs at once,\nwithout the slot", color="@GREEN@", penwidth=2];
+  free   [label="Slot free and\nfirst in queue?", shape=diamond, style=filled, margin="0.05,0.05"];
+  hold   [label="Holds the slot\none heavy check per machine", color="@BLUE@", penwidth=2];
+  queue  [label="Waits in the queue\n(QUEUED)", color="@ORANGE@", penwidth=2];
+  order  [label="Order: declared full checks first,\nthen by arrival; a wait over 20 min\nis served before later arrivals", color="@ORANGE@", penwidth=2];
+  side   [label="Short check beside\na long holder?", shape=diamond, style=filled, margin="0.05,0.05"];
+  beside [label="Runs beside the holder\none side check at a time", color="@GREEN@", penwidth=2];
+  show   [label="aieff slot\nholder, expected end, queue"];
+
+  req -> heavy;
+  heavy -> now [label="no"];
+  heavy -> light [label="yes: declared full check,\npytest -n 2 or more, --heavy"];
+  light -> now [label="yes: median under 60 s\nover 3+ green runs, no xdist"];
+  light -> free [label="no"];
+  free -> hold [label="yes"];
+  free -> queue [label="no"];
+  queue -> order [style=dashed];
+  order -> free [style=dashed, label="next poll"];
+  queue -> side;
+  side -> beside [label="yes: expected 2 min or less,\nholder expected 30 min or more"];
+  hold -> show [style=dotted];
+  queue -> show [style=dotted];
+}

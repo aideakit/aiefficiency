@@ -16,7 +16,7 @@ from aiefficiency import checkrun, procwin, startup, store
 COMMAND = ["python", "-m", "unittest", "test_fixture"]
 DISPLAY = " ".join(COMMAND)
 KEY = "AIEFF_AUDIT_FIXTURE"
-# Without a declaration and with the built-in one (audit F-01, route (a)) switched off, nothing is reused.
+# Without a declaration and with the built-in one switched off, nothing is reused.
 UNDECLARED = "default_inputs = false\n"
 
 
@@ -71,7 +71,7 @@ def test_external_input_change_through_cli_hook_plan_and_card(git_project, monke
     assert repeat.returncode == 0
     assert ("not run again:" in repeat.stdout) is declared
     rc, row = receipt(project, first)
-    assert rc == 0  # holds, or (undeclared) a PASS of unknown validity (F-18)
+    assert rc == 0  # holds, or (undeclared) a PASS of unknown validity
     assert (row["validity"]["state"] == "holds") is declared
     watch = Agent(project)
     assert denied(watch.pre(DISPLAY)[0]) is declared

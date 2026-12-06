@@ -1,5 +1,5 @@
-"""Audit 02.12.2026, finding F-13: one hook receipt stuck in 'running' (its completion event never came) must not
-keep the JUnit import of every later check in the project pending (review-receipts probe p2, real case #1416)."""
+"""One hook receipt stuck in 'running' (its completion event never came) must not
+keep the JUnit import of every later check in the project pending."""
 
 import time
 

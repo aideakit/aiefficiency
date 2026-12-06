@@ -1,5 +1,5 @@
-"""Cost of a red long check caused by an unstable test (1.7.5). Case: the project runner 04.12, full runs #2221 (17.5 min) and
-#2374 (13.7 min) each failed on one test that passed on the same tree (#2211, #2393): 31 min of the day's 116 min of
+"""Cost of a red long check caused by an unstable test (1.7.5). Case: two full runs (17.5 min and
+13.7 min) each failed on one test that passed on the same tree: 31 min of the day's 116 min of
 full runs. AIEFFICIENCY flagged the tests as unstable but never said what the red runs cost."""
 
 import time

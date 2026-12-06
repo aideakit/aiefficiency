@@ -1,0 +1,142 @@
+<svg width="661pt" height="726pt"
+ viewBox="0.00 0.00 661.00 726.00" xmlns="http://www.w3.org/2000/svg">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(18 708.2)">
+<title>Maintainer workflow</title>
+<g id="node1" class="node">
+<title>caseIn</title>
+<path fill="#f6f8fa" stroke="#57606a" stroke-width="1.4" d="M426.92,-690.2C426.92,-690.2 238.37,-690.2 238.37,-690.2 232.37,-690.2 226.37,-684.2 226.37,-678.2 226.37,-678.2 226.37,-648.8 226.37,-648.8 226.37,-642.8 232.37,-636.8 238.37,-636.8 238.37,-636.8 426.92,-636.8 426.92,-636.8 432.92,-636.8 438.92,-642.8 438.92,-648.8 438.92,-648.8 438.92,-678.2 438.92,-678.2 438.92,-684.2 432.92,-690.2 426.92,-690.2"/>
+<text xml:space="preserve" text-anchor="middle" x="332.65" y="-669.7" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Lead hands over one case</text>
+<text xml:space="preserve" text-anchor="middle" x="332.65" y="-650.2" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">expected, observed, evidence</text>
+</g>
+<g id="node2" class="node">
+<title>fresh</title>
+<path fill="#f6f8fa" stroke="#0969da" stroke-width="2" d="M399.55,-604.8C399.55,-604.8 265.75,-604.8 265.75,-604.8 259.75,-604.8 253.75,-598.8 253.75,-592.8 253.75,-592.8 253.75,-563.4 253.75,-563.4 253.75,-557.4 259.75,-551.4 265.75,-551.4 265.75,-551.4 399.55,-551.4 399.55,-551.4 405.55,-551.4 411.55,-557.4 411.55,-563.4 411.55,-563.4 411.55,-592.8 411.55,-592.8 411.55,-598.8 405.55,-604.8 399.55,-604.8"/>
+<text xml:space="preserve" text-anchor="middle" x="332.65" y="-584.3" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Fresh maintainer</text>
+<text xml:space="preserve" text-anchor="middle" x="332.65" y="-564.8" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">one case per context</text>
+</g>
+<g id="edge1" class="edge">
+<title>caseIn&#45;&gt;fresh</title>
+<path fill="none" stroke="#57606a" stroke-width="1.3" d="M332.65,-636.11C332.65,-629.57 332.65,-622.45 332.65,-615.52"/>
+<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="335.45,-615.57 332.65,-607.57 329.85,-615.57 335.45,-615.57"/>
+</g>
+<g id="node3" class="node">
+<title>repro</title>
+<path fill="#f6f8fa" stroke="#0969da" stroke-width="2" d="M380.8,-519.4C380.8,-519.4 284.5,-519.4 284.5,-519.4 278.5,-519.4 272.5,-513.4 272.5,-507.4 272.5,-507.4 272.5,-478 272.5,-478 272.5,-472 278.5,-466 284.5,-466 284.5,-466 380.8,-466 380.8,-466 386.8,-466 392.8,-472 392.8,-478 392.8,-478 392.8,-507.4 392.8,-507.4 392.8,-513.4 386.8,-519.4 380.8,-519.4"/>
+<text xml:space="preserve" text-anchor="middle" x="332.65" y="-498.9" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Reproduce on</text>
+<text xml:space="preserve" text-anchor="middle" x="332.65" y="-479.4" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">the latest code</text>
+</g>
+<g id="edge2" class="edge">
+<title>fresh&#45;&gt;repro</title>
+<path fill="none" stroke="#57606a" stroke-width="1.3" d="M332.65,-550.71C332.65,-544.17 332.65,-537.05 332.65,-530.12"/>
+<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="335.45,-530.17 332.65,-522.17 329.85,-530.17 335.45,-530.17"/>
+</g>
+<g id="node4" class="node">
+<title>classify</title>
+<polygon fill="#f6f8fa" stroke="#57606a" stroke-width="1.4" points="332.65,-434 250.45,-387.8 332.65,-341.6 414.85,-387.8 332.65,-434"/>
+<text xml:space="preserve" text-anchor="middle" x="332.65" y="-394" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Classify</text>
+<text xml:space="preserve" text-anchor="middle" x="332.65" y="-374.5" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">by evidence</text>
+</g>
+<g id="edge3" class="edge">
+<title>repro&#45;&gt;classify</title>
+<path fill="none" stroke="#57606a" stroke-width="1.3" d="M332.65,-465.2C332.65,-458.81 332.65,-451.75 332.65,-444.57"/>
+<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="335.45,-444.74 332.65,-436.74 329.85,-444.74 335.45,-444.74"/>
+</g>
+<g id="node5" class="node">
+<title>defect</title>
+<path fill="#f6f8fa" stroke="#cf222e" stroke-width="2" d="M162.68,-309.6C162.68,-309.6 74.62,-309.6 74.62,-309.6 68.62,-309.6 62.63,-303.6 62.63,-297.6 62.63,-297.6 62.63,-268.2 62.63,-268.2 62.63,-262.2 68.62,-256.2 74.62,-256.2 74.62,-256.2 162.68,-256.2 162.68,-256.2 168.68,-256.2 174.68,-262.2 174.68,-268.2 174.68,-268.2 174.68,-297.6 174.68,-297.6 174.68,-303.6 168.68,-309.6 162.68,-309.6"/>
+<text xml:space="preserve" text-anchor="middle" x="118.65" y="-289.1" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">AIEFFICIENCY</text>
+<text xml:space="preserve" text-anchor="middle" x="118.65" y="-269.6" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">defect</text>
+</g>
+<g id="edge4" class="edge">
+<title>classify&#45;&gt;defect</title>
+<path fill="none" stroke="#57606a" stroke-width="1.3" d="M288.57,-365.6C258.13,-350.97 217.16,-331.27 183.07,-314.88"/>
+<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="184.31,-312.36 175.88,-311.42 181.88,-317.41 184.31,-312.36"/>
+</g>
+<g id="node6" class="node">
+<title>config</title>
+<path fill="#f6f8fa" stroke="#bc4c00" stroke-width="2" d="M303.17,-300.9C303.17,-300.9 212.12,-300.9 212.12,-300.9 206.12,-300.9 200.12,-294.9 200.12,-288.9 200.12,-288.9 200.12,-276.9 200.12,-276.9 200.12,-270.9 206.12,-264.9 212.12,-264.9 212.12,-264.9 303.17,-264.9 303.17,-264.9 309.17,-264.9 315.17,-270.9 315.17,-276.9 315.17,-276.9 315.17,-288.9 315.17,-288.9 315.17,-294.9 309.17,-300.9 303.17,-300.9"/>
+<text xml:space="preserve" text-anchor="middle" x="257.65" y="-279.35" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Configuration</text>
+</g>
+<g id="edge5" class="edge">
+<title>classify&#45;&gt;config</title>
+<path fill="none" stroke="#57606a" stroke-width="1.3" d="M308.92,-354.24C298.47,-339.91 286.37,-323.3 276.54,-309.82"/>
+<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="278.89,-308.29 271.92,-303.47 274.37,-311.59 278.89,-308.29"/>
+</g>
+<g id="node7" class="node">
+<title>policy</title>
+<path fill="#f6f8fa" stroke="#1a7f37" stroke-width="2" d="M463.3,-309.6C463.3,-309.6 352,-309.6 352,-309.6 346,-309.6 340,-303.6 340,-297.6 340,-297.6 340,-268.2 340,-268.2 340,-262.2 346,-256.2 352,-256.2 352,-256.2 463.3,-256.2 463.3,-256.2 469.3,-256.2 475.3,-262.2 475.3,-268.2 475.3,-268.2 475.3,-297.6 475.3,-297.6 475.3,-303.6 469.3,-309.6 463.3,-309.6"/>
+<text xml:space="preserve" text-anchor="middle" x="407.65" y="-289.1" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Normal policy</text>
+<text xml:space="preserve" text-anchor="middle" x="407.65" y="-269.6" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">e.g. a repeat held</text>
+</g>
+<g id="edge6" class="edge">
+<title>classify&#45;&gt;policy</title>
+<path fill="none" stroke="#57606a" stroke-width="1.3" d="M356.38,-354.24C364.75,-342.76 374.18,-329.82 382.65,-318.2"/>
+<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="384.73,-320.1 387.18,-311.99 380.2,-316.81 384.73,-320.1"/>
+</g>
+<g id="node8" class="node">
+<title>project</title>
+<path fill="#f6f8fa" stroke="#57606a" stroke-width="1.4" d="M613.42,-309.6C613.42,-309.6 511.88,-309.6 511.88,-309.6 505.88,-309.6 499.88,-303.6 499.88,-297.6 499.88,-297.6 499.88,-268.2 499.88,-268.2 499.88,-262.2 505.88,-256.2 511.88,-256.2 511.88,-256.2 613.42,-256.2 613.42,-256.2 619.42,-256.2 625.42,-262.2 625.42,-268.2 625.42,-268.2 625.42,-297.6 625.42,-297.6 625.42,-303.6 619.42,-309.6 613.42,-309.6"/>
+<text xml:space="preserve" text-anchor="middle" x="562.65" y="-289.1" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Defect of the</text>
+<text xml:space="preserve" text-anchor="middle" x="562.65" y="-269.6" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">working project</text>
+</g>
+<g id="edge7" class="edge">
+<title>classify&#45;&gt;project</title>
+<path fill="none" stroke="#57606a" stroke-width="1.3" d="M378.09,-366.47C411.42,-351.56 457.24,-331.06 494.88,-314.22"/>
+<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="495.81,-316.87 501.97,-311.05 493.52,-311.76 495.81,-316.87"/>
+</g>
+<g id="node9" class="node">
+<title>fix</title>
+<path fill="#f6f8fa" stroke="#0969da" stroke-width="2" d="M218.18,-224.2C218.18,-224.2 19.12,-224.2 19.12,-224.2 13.12,-224.2 7.12,-218.2 7.12,-212.2 7.12,-212.2 7.12,-182.8 7.12,-182.8 7.12,-176.8 13.12,-170.8 19.12,-170.8 19.12,-170.8 218.18,-170.8 218.18,-170.8 224.18,-170.8 230.18,-176.8 230.18,-182.8 230.18,-182.8 230.18,-212.2 230.18,-212.2 230.18,-218.2 224.18,-224.2 218.18,-224.2"/>
+<text xml:space="preserve" text-anchor="middle" x="118.65" y="-203.7" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Fix the defect class on a branch</text>
+<text xml:space="preserve" text-anchor="middle" x="118.65" y="-184.2" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">with a test for a neighbour case</text>
+</g>
+<g id="edge8" class="edge">
+<title>defect&#45;&gt;fix</title>
+<path fill="none" stroke="#57606a" stroke-width="1.3" d="M118.65,-255.51C118.65,-248.97 118.65,-241.85 118.65,-234.92"/>
+<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="121.45,-234.97 118.65,-226.97 115.85,-234.97 121.45,-234.97"/>
+</g>
+<g id="node12" class="node">
+<title>report</title>
+<path fill="#f6f8fa" stroke="#57606a" stroke-width="1.4" d="M516.17,-224.2C516.17,-224.2 299.12,-224.2 299.12,-224.2 293.12,-224.2 287.12,-218.2 287.12,-212.2 287.12,-212.2 287.12,-182.8 287.12,-182.8 287.12,-176.8 293.12,-170.8 299.12,-170.8 299.12,-170.8 516.17,-170.8 516.17,-170.8 522.17,-170.8 528.17,-176.8 528.17,-182.8 528.17,-182.8 528.17,-212.2 528.17,-212.2 528.17,-218.2 522.17,-224.2 516.17,-224.2"/>
+<text xml:space="preserve" text-anchor="middle" x="407.65" y="-203.7" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Report the finding to the lead</text>
+<text xml:space="preserve" text-anchor="middle" x="407.65" y="-184.2" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">confirmed and unfixed: open item</text>
+</g>
+<g id="edge11" class="edge">
+<title>config&#45;&gt;report</title>
+<path fill="none" stroke="#57606a" stroke-width="1.3" d="M289.83,-264.01C307.91,-253.95 330.99,-241.12 351.92,-229.49"/>
+<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="353.08,-232.05 358.71,-225.71 350.36,-227.15 353.08,-232.05"/>
+</g>
+<g id="edge12" class="edge">
+<title>policy&#45;&gt;report</title>
+<path fill="none" stroke="#57606a" stroke-width="1.3" d="M407.65,-255.51C407.65,-248.75 407.65,-241.37 407.65,-234.23"/>
+<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="410.45,-234.68 407.65,-226.68 404.85,-234.68 410.45,-234.68"/>
+</g>
+<g id="edge13" class="edge">
+<title>project&#45;&gt;report</title>
+<path fill="none" stroke="#57606a" stroke-width="1.3" d="M513.61,-255.51C498.27,-247.26 481.2,-238.07 465.32,-229.53"/>
+<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="466.74,-227.12 458.37,-225.79 464.09,-232.05 466.74,-227.12"/>
+</g>
+<g id="node10" class="node">
+<title>tests</title>
+<path fill="#f6f8fa" stroke="#0969da" stroke-width="2" d="M214.43,-138.8C214.43,-138.8 22.88,-138.8 22.88,-138.8 16.88,-138.8 10.88,-132.8 10.88,-126.8 10.88,-126.8 10.88,-97.4 10.88,-97.4 10.88,-91.4 16.88,-85.4 22.88,-85.4 22.88,-85.4 214.43,-85.4 214.43,-85.4 220.43,-85.4 226.43,-91.4 226.43,-97.4 226.43,-97.4 226.43,-126.8 226.43,-126.8 226.43,-132.8 220.43,-138.8 214.43,-138.8"/>
+<text xml:space="preserve" text-anchor="middle" x="118.65" y="-118.3" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Targeted tests and lint,</text>
+<text xml:space="preserve" text-anchor="middle" x="118.65" y="-98.8" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">then the full suite via aieff run</text>
+</g>
+<g id="edge9" class="edge">
+<title>fix&#45;&gt;tests</title>
+<path fill="none" stroke="#57606a" stroke-width="1.3" d="M118.65,-170.11C118.65,-163.57 118.65,-156.45 118.65,-149.52"/>
+<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="121.45,-149.57 118.65,-141.57 115.85,-149.57 121.45,-149.57"/>
+</g>
+<g id="node11" class="node">
+<title>handback</title>
+<path fill="#f6f8fa" stroke="#1a7f37" stroke-width="2" d="M225.3,-53.4C225.3,-53.4 12,-53.4 12,-53.4 6,-53.4 0,-47.4 0,-41.4 0,-41.4 0,-12 0,-12 0,-6 6,0 12,0 12,0 225.3,0 225.3,0 231.3,0 237.3,-6 237.3,-12 237.3,-12 237.3,-41.4 237.3,-41.4 237.3,-47.4 231.3,-53.4 225.3,-53.4"/>
+<text xml:space="preserve" text-anchor="middle" x="118.65" y="-32.9" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Hand back the branch and checks</text>
+<text xml:space="preserve" text-anchor="middle" x="118.65" y="-13.4" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">for merge and deploy</text>
+</g>
+<g id="edge10" class="edge">
+<title>tests&#45;&gt;handback</title>
+<path fill="none" stroke="#57606a" stroke-width="1.3" d="M118.65,-84.71C118.65,-78.17 118.65,-71.05 118.65,-64.12"/>
+<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="121.45,-64.17 118.65,-56.17 115.85,-64.17 121.45,-64.17"/>
+</g>
+</g>
+</svg>

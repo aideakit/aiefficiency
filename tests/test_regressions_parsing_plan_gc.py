@@ -1,4 +1,4 @@
-"""Codex's review of 1.2.8 (28.11.2026): 11 defects, each confirmed by a probe before the fix.
+"""Eleven defects of 1.2.8, each confirmed by a probe before the fix.
 Each test failed on the code before its fix, except the controls marked as such."""
 
 import sqlite3

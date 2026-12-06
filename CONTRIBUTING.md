@@ -11,7 +11,7 @@ uv run pytest -q -p no:cacheprovider
 ruff check src tests bin
 ```
 
-The package has no runtime dependencies. The development group includes `pytest` and `pytest-xdist` for parallel runs. Python 3.11 or newer is required.
+The package has no runtime dependencies. The development group includes `pytest` and `pytest-xdist` for parallel runs. Python 3.11 or newer is required. With AIEFFICIENCY installed, run the full suite through the machine slot so it does not compete with other heavy checks on the computer: `aieff run -- uv run pytest -q -p no:cacheprovider -n 8`.
 
 The tests use temporary state, runtime and client folders (`tests/conftest.py` sets `AIEFF_STATE_DIR` and redirects the runtime paths), so they never touch your real settings, database or installed hooks. Some tests start real subprocesses and git; the suite takes a few minutes on Windows.
 
@@ -29,7 +29,7 @@ To try a change with real clients, keep a separate installation: clone into anot
 - **Versioning.** Releases use `x.y.n` with `n` from 0 to 9 (`1.5.9` is followed by `1.6.0`). Keep `src/aiefficiency/__init__.py`, `pyproject.toml` and `uv.lock` in sync. The SQLite schema version (`store.SCHEMA_VERSION`) changes only with the schema.
 - If you change the hook set or `rules/agent_rules_block.md`, say so in the change description: users must run `install` again, and Codex users must approve changed hooks.
 
-Code comments cite internal audit and review identifiers (`F-07`, `V-3`, `audit 02.12.2026`) from the project's private development history. They mark why a line exists; the reports they refer to are not part of this repository.
+Code comments explain why a line exists in terms of the behaviour it protects. Do not cite private tickets, reports or dates in comments: a reader of this repository cannot open them.
 
 ## Reporting a problem
 

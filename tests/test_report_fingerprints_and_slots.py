@@ -1,9 +1,9 @@
-"""Observer findings 7-9 of the a multi-agent integration exercise run (02.12.2026, reproduced on master e5ec337).
+"""Three defects seen in a multi-agent integration exercise.
 
-7: a node test failure seen through `| head` was recorded `unknown` (receipts 1797, 1761): the failure runner was
-   found only behind a `| tail` window. 8: the `unrecorded_check` tip offered `aieff run -- time ...`,
-   `aieff run -- NAME=value ...` and `aieff run -- (...`, which cannot start. 9: the `time` footer (real/user/sys)
-   after a pytest summary hid the summary (receipts 1780, 1783, 1828, 1842, 1844)."""
+1. a node test failure seen through `| head` was recorded `unknown`: the failure runner was
+   found only behind a `| tail` window. 2. the `unrecorded_check` tip offered `aieff run -- time ...`,
+   `aieff run -- NAME=value ...` and `aieff run -- (...`, which cannot start. 3. the `time` footer (real/user/sys)
+   after a pytest summary hid the summary."""
 
 import pytest
 from conftest import Agent, context

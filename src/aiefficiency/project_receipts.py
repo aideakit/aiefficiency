@@ -178,7 +178,7 @@ def _incomplete_reasons(data: dict) -> list[str]:
 
 def _lock_wait(data: dict) -> tuple[float | None, str | None]:
     """Seconds the runner waited for its machine lock and the door it took, when the receipt records them
-    (`lock.waited_s`, `lock.door`: "main" or "fast"; the project runner run_checks from 03.12.2026). Older receipts: (None, None)."""
+    (`lock.waited_s`, `lock.door`: "main" or "fast"). Older receipts: (None, None)."""
     lock = data.get("lock")
     if not isinstance(lock, dict):
         return None, None
@@ -387,8 +387,8 @@ def _receipt_matches_options(flags: dict, data: dict, record: dict, cwd: str, ta
         tests = _runner_test_args(flags["--tests"], cwd, target)
         targets = _pytest_targets(data.get("steps"))
         guards = data.get("guards")
-        # The runner appends its guard tests to an explicit selection (`guard tests added: 3`, the project runner receipt of run
-        # 1944, observer 03.12): a guard nobody asked for is not part of the request.
+        # The runner appends its guard tests to an explicit selection (`guard tests added: 3`): a guard nobody asked
+        # for is not part of the request.
         if tests is not None and targets is not None and isinstance(guards, list) and all(isinstance(g, str) for g in guards):
             targets = [t for t in targets if t in tests or t not in guards]
         return tests is not None and tests == targets
@@ -524,17 +524,22 @@ def has_recorded_check(cwd: str, command_part: str, output: str, started: float,
 def run_note(cwd: str, argv: tuple[str, ...], display: str, output: str, started: float, ended: float) -> str:
     """One line naming the project receipt a finished `aieff run` of run_checks is proven to have written, or "".
     The wrapper cannot see every input of that command (no declaration), so its own validity stays unknown; the
-    project's per-tree receipt is what carries the tree, the mode and the verdict (observer case 03.12.2026)."""
+    project's per-tree receipt is what carries the tree, the mode and the verdict."""
     try:
-        record = recorded_check(cwd, display, output, started, ended, argv=argv)
+        record = recorded_check(cwd, display, output, started, ended, argv=argv, diagnostic=True)
         paths = [summary[1] for line in output.splitlines() if (summary := _receipt_summary(line)) is not None]
         if record is None or len(paths) != 1:
             return ""
         verdict = record["verdict"].upper() + ("-PARTIAL" if record["partial"] else "")
+        if record["partial"] and record["verdict"] != "green":
+            # a link for diagnosis only. The note lacks PROJECT_RECEIPT_NOTE, so the result is not
+            # presented as confirmed, and nothing here makes the receipt usable for a merge gate or a reuse.
+            return (f"stopped project receipt of this run, for diagnosis only, not usable for a merge gate or reuse: "
+                    f"{verdict} {record['mode']} tree={record['tree'][:7]}; {paths[0]}")
         from .checkrun import PROJECT_RECEIPT_NOTE
 
-        note = f"{PROJECT_RECEIPT_NOTE}{verdict} {record['mode']} tree={record['tree'][:7]}; {paths[0]}"
-        # 1.6.6: the time this check stood in the machine-lock queue (observer case 03.12.2026).
+        note =f"{PROJECT_RECEIPT_NOTE}{verdict} {record['mode']} tree={record['tree'][:7]}; {paths[0]}"
+        # 1.6.6: the time this check stood in the machine-lock queue.
         queued = wait_text(record, started, ended)
         return f"{note}; {queued}" if queued else note
     except Exception:  # noqa: BLE001 - a note must never fail or hide the receipt
@@ -542,8 +547,10 @@ def run_note(cwd: str, argv: tuple[str, ...], display: str, output: str, started
 
 
 def recorded_check(cwd: str, command_part: str, output: str, started: float, ended: float, *,
-                   argv: tuple[str, ...] | None = None) -> dict | None:
-    """The normalized project receipt this attempt is proven to have written (has_recorded_check), or None."""
+                   argv: tuple[str, ...] | None = None, diagnostic: bool = False) -> dict | None:
+    """The normalized project receipt this attempt is proven to have written (has_recorded_check), or None.
+    diagnostic=True also names a stopped (partial) RED or INCOMPLETE receipt, checked the same way; only run_note asks
+    for it, to link the receipt in a note. It never proves a merge gate or a reuse."""
     if (type(started) not in (int, float) or type(ended) not in (int, float)
             or not -math.inf < started < ended < math.inf or not 0 < len(output) <= MAX_SUMMARY_CHARS):
         return None
@@ -600,7 +607,7 @@ def recorded_check(cwd: str, command_part: str, output: str, started: float, end
         item = _normalized_record(data, match, repo)
         record, began, finished = item
         if (record["worktree"] != target or not started - CLOCK_RESOLUTION_S <= began <= finished <= ended
-                or record["partial"] and record["verdict"] != "green"
+                or record["partial"] and record["verdict"] != "green" and not diagnostic
                 or not _receipt_matches_options(flags, data, record, cwd_key, target)):
             return None
         if kind == "json" and _canonical_json({key: value for key, value in detail.items() if key != "receipt"}) != _canonical_json(data):
@@ -672,7 +679,7 @@ def _link_runs(runs, worktrees: set, all_receipts: dict, lookup: dict) -> list[i
             native_ids = []
             record["wait_observed"] = None
         if len(native_ids) == 1 and record["wait_source"] is None:
-            # Launch to runner start: the machine-lock queue plus the runner's own startup (observer case 03.12.2026).
+            # Launch to runner start: the machine-lock queue plus the runner's own startup.
             record["wait_s"] = round(max(0.0, began - launches[native_ids[0]]), 3)
             record["wait_source"] = "launch_to_start"
         record["native_run_ids"] = native_ids

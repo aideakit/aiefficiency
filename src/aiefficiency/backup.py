@@ -1,7 +1,7 @@
 """Daily backup of the state database and project lessons (1.7.3).
 
 The live database (receipts, signals, per-test rows) and the owner-confirmed project lessons exist only in the active
-state folder; until 1.7.3 the only copy was the generation backup taken at a schema change (1.4.0, 30.11).
+state folder; until 1.7.3 the only copy was the generation backup taken at a schema change.
 
 - `run()` copies <state>/aieff.sqlite3 with the SQLite backup API in one step (one read transaction: in WAL mode hook
   writers go on, and the copy is a consistent snapshot; a stepwise copy restarts on every write and may never end),

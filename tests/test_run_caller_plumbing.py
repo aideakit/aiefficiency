@@ -1,4 +1,4 @@
-"""`aieff run -- <check> 2>&1 | tail -N` and a quoted program path keep the caller (the project runner 02.12.2026 evening).
+"""`aieff run -- <check> 2>&1 | tail -N` and a quoted program path keep the caller.
 
 All 11 `aieff run` receipts of the STABILIZATION session had no agent, role or tool call: the pre hook took the handoff
 argv from the inner text, which still held the outer `2>&1 | tail -25` (or a quoted program), and skipped the
@@ -66,19 +66,19 @@ RUN = "C:/Tools/AIEFFICIENCY/runtime/aieff.cmd run -- {python} -c pass"
 
 
 @pytest.mark.parametrize("before, after", [
-    ("cd {folder} && ", " > out.log 2>&1; echo exit=$?; tail -c 1800 out.log"),  # receipt 1900 (after the 1.5.8 deploy)
+    ("cd {folder} && ", " > out.log 2>&1; echo exit=$?; tail -c 1800 out.log"),
     ("cd {folder} && ", " > out.log 2>&1 && cat out.log"),
     ("cd {folder} && ", " > out.log 2>&1; head -n 40 out.log; printf 'done\\n'"),
-    ("", " > F 2>&1; echo exit $? >> F; tail -8 F"),  # receipt 1924 (1.5.9): the exit code appended to the same log
+    ("", " > F 2>&1; echo exit $? >> F; tail -8 F"),  # the exit code appended to the same log
     ("", " > out.log 2>&1; echo $(whoami); tail out.log > copy.log"),  # steps after the call run after it ends
-    # receipts 1925, 1926 (1.6.0): commits in another folder first, then `cd <folder> && aieff run ...`
+    # commits in another folder first, then `cd <folder> && aieff run ...`
     (('cd "{other}" && git add a.py && git commit -q -m "one\ntwo" 2>&1 | tail -2; git log --oneline -1; '
       "git status --short; cd {folder} && "), " 2>&1 | tail -30"),
     ("git status; cd sub; cd .. && ", ""),  # relative moves from the session folder
 ])
 def test_aieff_run_among_other_steps_names_its_caller(git_project, tmp_path, monkeypatch, before, after):
-    """The one `aieff run` call of a command keeps its caller whatever other steps go with it (observer findings 3
-    and 10, 02.12): they change none of its argv, and the last `cd` before it gives its folder."""
+    """The one `aieff run` call of a command keeps its caller whatever other steps go with it: they change none of
+    its argv, and the last `cd` before it gives its folder."""
     _no_codex(monkeypatch)
     monkeypatch.setenv("CLAUDE_CODE_SESSION_ID", "sess-159")
     (git_project / "sub").mkdir(exist_ok=True)
@@ -119,7 +119,7 @@ def test_an_expanding_inner_command_still_leaves_the_caller_unknown(git_project,
 
 @pytest.mark.parametrize("root", ['"--root=Temp/clean candidate"', "--root 'Temp/clean candidate'"])
 def test_run_checks_root_with_a_tail_hands_off_to_the_selected_worktree(check_worktree, monkeypatch, root):  # noqa: F811
-    """Live after the 1.5.7 deploy (receipts 1823, 1827, 1829): the handoff carried the main folder's project, the run
+    """Live after the 1.5.7 deploy: the handoff carried the main folder's project, the run
     the worktree's, so `--root <worktree> 2>&1 | tail -25` still lost the caller."""
     main, target, _ = check_worktree
     _no_codex(monkeypatch)

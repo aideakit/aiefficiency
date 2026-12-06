@@ -1,0 +1,41 @@
+bench_date,release,hook_call,n,p50_ms,p95_ms,max_ms,nonzero_exits
+2026-12-06,1.5.5,After an ordinary command,20,114.3,158.4,172.1,0
+2026-12-06,1.5.6,After an ordinary command,20,83.5,102.7,151.0,0
+2026-12-06,1.8.7,After an ordinary command,20,87.2,137.3,147.9,0
+2026-12-06,1.5.5,"After an ordinary command, 1,600-file project",20,117.7,124.3,125.3,0
+2026-12-06,1.5.6,"After an ordinary command, 1,600-file project",20,90.5,93.9,99.1,0
+2026-12-06,1.8.7,"After an ordinary command, 1,600-file project",20,94.8,98.2,99.7,0
+2026-12-06,1.5.5,After an ordinary command (Codex),20,112.7,117.2,122.3,0
+2026-12-06,1.5.6,After an ordinary command (Codex),20,83.0,85.7,90.4,0
+2026-12-06,1.8.7,After an ordinary command (Codex),20,87.4,98.0,266.6,0
+2026-12-06,1.5.5,After a failed ordinary command,20,113.7,119.8,119.9,0
+2026-12-06,1.5.6,After a failed ordinary command,20,82.3,87.6,88.6,0
+2026-12-06,1.8.7,After a failed ordinary command,20,87.5,96.6,98.5,0
+2026-12-06,1.5.5,Before an ordinary command,20,83.8,91.0,92.3,0
+2026-12-06,1.5.6,Before an ordinary command,20,68.8,72.6,73.3,0
+2026-12-06,1.8.7,Before an ordinary command,20,70.4,74.9,79.6,0
+2026-12-06,1.5.5,Before a check command,20,221.7,240.2,252.2,0
+2026-12-06,1.5.6,Before a check command,20,207.8,243.5,307.9,0
+2026-12-06,1.8.7,Before a check command,20,219.6,247.0,274.8,0
+2026-12-06,1.5.5,After a recorded check,20,287.1,313.8,314.7,0
+2026-12-06,1.5.6,After a recorded check,20,273.7,366.4,524.1,0
+2026-12-06,1.8.7,After a recorded check,20,294.2,308.2,323.2,0
+2026-12-06,1.5.5,Session start,20,168.4,177.4,990.3,0
+2026-12-06,1.5.6,Session start,20,159.1,193.1,985.0,0
+2026-12-06,1.8.7,Session start,20,165.2,257.7,1459.0,0
+2026-12-02,1.5.5,After an ordinary command,20,105.8,109.8,111.3,0
+2026-12-02,1.5.6,After an ordinary command,20,77.3,79.5,80.2,0
+2026-12-02,1.5.5,"After an ordinary command, 1,600-file project",20,109.3,121.1,123.7,0
+2026-12-02,1.5.6,"After an ordinary command, 1,600-file project",20,83.9,85.5,85.8,0
+2026-12-02,1.5.5,After an ordinary command (Codex),20,104.6,106.0,106.7,0
+2026-12-02,1.5.6,After an ordinary command (Codex),20,77.1,78.4,80.4,0
+2026-12-02,1.5.5,After a failed ordinary command,20,105.7,108.5,109.0,0
+2026-12-02,1.5.6,After a failed ordinary command,20,77.5,84.2,85.2,0
+2026-12-02,1.5.5,Before an ordinary command,20,78.9,79.9,83.1,0
+2026-12-02,1.5.6,Before an ordinary command,20,64.8,65.7,65.9,0
+2026-12-02,1.5.5,Before a check command,20,207.6,223.3,230.5,0
+2026-12-02,1.5.6,Before a check command,20,198.1,217.4,409.6,0
+2026-12-02,1.5.5,After a recorded check,20,261.1,274.0,275.5,0
+2026-12-02,1.5.6,After a recorded check,20,251.5,279.6,345.2,0
+2026-12-02,1.5.5,Session start,20,159.5,161.1,161.8,0
+2026-12-02,1.5.6,Session start,20,149.5,152.1,234.3,0

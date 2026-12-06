@@ -1,4 +1,4 @@
-"""Audit 02.12 F-24: each pre-start advice leaves a start_advice signal, and the period report counts it."""
+"""Each pre-start advice leaves a start_advice signal, and the period report counts it."""
 
 import os
 import subprocess
@@ -26,7 +26,7 @@ def _rows(sql, *args):
 
 def test_stale_advice_leaves_a_start_advice_signal_counted_by_the_report(tmp_path):
     p = repo(tmp_path)
-    # About the advice trace, not holds: since 1.5.0 the last identical call would be a held repeat (F-01).
+    # About the advice trace, not holds: since 1.5.0 the last identical call would be a held repeat.
     commit(p, ".aiefficiency.toml", "[checks]\ndefault_inputs = false\n")
     con = store.connect()
     _long_history(con, paths.project_id(str(p)), "uv run pytest")

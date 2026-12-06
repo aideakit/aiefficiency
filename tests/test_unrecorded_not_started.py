@@ -1,4 +1,4 @@
-"""The unrecorded-check tip for a check whose program never started (session 7a6db0f1, 02.12.2026).
+"""The unrecorded-check tip for a check whose program never started.
 
 `<missing>/ruff.exe check ...; git add ...; git commit ...` went on after "No such file or directory", and the tip offered
 `aieff run -- <missing>/ruff.exe check ...`: the same broken command, with no sign that the check never ran."""

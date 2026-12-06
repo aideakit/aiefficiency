@@ -74,7 +74,7 @@ _CD_PREFIX = re.compile(
     re.IGNORECASE,
 )
 # A window's arguments end at the next part of the line (`&&`, `;`, `||`, `&`, newline): `| tail -8 && ruff check src`
-# is a window on the tests followed by another check, not a window (finding 6 of the 1.2.6 audit, 28.11).
+# is a window on the tests followed by another check, not a window.
 # `(?<!\s)` here and in _ECHO_SUFFIX: a match starts where its whitespace starts, as the leftmost match did anyway;
 # trying every position inside a long run of blanks made these searches quadratic.
 _WINDOW_PIPE = re.compile(
@@ -113,7 +113,7 @@ def join_lines(cmd: str) -> str:
     """The command on one line: continuations joined, and every other line break outside quotes is a new command
     (` ; `), as in bash and PowerShell. A line ending in `&&`, `|`, `(` or `{` (or the next starting with `|`, `&&`)
     continues the command. Before 1.2.9 a line break became a space, so `pytest | tail -5` + newline + `ruff check .`
-    read as one windowed pytest (Codex review of 1.2.8, item 2)."""
+    read as one windowed pytest."""
     if "\n" not in cmd:
         return cmd
     masked, holders = _mask_quotes(cmd)
@@ -186,7 +186,7 @@ def _parts(cmd: str) -> list[str]:
 
 
 # Output written into a file (`> check.log`, `2> err.txt`, `>> out.txt`, `| tee`, `| Tee-Object`, `| Out-File`): the
-# command has a side effect a held repeat would skip, so it is not a check (Codex review of 1.2.8, item 7).
+# command has a side effect a held repeat would skip, so it is not a check.
 # `2>&1` and a redirect to the null device write no file.
 _WRITES_FILE = re.compile(
     r"(?<![\w&>])(?:\d|\*)?>>?(?!&)\s*(?!(?:\$null|/dev/null|nul)(?![\w.]))[^\s|;&]"
@@ -228,7 +228,7 @@ _RUN_CHECKS_LITERAL = re.compile(rf"(?:{_RUN_CHECKS_WORD.pattern}(?:[ \t]+|$))+"
 _RUN_CHECKS_CONTINUATION = re.compile(r"(?<=[ \t])(?:\\|\x60)\r?\n[ \t]*")
 _RUN_CHECKS_ROOT = {"--root", "--roo", "--ro"}
 _RUN_CHECKS_TESTS = {"--tests", "--tes", "--te"}
-# Values of output-only options name where a check writes, not what it reads (audit F-03): a common setup puts
+# Values of output-only options name where a check writes, not what it reads: a common setup puts
 # pytest's --basetemp in a folder outside every project. Only these exact spellings, after pytest or
 # run_checks; any other option keeps its value an input, so an unfamiliar or abbreviated one stays on the safe side.
 _PYTEST_OUTPUT_OPTIONS = frozenset({"--basetemp", "--junitxml", "--junit-xml", "--html", "--cov-report", "--result-log"})
@@ -318,7 +318,7 @@ def _parse_run_checks(command: str, cwd: str,
                 return None, True
             tests = False
         elif flag in _RUN_CHECKS_OUTPUT_OPTIONS:
-            pos += 0 if eq else 1  # The receipt store is written, not a check input (audit F-03).
+            pos += 0 if eq else 1  # The receipt store is written, not a check input.
             tests = False
         else:
             if flag.startswith("-") and flag != "-" and not _NEGATIVE_NUMBER.fullmatch(arg):
@@ -446,10 +446,10 @@ def writes_file(part: str) -> bool:
 
 
 # Setup before a check that changes no files: environment variables for the check and creating its output folder
-# (in one session on 27.11 such steps hid 16 of 20 checks from the hooks). A value may be a literal or refer to a
+# A value may be a literal or refer to a
 # variable, but runs no command ($(...), backticks). A `cd` in the middle stays a real step: it moves the check.
 # Possessive quantifiers (Python 3.11+) keep the match linear: with plain ones, \w+ and the class after it share
-# characters, and a command with 6-7 $VAR references that is not a setup step backtracked for seconds (audit F-08).
+# characters, and a command with 6-7 $VAR references that is not a setup step backtracked for seconds.
 # Nothing that follows a value can start with a character of the class, so giving characters back never helped a match.
 _VALUE = r"(?:\"(?:[^\"`$\\]|\\.|\$(?!\())*\"|'[^']*'|[^\s\"'`$();|&<>]*+(?:\$\{?\w++\}?[^\s\"'`$();|&<>]*+)*+)"
 _SETUP = [re.compile(p, re.IGNORECASE) for p in (
@@ -537,10 +537,9 @@ def is_verification(cmd: str, extra: list[str] | None = None, ignore: list[str] 
 
 
 # Windows that keep a runner's final summary line in view (its last lines), each in the shell family where it works:
-# `tail` is a program of Git Bash and POSIX shells, `Select-Object -Last` a PowerShell cmdlet (review 1.5.x, P0.8: in Git
-# Bash `| Select-Object -Last 5` exits 127, and the hook held the old PASS). A merge of stderr into stdout works in both,
-# and only as a word of its own: `good2>&1` is the argument `good2` in Git Bash and a background job in pwsh 7 (review
-# 1.5.2, Codex P0.8).
+# `tail` is a program of Git Bash and POSIX shells, `Select-Object -Last` a PowerShell cmdlet (in Git Bash
+# `| Select-Object -Last 5` exits 127, and the hook held the old PASS). A merge of stderr into stdout works in both,
+# and only as a word of its own: `good2>&1` is the argument `good2` in Git Bash and a background job in pwsh 7.
 _SUMMARY_WINDOWS = {
     "bash": re.compile(r"(?<!\s)(?:\s+2>&1)?\s*\|\s*tail(?:\s+(?:-n\s*|-)?(?P<count>\d+))?\s*$"),
     "powershell": re.compile(r"(?<!\s)(?:\s+2>&1)?\s*\|\s*(?:select-object|select)\s+-last\s+(?P<count>\d+)\s*$",
@@ -549,7 +548,7 @@ _SUMMARY_WINDOWS = {
 _STDERR_MERGE = re.compile(r"(?<!\s)\s+2>&1\s*$")
 # The largest window count every shell of the family accepts: `Select-Object -Last` takes an Int32 ("Cannot bind
 # parameter 'Last'" above it), and tail implementations reach from Int32 (BusyBox) to uintmax (GNU). A count beyond it
-# keeps the window in the text (review 1.5.2, Codex P0.7: `-Last 2147483648` exits 1 in PowerShell).
+# keeps the window in the text.
 _WINDOW_COUNT_MAX = 2**31 - 1
 
 
@@ -560,7 +559,7 @@ def _window_count_ok(m: re.Match) -> bool:
 
 def summary_window_base(cmd: str, shell: str = "") -> str | None:
     """The command without trailing windows that keep its last lines and without a trailing `2>&1`, or None when there
-    is none (audit F-02). shell: the family that runs the text, "bash" (`| tail -n 3`) or "powershell"
+    is none. shell: the family that runs the text, "bash" (`| tail -n 3`) or "powershell"
     (`| Select-Object -Last 5`); "" (unknown) strips only `2>&1`, so a window of another or an unknown shell stays in
     the text. A head window or any other addition stays in the text too, so the caller's simple_argv refuses it:
     `; echo EXIT=$?`, `cd x && ...`, `| head -5`, `| tail -8 && ruff ...` are not a window on one check."""
@@ -600,7 +599,7 @@ _ECHO_SUFFIX = re.compile(
     re.IGNORECASE,
 )
 _OUTPUT_FLAGS = re.compile(
-    # -r: pytest's report characters only (`-rA`, `-rfE`); `go test -race` is another check (Codex review, item 1)
+    # -r: pytest's report characters only (`-rA`, `-rfE`); `go test -race` is another check
     r"(?<!\S)(?:-v{1,3}|-q{1,2}|--verbose|--quiet|--tb[= ]\S+|--color[= ]\S+|-r[fEsxXpPaANw]+|--durations[= ]\d+|"
     r"--no-header|--no-summary|-p\s+no:cacheprovider|--pretty)(?!\S)",
     re.IGNORECASE,
@@ -625,7 +624,7 @@ _DURATION = re.compile(r"^\d+(?:\.\d+)?[smhd]?$")
 def program_and_args(part: str) -> tuple[str | None, list[str]]:
     """The program of one command part and its arguments. Variable settings (`VAR=value`), a PowerShell `&` and
     wrappers that only run the next command (`timeout [-k 5] 600`, `time`, `env A=1`, `nice -n 5`, `nohup`) come
-    before it (28.11: `timeout 600 <python>` hid the interpreter behind `timeout`)."""
+    before it."""
     toks = [next(g for g in m.groups() if g is not None) for m in _TOKEN.finditer(part)]
     i = 0
     while i < len(toks):
@@ -647,7 +646,7 @@ def program_and_args(part: str) -> tuple[str | None, list[str]]:
 # (`bash: line 1: <p>: No such file or directory`, `sh: 1: <p>: not found`), zsh (`zsh: command not found: <p>`),
 # PowerShell and cmd (`The term '<p>' is not recognized as ...`, `'<p>' is not recognized as ...`). A program that
 # started prints its own errors without these prefixes. cmd's "The system cannot find the path specified." names no
-# program and is not matched. Session 7a6db0f1 (02.12): `<missing>/ruff.exe check ...; git commit` got a tip to rerun
+# program and is not matched. One session: `<missing>/ruff.exe check ...; git commit` got a tip to rerun
 # the same missing path, with no sign that the check never ran.
 _LAUNCH_FAILURE = (
     r"^(?:[^\n]*[/\\])?(?:ba|da|k)?sh(?:\.exe)?: (?:line \d+: |\d+: )?{p}: "
@@ -713,15 +712,15 @@ def simple_argv(text: str) -> tuple[str, ...] | None:
 # A literal command whose output the outer shell pipes or redirects, as written after `aieff run --`: plain words,
 # double-quoted words without expansions or escapes, single-quoted words. In Git Bash and PowerShell they reach the
 # program unquoted. The redirect (`2>&1`, `> out.log`) and anything after `|`, `;`, `&&`, `||`, `&` stay with the outer
-# shell (the project runner 02.12: `aieff run -- <check> 2>&1 | tail -25` lost the caller of all 11 receipts of a session).
+# shell.
 _DQ_WORD = r'"(?:[^"$`\\]|\\(?![\\"$`]))*"'
 _ARG_WORD = re.compile(rf"""(?:[A-Za-z0-9_./:=+-]+|{_DQ_WORD}|'[^']*')+""")
 _ARG_PIECE = re.compile(rf"""{_DQ_WORD}|'[^']*'|[^"']+""")
 _ARG_REDIRECT = re.compile(rf"""\d?(?:>>?|<)(?:&\d(?!\w)|[ \t]*{_ARG_WORD.pattern})""")
 _ARG_END = re.compile(r"\|\|?|&&|;|&(?![\d>])")
 # PowerShell keeps a backslash in a bare word (`C:\example\Project_X\.venv\Scripts\python.exe`), where Git Bash drops it as an
-# escape (observer finding 13, 03.12: `& aieff.cmd run -- E:\...\python.exe ... 2>&1 | Select-Object -Last 25`, receipts
-# 1992 and 2006, lost the caller). A quoted word must be the whole word, not empty and not end in a backslash: PowerShell
+# escape (`& aieff.cmd run -- E:\...\python.exe ... 2>&1 | Select-Object -Last 25` lost the caller). A quoted word
+# must be the whole word, not empty and not end in a backslash: PowerShell
 # passes a .cmd its arguments with the legacy quoting, where a concatenated, empty or `\"`-ending word changes.
 _PS_ARG_WORD = re.compile(r"""[A-Za-z0-9_./\\:=+-]+|"[^"$`]*[^"$`\\]"|'[^']*[^'\\]'""")
 _PS_ARG_REDIRECT = re.compile(rf"""\d?(?:>>?|<)(?:&\d(?!\w)|[ \t]*(?:{_PS_ARG_WORD.pattern}))""")
@@ -781,7 +780,7 @@ def _foreign_args(args: list[str], cwd: str, root: str) -> bool:
             tok = tok.split("=", 1)[1]
         if tok.startswith(("http://", "https://")):
             continue
-        if "::" in tok:  # a pytest node id `path/test_x.py::test_a` names the file before it (Codex review, item 4)
+        if "::" in tok:  # a pytest node id `path/test_x.py::test_a` names the file before it
             tok = tok.split("::", 1)[0]
         if not ("/" in tok or "\\" in tok or re.match(r"^[A-Za-z]:", tok) or tok.startswith("..")):
             continue

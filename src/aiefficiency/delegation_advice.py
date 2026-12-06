@@ -1,7 +1,7 @@
 """Advice to the lead before a Claude Code subagent starts: the brief names a check that already has a receipt.
 
 SubagentStart does not carry the brief, but PreToolUse of the agent-launch tool (`Agent`; `Task` in older Claude Code
-builds) receives tool_input.prompt before the subagent starts (audit 02.12.2026, section 8.1). When the brief names a
+builds) receives tool_input.prompt before the subagent starts. When the brief names a
 check command (classify recognises it in a `...` span, a code block line or a plain line) and a recent receipt of that
 command exists in the lead's project or in a folder the brief names, the lead gets one additionalContext: the receipt's
 number and outcome, so the helper can read it with `aieff result N` instead of running the check again.

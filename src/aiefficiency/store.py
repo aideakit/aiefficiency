@@ -7,6 +7,7 @@ expired by `gc()` (at most once a day, from SessionStart, or `aieff gc`).
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import time
@@ -68,7 +69,7 @@ RETENTION_DAYS = int(os.environ.get("AIEFF_RETENTION_DAYS", "30") or 30)
 # A hook receipt still 'running' this long after its start never got its completion event (a command the client moved
 # or dropped, or a post event lost to a busy database): gc() closes it as incomplete with verdict 'no_post_event'.
 HOOK_NO_POST_S = 6 * 3600
-# Per-test rows (F-26, audit 02.12.2026): a 5 000-test full run adds 5 000 rows; after three days the table held 224 844
+# Per-test rows: a 5 000-test full run adds 5 000 rows; after three days the table held 224 844
 # rows, 68.6 MiB of a 98 MB database, ~99.6 % of them passes. Kept: every row of a test that has a failure on record
 # (shared-cause card, unstable-test history), failures and skips for RETENTION_DAYS, passes for PASS_KEEP_DAYS (the
 # default 48 h common_window_hours; same-state comparisons are hours apart), passes of report.SLOW_S and more for
@@ -79,10 +80,10 @@ PASS_KEEP_DAYS = 2
 SLOW_PASS_KEEP_DAYS = 7
 IMPORT_PRUNE_MIN = 2_000
 GC_PRUNE_MAX = 15_000  # 20 000 took 150-204 ms on a real copy; keep the daily gc under ~200 ms
-# The per-test indexes since F-26: a run's rows and one test of a run (all readers look tests up run by run through
+# The per-test indexes: a run's rows and one test of a run (all readers look tests up run by run through
 # run_meta), and the failures of a run. They replace tests_run(run_id) and tests_test(test, outcome), whose random
 # inserts and deletes over long test names took ~95 % of a 5 004-row import (350-550 ms -> 15-90 ms) and ~85 % of a
-# delete (real copy, 02.12.2026). Only `aieff gc` and `aieff deploy` convert an existing database (convert_tests);
+# delete. Only `aieff gc` and `aieff deploy` convert an existing database (convert_tests);
 # hooks keep working on the old indexes without pruning until then. Older releases run unchanged on the new indexes:
 # their schema DDL runs only below version 9, which stays.
 TESTS_INDEXES = ("CREATE INDEX IF NOT EXISTS tests_run_test ON tests(run_id, test)",
@@ -94,7 +95,7 @@ ACTOR_COLUMNS = {"agent_role": "TEXT", "surface": "TEXT", "task_id": "TEXT", "tu
 
 
 # A write transaction of AIEFFICIENCY itself that holds the SQLite writer lock this long is logged (1.7.4): hooks wait
-# at most 2 s for the lock, and 04.12 01:06-01:07 four hook writes failed with no record of who held it.
+# at most 2 s for the lock, and once four hook writes failed with no record of who held it.
 SLOW_WRITE_S = 1.0
 
 
@@ -276,13 +277,30 @@ def bump_epoch_all_agents(con: sqlite3.Connection, session: str) -> None:
     bump_ctx(con, session, "", epoch=1)
 
 
-def first_time(con: sqlite3.Connection, tool_use_id: str, kind: str) -> bool:
+# How long the duplicate guard below waits for the writer lock; the check record the hook writes next keeps the
+# connection's own 2 s.
+SEEN_BUSY_MS = 500
+
+
+def first_time(con: sqlite3.Connection, tool_use_id: str, kind: str) -> bool | None:
     """True for the first hook process that handles this tool call and event. Since 1.2.10 the installer writes one
     handler per event, so a second process means the hooks were registered twice (an old layout with `if` handlers,
-    or a manual copy in another settings file); the guard keeps that from recording a call twice."""
+    or a manual copy in another settings file); the guard keeps that from recording a call twice.
+
+    None when another writer holds the database (in one day's log all 45 `database is locked` errors of hooks were this
+    insert, and the hook lost the check it was about to record); the caller then decides from its own records."""
     if not tool_use_id:
         return True
-    cur = con.execute("INSERT OR IGNORE INTO seen(tool_use_id, kind, t) VALUES(?,?,?)", (tool_use_id, kind, time.time()))
+    previous = int(con.execute("PRAGMA busy_timeout").fetchone()[0])
+    con.execute(f"PRAGMA busy_timeout={min(previous, SEEN_BUSY_MS)}")
+    try:
+        cur = con.execute("INSERT OR IGNORE INTO seen(tool_use_id, kind, t) VALUES(?,?,?)", (tool_use_id, kind, time.time()))
+    except sqlite3.OperationalError as exc:
+        if not is_busy(exc):
+            raise
+        return None
+    finally:
+        con.execute(f"PRAGMA busy_timeout={previous}")
     return cur.rowcount == 1
 
 
@@ -306,7 +324,7 @@ def _tests_indexes(con: sqlite3.Connection) -> set[str]:
 
 
 def tests_converted(con: sqlite3.Connection) -> bool:
-    """The per-test indexes are the F-26 ones (convert_tests ran, or the database was created by this release)."""
+    """The per-test indexes are the converted ones (convert_tests ran, or the database was created by this release)."""
     return "tests_fail" in _tests_indexes(con)
 
 
@@ -326,20 +344,36 @@ def _prune(con: sqlite3.Connection, limit: int | None, now: float) -> int:
 def prune_tests(con: sqlite3.Connection, limit: int, now: float | None = None) -> int:
     """Delete at most `limit` per-test rows the retention no longer keeps, oldest runs first (hook paths: JUnit import,
     daily gc). Optional work: 0 on a database with the old indexes (there the same delete costs several times more;
-    `aieff gc` or `aieff deploy` converts it) and on any SQLite error, which leaves the caller's transaction intact."""
+    `aieff gc` or `aieff deploy` converts it) and on any SQLite error; one statement, so an error leaves the caller's
+    transaction intact.
+
+    The rows are picked by a read outside the writer lock (it reads ~8.5 MB on a fresh connection; under
+    the lock, on a loaded machine, it kept hooks out for up to 38 s). The delete then only re-checks what can change in
+    between: a new failure of the test keeps its passes, as the pick itself would have done. Age only grows."""
+    from .report import SLOW_S
+
     try:
         if limit <= 0 or not tests_converted(con):
             return 0
-        con.execute("SAVEPOINT prune_tests")
+        now = time.time() if now is None else now
+        pick = ("SELECT rowid, run_id IN (SELECT id FROM runs WHERE t_start<?) FROM tests "
+                "WHERE run_id IN (SELECT id FROM runs WHERE t_start<?) AND ("
+                "run_id IN (SELECT id FROM runs WHERE t_start<?) OR outcome='pass' AND (COALESCE(seconds, 0)<? "
+                "OR run_id IN (SELECT id FROM runs WHERE t_start<?)) "
+                "AND test NOT IN (SELECT test FROM tests WHERE outcome='fail' AND test IS NOT NULL)) "
+                "ORDER BY run_id LIMIT ?")
+        expired = now - RETENTION_DAYS * 86400
+        rows = con.execute(pick, (expired, now - PASS_KEEP_DAYS * 86400, expired, SLOW_S,
+                                  now - SLOW_PASS_KEEP_DAYS * 86400, limit)).fetchall()
+        if not rows:
+            return 0
+        return con.execute(
+            "DELETE FROM tests WHERE rowid IN (SELECT value FROM json_each(?)) OR rowid IN (SELECT value FROM json_each(?)) "
+            "AND test NOT IN (SELECT test FROM tests WHERE outcome='fail' AND test IS NOT NULL)",
+            (json.dumps([r[0] for r in rows if r[1]]), json.dumps([r[0] for r in rows if not r[1]])),
+        ).rowcount
     except sqlite3.Error:
         return 0
-    try:
-        return _prune(con, limit, time.time() if now is None else now)
-    except sqlite3.Error:
-        con.execute("ROLLBACK TO prune_tests")
-        return 0
-    finally:
-        con.execute("RELEASE prune_tests")
 
 
 def convert_tests(con: sqlite3.Connection) -> dict:
@@ -382,7 +416,7 @@ def gc(con: sqlite3.Connection, force: bool = False) -> dict:
         "WHERE outcome='running' AND COALESCE(source, 'hook')='hook' AND t_start<?", (now, now - HOOK_NO_POST_S)).rowcount
     cutoff = now - RETENTION_DAYS * 86400
     # The newest receipt stays even when it is old: SQLite gives a new row max(id)+1, so deleting it would hand its
-    # number (and `aieff result N` / `cancel N` given earlier) to the next check (Codex review of 1.2.8, item 9).
+    # number (and `aieff result N` / `cancel N` given earlier) to the next check.
     top = con.execute("SELECT COALESCE(MAX(id), 0) FROM runs").fetchone()[0]
     old_files = [r["out_file"] for r in con.execute(
         "SELECT out_file FROM runs WHERE t_start < ? AND id < ? AND out_file IS NOT NULL", (cutoff, top))]
@@ -409,6 +443,9 @@ def gc(con: sqlite3.Connection, force: bool = False) -> dict:
             if out_root in p.parents and p.exists():
                 p.unlink()
                 removed += 1
+            pointer = p.with_name(p.name + ".progress")  # `aieff run --progress-file` (checkrun.write_progress_pointer)
+            if out_root in pointer.parents and pointer.exists():
+                pointer.unlink()
         except OSError:
             continue
     con.execute("INSERT INTO meta(k, v) VALUES('last_gc', ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (str(now),))

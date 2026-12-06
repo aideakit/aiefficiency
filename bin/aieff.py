@@ -18,6 +18,11 @@ def _bind_state() -> None:
     runtime_launch.bind_state(runtime, home, repo_schema=store.SCHEMA_VERSION)
 
 if __name__ == "__main__":
+    if "_AIEFF_BATCH_CMDLINE" in os.environ:
+        from aiefficiency.runtime_launch import reject_multiline_batch_arguments
+
+        if reject_multiline_batch_arguments():
+            sys.exit(2)
     try:
         _bind_state()
     except (OSError, RuntimeError) as exc:

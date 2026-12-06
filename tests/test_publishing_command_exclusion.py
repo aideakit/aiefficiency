@@ -1,4 +1,4 @@
-"""Found while writing the overview (29.11.2026): the exclusion of publishing commands matched the word `release`
+"""Found while writing the overview: the exclusion of publishing commands matched the word `release`
 anywhere, so `cargo build --release`, `cargo test --release` and `dotnet build -c Release` were no checks: not
 recorded, their repeats not held, no note about an unrecorded check. The tests of release build configurations
 failed on the code before the fix; the controls (publishing stays no check, the keys stay apart) passed."""

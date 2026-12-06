@@ -70,6 +70,11 @@ CLAUDE_EVENTS = {
 # only for the evidence scripts that measured the old layout.
 CLAUDE_TRIGGERS = ("test", "check", "lint", "build", "tsc", "mypy", "pyright", "jest", "mocha", "clippy", "vet",
                    "tox", "nox", "phpunit", "rspec", "verify")
+# Reviewer subagents in "don't ask" mode could not run `aieff result`. These read-only
+# commands are allowed in the Claude user settings; `aieff uninstall` removes exactly these strings. `aieff report
+# --speed` also writes its report file under the project's Artifacts/AIEFFICIENCY/ (owner approved `report` as is).
+CLAUDE_READ_ALLOW = tuple(f"{tool}(aieff {cmd} *)" for tool in ("Bash", "PowerShell")
+                          for cmd in ("result", "report", "slot"))
 CODEX_EVENTS = {
     "PreToolUse": ("^Bash$", "pre", 15),
     "PostToolUse": ("^Bash$", "post", 15),
@@ -101,8 +106,8 @@ def targets() -> dict[str, Path]:
 # --- helpers ---------------------------------------------------------------------------------
 
 # Every hook command of ours since the first release passes `--client claude|codex` to aieff_hook.py / aieff.py: a
-# foreign hook that only names an aieff.py file (one more argument of another program) is not ours (Codex review of
-# 1.2.8, item 6: the installer could replace or remove it).
+# foreign hook that only names an aieff.py file (one more argument of another program) is not ours (the installer
+# could replace or remove it).
 OURS_ARGS = re.compile(r"--client\W+(?:claude|codex)\b")
 
 
@@ -234,7 +239,40 @@ def _specs(events: dict) -> dict[str, list[tuple]]:
     return {e: (v if isinstance(v, list) else [v]) for e, v in events.items()}
 
 
-def _install_json(path: Path, events: dict, make_hook, stamp: str, dry: bool) -> dict:
+def _with_allow(doc: dict, path: Path, allow: tuple[str, ...]) -> tuple[dict, list[str]]:
+    """doc with the missing rules of `allow` appended to permissions.allow, and the rules added."""
+    perms = doc.get("permissions", {})
+    if not isinstance(perms, dict) or not isinstance(perms.get("allow", []), list):
+        raise RuntimeError(f"{path}: permissions or permissions.allow has an unexpected shape")  # noqa: TRY004
+    have = perms.get("allow", [])
+    added = [rule for rule in allow if rule not in have]
+    if not added:
+        return doc, []
+    new = dict(doc)
+    new["permissions"] = {**perms, "allow": [*have, *added]}
+    return new, added
+
+
+def _without_allow(doc: dict, allow: tuple[str, ...]) -> dict:
+    """doc without the rules of `allow`; an allow list or permissions object left empty is dropped."""
+    perms = doc.get("permissions")
+    if not isinstance(perms, dict) or not isinstance(perms.get("allow"), list):
+        return doc
+    kept = [rule for rule in perms["allow"] if rule not in allow]
+    if len(kept) == len(perms["allow"]):
+        return doc
+    perms = {**perms, "allow": kept}
+    if not kept:
+        del perms["allow"]
+    new = dict(doc)
+    if perms:
+        new["permissions"] = perms
+    else:
+        del new["permissions"]
+    return new
+
+
+def _install_json(path: Path, events: dict, make_hook, stamp: str, dry: bool, allow: tuple[str, ...] = ()) -> dict:
     before = path.read_bytes() if path.exists() else None
     doc = json.loads(before.decode("utf-8")) if before else {}
     if not isinstance(doc, dict):
@@ -277,8 +315,16 @@ def _install_json(path: Path, events: dict, make_hook, stamp: str, dry: bool) ->
                 del new_hooks[event]
     new_doc = dict(doc)
     new_doc["hooks"] = new_hooks
+    new_doc, allow_added = _with_allow(new_doc, path, allow) if allow else (new_doc, [])
     # verify: nothing else changed
     check = dict(new_doc)
+    if allow_added:  # undo exactly the appended rules, then everything must equal the original
+        perms = {**check["permissions"], "allow": check["permissions"]["allow"][:-len(allow_added)]}
+        if "allow" not in doc.get("permissions", {}):
+            del perms["allow"]
+        check["permissions"] = perms
+        if "permissions" not in doc and not perms:
+            del check["permissions"]
     check["hooks"] = {k: v for k, v in _strip_ours(new_hooks).items() if v or k in hooks}
     orig = dict(doc)
     orig["hooks"] = {k: v for k, v in clean.items() if v or k in hooks}
@@ -291,10 +337,13 @@ def _install_json(path: Path, events: dict, make_hook, stamp: str, dry: bool) ->
         reread = json.loads(path.read_text(encoding="utf-8"))
         if reread != new_doc:
             raise RuntimeError(f"{path}: verification after write failed")
-    return {"file": str(path), "changed": changed, "ours": _count_ours(new_hooks)}
+    res = {"file": str(path), "changed": changed, "ours": _count_ours(new_hooks)}
+    if allow:
+        res["allow_added"] = allow_added
+    return res
 
 
-def _uninstall_json(path: Path, stamp: str, dry: bool) -> dict:
+def _uninstall_json(path: Path, stamp: str, dry: bool, allow: tuple[str, ...] = ()) -> dict:
     if not path.exists():
         return {"file": str(path), "changed": False, "note": "missing"}
     before = path.read_bytes()
@@ -315,6 +364,8 @@ def _uninstall_json(path: Path, stamp: str, dry: bool) -> dict:
                 shifted.append(f"{event}: group {i} -> {i - ours_before}")
     new_doc = dict(doc)
     new_doc["hooks"] = clean
+    if allow:
+        new_doc = _without_allow(new_doc, allow)
     changed = new_doc != doc
     if changed and not dry:
         _backup(path, stamp)
@@ -434,10 +485,22 @@ def _install_launchers() -> None:
     if os.name == "nt":
         exe = sys.executable.replace("%", "%%")
         _write_launcher(CLI_LAUNCHER.with_suffix(".cmd"),
-                        f'@echo off\nsetlocal DisableDelayedExpansion\n"{exe}" -I -B -X utf8 "%~dp0aieff.py" %*\n'
+                        '@echo off\n'
+                        'setlocal EnableExtensions EnableDelayedExpansion\n'
+                        'set "_AIEFF_BATCH_CMDLINE=!CMDCMDLINE!"\n'
+                        'setlocal DisableDelayedExpansion\n'
+                        f'"{exe}" -I -B -X utf8 "%~dp0aieff.py" %*\n'
                         'exit /b %errorlevel%\n')
-        # Git Bash (Claude's Bash tool) does not run .cmd files by name: `aieff` there needs an extensionless script
-        # (audit 02.12.2026, F-07: "aieff: command not found" in 10 transcripts).
+        # aieff.exe forwards the raw command line, so cmd.exe never re-parses | & ^ < > %VAR% " or line breaks (the .cmd
+        # corrupts them and cannot refuse most of them); PATHEXT puts .exe before .cmd for a bare `aieff`.
+        trampoline = REPO / "bin" / "launcher" / "aieff_launcher.exe"
+        if trampoline.is_file():
+            data = trampoline.read_bytes()
+            target = CLI_LAUNCHER.with_suffix(".exe")
+            if not target.exists() or target.read_bytes() != data:
+                _replace_file(target, data)
+            _write_launcher(CLI_LAUNCHER.with_suffix(".launch"), f'"{sys.executable}" -I -B -X utf8 "{CLI_LAUNCHER}"\n')
+        # Git Bash (Claude's Bash tool) does not run .cmd files by name: `aieff` there needs an extensionless script.
         _write_launcher(CLI_LAUNCHER.with_suffix(""), bash_launcher(sys.executable))
 
 
@@ -529,7 +592,7 @@ def _publish(pointer: dict, active: dict, previous: dict | None) -> None:
 
 
 def _precompile(paths: list[Path]) -> bool:
-    """Write byte code for release code with the hook interpreter (audit 02.12.2026, F-09).
+    """Write byte code for release code with the hook interpreter.
 
     Hooks run with -B, which only forbids writing byte code: without a __pycache__ every hook process compiled the
     modules it imports (20-55 ms per call). The .pyc must come from the interpreter the hooks run; a failure only
@@ -564,7 +627,7 @@ def _copy_release(files: list[Path], digest: str) -> str:
 
 
 def _convert_tests(state: Path) -> dict | str:
-    """Move the active database to the F-26 per-test indexes (store.convert_tests): here and in `aieff gc`, never
+    """Move the active database to the per-test indexes (store.convert_tests): here and in `aieff gc`, never
     in a hook. A busy database leaves it as it is; hooks keep working on the old indexes until a later run."""
     from . import runtime_state, store
 
@@ -653,7 +716,7 @@ def install(clients: list[str], rules: bool = True, dry: bool = False, codex_wai
         rt = deploy()
         res.append({"file": str(RUNTIME), "changed": rt["deployed"], "runtime": rt})
     if "claude" in clients:
-        res.append(_install_json(t["claude_settings"], CLAUDE_EVENTS, _claude_handlers, stamp, dry))
+        res.append(_install_json(t["claude_settings"], CLAUDE_EVENTS, _claude_handlers, stamp, dry, CLAUDE_READ_ALLOW))
         if rules:
             res.append(_install_rules(t["claude_rules"], stamp, dry))
     if "codex" in clients:
@@ -671,7 +734,7 @@ def uninstall(clients: list[str], rules: bool = True, dry: bool = False) -> list
     t = targets()
     res = []
     if "claude" in clients:
-        res.append(_uninstall_json(t["claude_settings"], stamp, dry))
+        res.append(_uninstall_json(t["claude_settings"], stamp, dry, CLAUDE_READ_ALLOW))
         if rules:
             res.append(_uninstall_rules(t["claude_rules"], stamp, dry))
     if "codex" in clients:
@@ -702,7 +765,7 @@ def status() -> dict:
     t = targets()
     try:
         runtime = runtime_info()
-    except (RuntimeError, OSError, ValueError) as exc:  # a broken publication is what status must show (F-22)
+    except (RuntimeError, OSError, ValueError) as exc:  # a broken publication is what status must show
         runtime = {"error": str(exc)}
     info: dict = {"home": str(HOME), "pythonw": PYTHONW, "pythonw_exists": Path(PYTHONW).exists(), "runtime": runtime}
     for name in ("claude_settings", "codex_hooks"):

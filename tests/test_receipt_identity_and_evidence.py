@@ -505,6 +505,6 @@ def test_legacy_pass_is_history_only(project):
     legacy = con.execute("SELECT * FROM runs").fetchone()
     assert legacy["outcome"] == "pass" and checkrun.validity(legacy)["state"] == "unknown"
     assert not denied(Agent(project).pre(cmd)[0])
-    assert aieff("result", "1", "--json", cwd=project).returncode == 0  # a PASS of unknown validity (F-18)
+    assert aieff("result", "1", "--json", cwd=project).returncode == 0  # a PASS of unknown validity
     assert json.loads(aieff("result", "1", "--json", cwd=project).stdout)["outcome"] == "pass"
     con.close()

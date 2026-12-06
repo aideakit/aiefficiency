@@ -11,7 +11,7 @@ from conftest import ENTRY, Agent, context, declare_inputs, denied
 
 PY = sys.executable
 WIN = sys.platform == "win32"
-# A Windows path with backslashes runs as written in PowerShell; Git Bash would remove them (audit F-17, A3).
+# A Windows path with backslashes runs as written in PowerShell; Git Bash would remove them.
 SHELL = "PowerShell" if WIN else "Bash"
 
 
@@ -221,7 +221,7 @@ def test_wait_with_a_short_timeout_returns_while_running(project):
     aieff("run", "--background", "--", *cmd, cwd=project)
     res = aieff("wait", "1", "--timeout", "0", cwd=project)
     assert res.returncode == 124
-    assert "still running" in res.stdout
+    assert "check #1: RUNNING after waiting" in res.stdout  # the state in words, not only exit code 124
     aieff("cancel", "1", cwd=project)
 
 
@@ -413,7 +413,7 @@ def test_output_folder_in_fingerprint_ignore_is_left_out(project, git_project):
         assert fingerprint.compute(str(root), kind, ("*.md", "_OUT/")).value != before
 
 
-# --- owner's review points (27.11 morning) -------------------------------------------------------
+# --- environment signature -------------------------------------------------------
 
 def test_env_signature_follows_the_program_and_its_packages(tmp_path):
     from aiefficiency import fingerprint
@@ -544,12 +544,12 @@ def test_waiting_messages_suggest_one_timeout_from_earlier_runs(project):
     assert res.returncode == 0
 
 
-# --- who ran it: client and session from one context (receipt #83, 27.11) ------------------------------------
+# --- who ran it: client and session from one context ------------------------------------
 
 CLAUDE_SESSION = "00000000-1111-4222-8333-444444444444"
 CODEX_THREAD = "01900000-aaaa-7bbb-8ccc-dddddddddddd"
 CODEX_UNDER_CLAUDE = ["python.exe", "pwsh.exe", "codex-command-runner-0.172.0.exe", "codex.exe", "node.exe",
-                      "sh.exe", "bash.exe", "claude.exe", "explorer.exe"]   # seen in a Codex sandbox, 27.11
+                      "sh.exe", "bash.exe", "claude.exe", "explorer.exe"]   # seen in a Codex sandbox
 CLAUDE_UNDER_CODEX = ["python.exe", "bash.exe", "claude.exe", "pwsh.exe", "codex-command-runner-0.172.0.exe",
                       "codex.exe", "explorer.exe"]
 

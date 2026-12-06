@@ -1,4 +1,4 @@
-"""Defects found by the audit of 27.11.2026.
+"""Receipt liveness and wait defects.
 
 Each test failed on the code before its fix."""
 

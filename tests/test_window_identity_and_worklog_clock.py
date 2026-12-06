@@ -1,6 +1,5 @@
-"""Independent review of 1.5.x (02.12.2026): items V-6 (P0.8), V-7 (P3.2,
-P3.3, P3.4) and V-8 (P1.1, P2.1), ported from its reproducers onto the project fixtures. Each test failed on 1.5.1 for
-the reason its docstring names, except the marked controls."""
+"""Window identity and the WORKLOG clock advice, ported from reproducers onto the project fixtures. Each test failed
+on 1.5.1 for the reason its docstring names, except the marked controls."""
 
 import os
 import shutil
@@ -52,7 +51,7 @@ def _validity(run_id=1):
         con.close()
 
 
-# --- V-6 / P0.8: a summary window counts as the same check only in the shell where it works ----------------------
+# --- a summary window counts as the same check only in the shell where it works ----------------------------------
 
 @pytest.mark.parametrize(("client", "tool", "window"), [
     ("claude", "Bash", " | Select-Object -Last 5"),        # the reproducer: Git Bash exits 127, the hook held the PASS
@@ -83,7 +82,7 @@ def test_control_a_window_in_its_own_shell_is_held(git_project, client, tool, wi
 
 
 def test_control_git_bash_has_no_select_object(tmp_path):
-    """Control for the premise of P0.8: the PowerShell tail fails in Git Bash."""
+    """Control for the premise: the PowerShell tail fails in Git Bash."""
     bash = Path("C:/Program Files/Git/bin/bash.exe") if WIN else shutil.which("bash")
     if not bash or not Path(bash).is_file():
         pytest.skip("Git Bash is absent")
@@ -94,7 +93,7 @@ def test_control_git_bash_has_no_select_object(tmp_path):
 
 def test_a_windowed_receipt_is_reconstructed_by_its_recorded_identity(git_project):
     """The receipt keeps the command text, not the Claude tool that ran it. 1.5.2 gave such a receipt no built-in inputs;
-    1.5.3 (review 1.5.2, Codex P3.2) tries each shell family and keeps the one whose identity the hook recorded, so
+    1.5.3 tries each shell family and keeps the one whose identity the hook recorded, so
     `aieff result` agrees with the hold (the other family: test_review_153_a, a window the shell refused)."""
     text = CMD + " 2>&1 | tail -n 3"
     _passed(git_project, text)
@@ -114,7 +113,7 @@ def test_control_a_windowed_codex_receipt_is_reconstructed(git_project):
     assert state["state"] == "holds", state
 
 
-# --- V-7 / P3.2: a direct argv with a spaced word is reconstructed from its stored text --------------------------
+# --- a direct argv with a spaced word is reconstructed from its stored text --------------------------------------
 
 def test_result_reconstructs_direct_argv_with_spaces(git_project):
     """1.5.1 held the repeat, but `aieff result` said "validity unknown: no unique input declaration" and the resume card
@@ -153,7 +152,7 @@ def test_a_text_display_command_does_not_render_is_not_parsed(text):
     assert checkrun.parse_display_command(text) is None
 
 
-# --- V-7 / P3.3: resume from a parent folder keeps a nested project's built-in receipt ----------------------------
+# --- resume from a parent folder keeps a nested project's built-in receipt ----------------------------------------
 
 def test_resume_checks_builtin_receipt_in_nested_project(tmp_path):
     """1.5.1: _below_lines called _project_lines without receipt_ids, so the parent's resume card dropped the receipt."""
@@ -174,7 +173,7 @@ def test_resume_checks_builtin_receipt_in_nested_project(tmp_path):
     assert "still valid" not in plain, plain  # control: a new session does not pay for the snapshot
 
 
-# --- V-7 / P3.4: the documented opt-out sits in the table the loader reads ---------------------------------------
+# --- the documented opt-out sits in the table the loader reads ---------------------------------------------------
 
 def test_documented_checks_opt_out_uses_same_table_as_loader(tmp_path):
     """The config.py example put default_inputs after [[checks.rule]]: written as false there it parsed as
@@ -189,7 +188,7 @@ def test_documented_checks_opt_out_uses_same_table_as_loader(tmp_path):
     assert cfg.default_inputs is False
 
 
-# --- V-8 / P1.1: the WORKLOG clock advice does not wait for a busy database --------------------------------------
+# --- the WORKLOG clock advice does not wait for a busy database --------------------------------------------------
 
 def test_clock_advice_does_not_wait_for_busy_state(project):
     """1.5.1 waited for the write lock (busy timeout 2 s) to record the optional worklog_clock signal."""
@@ -207,7 +206,7 @@ def test_clock_advice_does_not_wait_for_busy_state(project):
     assert elapsed < 1.0, f"{elapsed:.2f} s with the state database busy"
 
 
-# --- V-8 / P2.1: only an append to WORKLOG.md gets the clock advice ----------------------------------------------
+# --- only an append to WORKLOG.md gets the clock advice ----------------------------------------------------------
 
 @pytest.mark.parametrize("text", [
     "Write-Output 'Add-Content WORKLOG.md \"## 2000-01-01 01:00 codex\"'",

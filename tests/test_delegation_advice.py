@@ -1,8 +1,8 @@
-"""1.5.0 stream I: advice to the lead when a subagent brief names a check that already has a receipt.
+"""Advice to the lead when a subagent brief names a check that already has a receipt.
 
 Claude Code sends PreToolUse for the agent-launch tool (`Agent`, `Task` in older builds) with tool_input.prompt
-before the subagent starts; SubagentStart does not carry the brief (audit 02.12.2026, section 8.1, row "Checking the
-helper's brief"). The hook answers with additionalContext only: never a denial, never a question; silence by default."""
+before the subagent starts; SubagentStart does not carry the brief. The hook answers with additionalContext only:
+never a denial, never a question; silence by default."""
 
 import json
 import time

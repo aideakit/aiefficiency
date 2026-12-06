@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="330" viewBox="0 0 960 330" font-family="Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">Hook time against check time saved by held repeats</title>
+<desc id="d">From 26 Nov 2026 to 6 Dec 2026 on one machine: hooks spent at least 200 min in 100,780 calls; held repeats saved about 8.7 min, all in test and demo copies, and 0 min in real projects.</desc>
+<text x="24.0" y="34.0" font-size="18" font-weight="700" fill="#1f2328" text-anchor="start">Hook time against time saved by held repeats (min)</text>
+<text x="24.0" y="56.0" font-size="12.5" font-weight="400" fill="#57606a" text-anchor="start">All recorded use on one machine, 26 Nov 2026 to 6 Dec 2026 (9.8 days), 100,780 hook calls, Claude Code and Codex, releases 1.0 to 1.8.7.</text>
+<text x="24.0" y="74.0" font-size="12.5" font-weight="400" fill="#57606a" text-anchor="start">Summed over all agents and sessions; not one person&#x27;s waiting time.</text>
+<rect x="782.6" y="18.0" width="153.4" height="22.0" rx="11" fill="#0969da" fill-opacity="0.14" stroke="#0969da" stroke-width="1.5"/>
+<text x="859.3" y="33.5" font-size="11.5" font-weight="700" fill="#0969da" text-anchor="middle">MEASURED + ESTIMATE</text>
+<line x1="360.0" y1="100.0" x2="360.0" y2="238.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="360.0" y="254.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">0</text>
+<line x1="427.5" y1="100.0" x2="427.5" y2="238.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="427.5" y="254.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">30</text>
+<line x1="495.0" y1="100.0" x2="495.0" y2="238.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="495.0" y="254.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">60</text>
+<line x1="562.5" y1="100.0" x2="562.5" y2="238.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="562.5" y="254.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">90</text>
+<line x1="630.0" y1="100.0" x2="630.0" y2="238.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="630.0" y="254.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">120</text>
+<line x1="697.5" y1="100.0" x2="697.5" y2="238.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="697.5" y="254.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">150</text>
+<line x1="765.0" y1="100.0" x2="765.0" y2="238.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="765.0" y="254.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">180</text>
+<line x1="832.5" y1="100.0" x2="832.5" y2="238.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="832.5" y="254.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">210</text>
+<line x1="900.0" y1="100.0" x2="900.0" y2="238.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="900.0" y="254.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">240</text>
+<line x1="360.0" y1="238.0" x2="900.0" y2="238.0" stroke="#57606a" stroke-width="1.0"/>
+<text x="900.0" y="270.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="end">minutes</text>
+<text x="24.0" y="122.0" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">Time inside hooks</text>
+<text x="24.0" y="137.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="start">measured, lower bound, n = 100,780</text>
+<rect x="360.0" y="111.0" width="449.6" height="24.0" rx="2" fill="#cf222e" fill-opacity="0.9"/>
+<text x="815.6" y="127.5" font-size="12.5" font-weight="600" fill="#1f2328" text-anchor="start">199.8 min</text>
+<text x="24.0" y="168.0" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">Saved by held repeats, test and demo copies</text>
+<text x="24.0" y="183.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="start">estimate, n = 22</text>
+<rect x="360.0" y="157.0" width="19.6" height="24.0" rx="2" fill="#1a7f37" fill-opacity="0.9"/>
+<text x="385.6" y="173.5" font-size="12.5" font-weight="600" fill="#1f2328" text-anchor="start">8.7 min</text>
+<text x="24.0" y="214.0" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">Saved by held repeats, real projects</text>
+<text x="24.0" y="229.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="start">estimate, n = 0</text>
+<rect x="360.0" y="203.0" width="0.0" height="24.0" rx="2" fill="#1a7f37" fill-opacity="0.9"/>
+<text x="366.0" y="219.5" font-size="12.5" font-weight="600" fill="#1f2328" text-anchor="start">0.0 min</text>
+<text x="24.0" y="298.0" font-size="12.5" font-weight="400" fill="#57606a" text-anchor="start">Hook time excludes Python start-up, so the real cost is higher. A held repeat is valued at the duration of the earlier run.</text>
+<text x="24.0" y="316.0" font-size="12.5" font-weight="400" fill="#57606a" text-anchor="start">By time, the hooks have not paid for themselves through held repeats. The queue and the reports are not counted here.</text>
+</svg>

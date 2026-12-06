@@ -99,7 +99,7 @@ def test_current_repository_unions_analytics_only_and_filters_foreign_wait_links
         assert f"#{linked} fail 220 ms" in repository_report.render(full)
 
         session = session_report.build(con, str(git_project), "codex", "one-session", 1, 10)
-        # 1.4.7 (audit F-05): the session report covers the live worktrees of the repository, not other clones.
+        # 1.4.7: the session report covers the live worktrees of the repository, not other clones.
         ids = {row["id"] for row in session["observed"]["receipts"]}
         assert {main, linked} <= ids and not ids & {nested, foreign, outside_window}
         assert set(_groups(repository_report.build(con, str(nested_clone), 1, 10))) == {cwd_key(str(nested_clone))}

@@ -1,0 +1,148 @@
+<svg width="794pt" height="847pt"
+ viewBox="0.00 0.00 794.00 847.00" xmlns="http://www.w3.org/2000/svg">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(18 828.8)">
+<title>Machine scheduling</title>
+<g id="node1" class="node">
+<title>req</title>
+<path fill="#f6f8fa" stroke="#0969da" stroke-width="2" d="M602.3,-810.8C602.3,-810.8 413,-810.8 413,-810.8 407,-810.8 401,-804.8 401,-798.8 401,-798.8 401,-769.4 401,-769.4 401,-763.4 407,-757.4 413,-757.4 413,-757.4 602.3,-757.4 602.3,-757.4 608.3,-757.4 614.3,-763.4 614.3,-769.4 614.3,-769.4 614.3,-798.8 614.3,-798.8 614.3,-804.8 608.3,-810.8 602.3,-810.8"/>
+<text xml:space="preserve" text-anchor="middle" x="507.65" y="-790.3" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">aieff run &#45;&#45; &lt;check&gt;</text>
+<text xml:space="preserve" text-anchor="middle" x="507.65" y="-770.8" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">(hooks never wait for the slot)</text>
+</g>
+<g id="node2" class="node">
+<title>heavy</title>
+<polygon fill="#f6f8fa" stroke="#57606a" stroke-width="1.4" points="507.65,-724.4 456.95,-697.7 507.65,-671 558.35,-697.7 507.65,-724.4"/>
+<text xml:space="preserve" text-anchor="middle" x="507.65" y="-694.15" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Heavy?</text>
+</g>
+<g id="edge1" class="edge">
+<title>req&#45;&gt;heavy</title>
+<path fill="none" stroke="#57606a" stroke-width="1.3" d="M507.65,-756.86C507.65,-749.87 507.65,-742.2 507.65,-734.79"/>
+<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="510.45,-734.89 507.65,-726.89 504.85,-734.89 510.45,-734.89"/>
+</g>
+<g id="node3" class="node">
+<title>light</title>
+<polygon fill="#f6f8fa" stroke="#57606a" stroke-width="1.4" points="416.65,-603 353.95,-556.8 416.65,-510.6 479.35,-556.8 416.65,-603"/>
+<text xml:space="preserve" text-anchor="middle" x="416.65" y="-563" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Light full</text>
+<text xml:space="preserve" text-anchor="middle" x="416.65" y="-543.5" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">check?</text>
+</g>
+<g id="edge3" class="edge">
+<title>heavy&#45;&gt;light</title>
+<path fill="none" stroke="#57606a" stroke-width="1.3" d="M469.9,-690.25C449.46,-684.62 425.9,-674.19 413.4,-655 404,-640.57 402.61,-622.21 404.33,-605.34"/>
+<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="407.09,-605.88 405.4,-597.57 401.54,-605.12 407.09,-605.88"/>
+<text xml:space="preserve" text-anchor="middle" x="494.02" y="-642.65" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">yes: declared full check,</text>
+<text xml:space="preserve" text-anchor="middle" x="494.02" y="-624.65" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">pytest &#45;n 2 or more, &#45;&#45;heavy</text>
+</g>
+<g id="node4" class="node">
+<title>now</title>
+<path fill="#f6f8fa" stroke="#1a7f37" stroke-width="2" d="M628.8,-423.1C628.8,-423.1 526.5,-423.1 526.5,-423.1 520.5,-423.1 514.5,-417.1 514.5,-411.1 514.5,-411.1 514.5,-381.7 514.5,-381.7 514.5,-375.7 520.5,-369.7 526.5,-369.7 526.5,-369.7 628.8,-369.7 628.8,-369.7 634.8,-369.7 640.8,-375.7 640.8,-381.7 640.8,-381.7 640.8,-411.1 640.8,-411.1 640.8,-417.1 634.8,-423.1 628.8,-423.1"/>
+<text xml:space="preserve" text-anchor="middle" x="577.65" y="-402.6" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Runs at once,</text>
+<text xml:space="preserve" text-anchor="middle" x="577.65" y="-383.1" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">without the slot</text>
+</g>
+<g id="edge2" class="edge">
+<title>heavy&#45;&gt;now</title>
+<path fill="none" stroke="#57606a" stroke-width="1.3" d="M538.89,-686.67C553.73,-680.15 570.06,-670.01 578.65,-655 618.62,-585.17 601.92,-486.27 588.46,-433.64"/>
+<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="591.18,-432.98 586.42,-425.96 585.77,-434.41 591.18,-432.98"/>
+<text xml:space="preserve" text-anchor="middle" x="611.17" y="-553.45" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">no</text>
+</g>
+<g id="edge4" class="edge">
+<title>light&#45;&gt;now</title>
+<path fill="none" stroke="#57606a" stroke-width="1.3" d="M404.78,-518.57C400.91,-498.82 400.43,-475.25 413.4,-458.6 431.21,-435.72 449.26,-452.11 476.65,-442.6 488.92,-438.34 501.75,-433.18 513.99,-427.89"/>
+<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="514.78,-430.6 520.98,-424.82 512.53,-425.47 514.78,-430.6"/>
+<text xml:space="preserve" text-anchor="middle" x="494.02" y="-482.25" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">yes: median under 60 s</text>
+<text xml:space="preserve" text-anchor="middle" x="494.02" y="-464.25" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">over 3+ green runs, no xdist</text>
+</g>
+<g id="node5" class="node">
+<title>free</title>
+<polygon fill="#f6f8fa" stroke="#57606a" stroke-width="1.4" points="364.65,-442.6 268.95,-396.4 364.65,-350.2 460.35,-396.4 364.65,-442.6"/>
+<text xml:space="preserve" text-anchor="middle" x="364.65" y="-402.6" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Slot free and</text>
+<text xml:space="preserve" text-anchor="middle" x="364.65" y="-383.1" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">first in queue?</text>
+</g>
+<g id="edge5" class="edge">
+<title>light&#45;&gt;free</title>
+<path fill="none" stroke="#57606a" stroke-width="1.3" d="M387.42,-531.66C377.24,-521.42 367.02,-508.61 361.65,-494.6 356.2,-480.37 354.96,-464.1 355.65,-448.99"/>
+<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="358.42,-449.41 356.21,-441.23 352.84,-449 358.42,-449.41"/>
+<text xml:space="preserve" text-anchor="middle" x="369.15" y="-473.25" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">no</text>
+</g>
+<g id="node6" class="node">
+<title>hold</title>
+<path fill="#f6f8fa" stroke="#0969da" stroke-width="2" d="M235.3,-300.2C235.3,-300.2 46,-300.2 46,-300.2 40,-300.2 34,-294.2 34,-288.2 34,-288.2 34,-258.8 34,-258.8 34,-252.8 40,-246.8 46,-246.8 46,-246.8 235.3,-246.8 235.3,-246.8 241.3,-246.8 247.3,-252.8 247.3,-258.8 247.3,-258.8 247.3,-288.2 247.3,-288.2 247.3,-294.2 241.3,-300.2 235.3,-300.2"/>
+<text xml:space="preserve" text-anchor="middle" x="140.65" y="-279.7" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Holds the slot</text>
+<text xml:space="preserve" text-anchor="middle" x="140.65" y="-260.2" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">one heavy check per machine</text>
+</g>
+<g id="edge6" class="edge">
+<title>free&#45;&gt;hold</title>
+<path fill="none" stroke="#57606a" stroke-width="1.3" d="M319.86,-371.22C284.96,-352.39 236.25,-326.1 198.42,-305.68"/>
+<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="200.14,-303.43 191.77,-302.09 197.48,-308.35 200.14,-303.43"/>
+<text xml:space="preserve" text-anchor="middle" x="254.93" y="-321.85" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">yes</text>
+</g>
+<g id="node7" class="node">
+<title>queue</title>
+<path fill="#f6f8fa" stroke="#bc4c00" stroke-width="2" d="M425.55,-300.2C425.55,-300.2 303.75,-300.2 303.75,-300.2 297.75,-300.2 291.75,-294.2 291.75,-288.2 291.75,-288.2 291.75,-258.8 291.75,-258.8 291.75,-252.8 297.75,-246.8 303.75,-246.8 303.75,-246.8 425.55,-246.8 425.55,-246.8 431.55,-246.8 437.55,-252.8 437.55,-258.8 437.55,-258.8 437.55,-288.2 437.55,-288.2 437.55,-294.2 431.55,-300.2 425.55,-300.2"/>
+<text xml:space="preserve" text-anchor="middle" x="364.65" y="-279.7" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Waits in the queue</text>
+<text xml:space="preserve" text-anchor="middle" x="364.65" y="-260.2" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">(QUEUED)</text>
+</g>
+<g id="edge7" class="edge">
+<title>free&#45;&gt;queue</title>
+<path fill="none" stroke="#57606a" stroke-width="1.3" d="M364.65,-349.69C364.65,-336.84 364.65,-323.04 364.65,-310.82"/>
+<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="367.45,-310.95 364.65,-302.95 361.85,-310.95 367.45,-310.95"/>
+<text xml:space="preserve" text-anchor="middle" x="372.15" y="-321.85" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">no</text>
+</g>
+<g id="node11" class="node">
+<title>show</title>
+<path fill="#f6f8fa" stroke="#57606a" stroke-width="1.4" d="M195.3,-194.3C195.3,-194.3 12,-194.3 12,-194.3 6,-194.3 0,-188.3 0,-182.3 0,-182.3 0,-152.9 0,-152.9 0,-146.9 6,-140.9 12,-140.9 12,-140.9 195.3,-140.9 195.3,-140.9 201.3,-140.9 207.3,-146.9 207.3,-152.9 207.3,-152.9 207.3,-182.3 207.3,-182.3 207.3,-188.3 201.3,-194.3 195.3,-194.3"/>
+<text xml:space="preserve" text-anchor="middle" x="103.65" y="-173.8" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">aieff slot</text>
+<text xml:space="preserve" text-anchor="middle" x="103.65" y="-154.3" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">holder, expected end, queue</text>
+</g>
+<g id="edge12" class="edge">
+<title>hold&#45;&gt;show</title>
+<path fill="none" stroke="#57606a" stroke-width="1.3" stroke-dasharray="1,5" d="M131.22,-246.01C126.66,-233.21 121.13,-217.68 116.22,-203.89"/>
+<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="118.92,-203.13 113.6,-196.53 113.64,-205.01 118.92,-203.13"/>
+</g>
+<g id="node8" class="node">
+<title>order</title>
+<path fill="#f6f8fa" stroke="#bc4c00" stroke-width="2" d="M745.55,-204.05C745.55,-204.05 533.75,-204.05 533.75,-204.05 527.75,-204.05 521.75,-198.05 521.75,-192.05 521.75,-192.05 521.75,-143.15 521.75,-143.15 521.75,-137.15 527.75,-131.15 533.75,-131.15 533.75,-131.15 745.55,-131.15 745.55,-131.15 751.55,-131.15 757.55,-137.15 757.55,-143.15 757.55,-143.15 757.55,-192.05 757.55,-192.05 757.55,-198.05 751.55,-204.05 745.55,-204.05"/>
+<text xml:space="preserve" text-anchor="middle" x="639.65" y="-183.55" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Order: declared full checks first,</text>
+<text xml:space="preserve" text-anchor="middle" x="639.65" y="-164.05" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">then by arrival; a wait over 20 min</text>
+<text xml:space="preserve" text-anchor="middle" x="639.65" y="-144.55" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">is served before later arrivals</text>
+</g>
+<g id="edge8" class="edge">
+<title>queue&#45;&gt;order</title>
+<path fill="none" stroke="#57606a" stroke-width="1.3" stroke-dasharray="5,2" d="M435.11,-245.88C465.15,-234.53 500.84,-221.05 533.93,-208.54"/>
+<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="534.85,-211.19 541.35,-205.74 532.87,-205.95 534.85,-211.19"/>
+</g>
+<g id="node9" class="node">
+<title>side</title>
+<polygon fill="#f6f8fa" stroke="#57606a" stroke-width="1.4" points="364.65,-213.8 239.7,-167.6 364.65,-121.4 489.6,-167.6 364.65,-213.8"/>
+<text xml:space="preserve" text-anchor="middle" x="364.65" y="-173.8" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Short check beside</text>
+<text xml:space="preserve" text-anchor="middle" x="364.65" y="-154.3" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">a long holder?</text>
+</g>
+<g id="edge10" class="edge">
+<title>queue&#45;&gt;side</title>
+<path fill="none" stroke="#57606a" stroke-width="1.3" d="M364.65,-246.01C364.65,-239.32 364.65,-231.89 364.65,-224.34"/>
+<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="367.45,-224.39 364.65,-216.39 361.85,-224.39 367.45,-224.39"/>
+</g>
+<g id="edge13" class="edge">
+<title>queue&#45;&gt;show</title>
+<path fill="none" stroke="#57606a" stroke-width="1.3" stroke-dasharray="1,5" d="M297.77,-245.88C261.42,-231.41 216.34,-213.46 178.78,-198.51"/>
+<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="180.2,-196.06 171.73,-195.7 178.12,-201.26 180.2,-196.06"/>
+</g>
+<g id="edge9" class="edge">
+<title>order&#45;&gt;free</title>
+<path fill="none" stroke="#57606a" stroke-width="1.3" stroke-dasharray="5,2" d="M595.68,-204.86C543.92,-247.55 458.57,-317.95 407.36,-360.17"/>
+<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="405.67,-357.94 401.28,-365.19 409.23,-362.26 405.67,-357.94"/>
+<text xml:space="preserve" text-anchor="middle" x="567.6" y="-270.15" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">next poll</text>
+</g>
+<g id="node10" class="node">
+<title>beside</title>
+<path fill="#f6f8fa" stroke="#1a7f37" stroke-width="2" d="M442.05,-53.4C442.05,-53.4 287.25,-53.4 287.25,-53.4 281.25,-53.4 275.25,-47.4 275.25,-41.4 275.25,-41.4 275.25,-12 275.25,-12 275.25,-6 281.25,0 287.25,0 287.25,0 442.05,0 442.05,0 448.05,0 454.05,-6 454.05,-12 454.05,-12 454.05,-41.4 454.05,-41.4 454.05,-47.4 448.05,-53.4 442.05,-53.4"/>
+<text xml:space="preserve" text-anchor="middle" x="364.65" y="-32.9" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Runs beside the holder</text>
+<text xml:space="preserve" text-anchor="middle" x="364.65" y="-13.4" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">one side check at a time</text>
+</g>
+<g id="edge11" class="edge">
+<title>side&#45;&gt;beside</title>
+<path fill="none" stroke="#57606a" stroke-width="1.3" d="M364.65,-120.73C364.65,-102.24 364.65,-81.21 364.65,-63.83"/>
+<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="367.45,-64.03 364.65,-56.03 361.85,-64.03 367.45,-64.03"/>
+<text xml:space="preserve" text-anchor="middle" x="456.9" y="-93.05" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">yes: expected 2 min or less,</text>
+<text xml:space="preserve" text-anchor="middle" x="456.9" y="-75.05" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">holder expected 30 min or more</text>
+</g>
+</g>
+</svg>

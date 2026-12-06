@@ -140,7 +140,7 @@ def test_full_preflight_reports_only_recent_fast_failures_from_this_repository(c
     advice = context(Agent(main).pre(full)[0])
     assert "tests/test_guard.py::test_guard (#1)" in advice
     assert advice.count("::") == 1
-    # Since stream L (audit 8.1) the same hint comes before a selective run too.
+    # The same hint comes before a selective run too.
     assert "tests/test_guard.py::test_guard (#1)" in context(Agent(main).pre([*full[:-1], "--tests", "tests/test_guard.py"])[0])
 
 

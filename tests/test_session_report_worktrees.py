@@ -1,4 +1,4 @@
-"""Release 1.4.7, audit F-05: a session report covers every live worktree of the same Git repository.
+"""Release 1.4.7: a session report covers every live worktree of the same Git repository.
 The acceptance tests failed on the code before the fix."""
 
 import subprocess

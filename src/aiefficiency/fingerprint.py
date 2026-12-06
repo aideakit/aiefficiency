@@ -8,6 +8,7 @@ import json
 import os
 import stat
 import time
+import urllib.parse
 
 from ._lazy import lazy_module
 from .roots import ROOT_MARKERS, find_root, nested_policy_roots
@@ -26,14 +27,14 @@ SKIP_TOP_DIRS = {"dist", "target", "obj", "coverage", "htmlcov", "temp", "tmp"}
 ROOT_CONFIG_FILES = (".aiefficiency.toml", ".env", ".env.local", ".env.test", ".env.development")
 # Changed "ignored" files of these kinds are journals written by agents, not inputs of a check.
 JOURNAL_GLOBS = ("*.log", "worklog*.md", "night_decisions*.md", "*journal*.md", "handoff*.md")
-# A tracked *.log is a fixture a test may read (audit F-17, A2: tests/data/sample.log), not a journal: only the named
+# A tracked *.log is a fixture a test may read, not a journal: only the named
 # agent journals stay outside the fingerprint when Git tracks them (agents append to a tracked WORKLOG.md all day).
 TRACKED_JOURNAL_GLOBS = tuple(g for g in JOURNAL_GLOBS if g != "*.log")
 DEFAULT_IGNORE = ("*.md", "*.markdown", "*.rst", "*.log")
 MAX_ENTRIES = 20000
 MAX_BYTES = 256 * 1024 * 1024
 MAX_IGNORED_LISTED = 500
-# Git-ignored entries a built-in declaration compares (review 02.12 V-3, review 1.5.2 P0-1..P0-3): path, size and change
+# Git-ignored entries a built-in declaration compares: path, size and change
 # time of ignored files and folder entries, at every depth in a folder up to IGNORED_FOLDER_WALK entries, by the first
 # level in a larger one (a full walk cost 100-170 ms and hit the limit in 3 of 7 real projects; this costs 0-20 ms). Past the entry or time
 # limit the list is incomplete and a built-in declaration gives no hold (no value).
@@ -46,20 +47,26 @@ RUN_OUTPUT_GLOBS = (".coverage", ".coverage.*", "coverage.xml", "coverage.json",
                     ".hypothesis", ".benchmarks", "test-results", "playwright-report", ".nyc_output")
 # Not inputs of a check when Git ignores them: agent and editor settings, worktrees of agents.
 AGENT_DIRS = {".claude", ".codex", ".agents", ".cursor", ".vscode", ".worktrees", ".playwright-mcp"}
-# Untracked dependency folders a test reads (an unignored node_modules, audit review 02.12 V-3/P0.9) stay in the
+# Untracked dependency folders a test reads stay in the
 # snapshot; untracked bytecode, test caches, virtual environments (env_signature) and tool folders stay outside.
 UNTRACKED_SKIP_DIRS = SKIP_DIRS - {"node_modules"}
+# Untracked build output: an untracked file under one of these folders, at any depth, is compared
+# by path, size and change time instead of its content (a 100 MB ui/dist or node_modules used up the content scan
+# budget), and a change that is confined to such files, or to Git-ignored files that did not exist at the start, is
+# taken as written by the check itself (checkrun.own_writes), not as a foreign change during the run.
+BUILD_OUTPUT_DIRS = frozenset({"bin", "obj", "dist", "node_modules", "target", "out"})
 # Sources outside the project that an installed package links to (editable installs, linked node packages, Cargo
-# path dependencies, review 02.12 V-4): compared by size and change time, up to this many files.
+# path dependencies): compared by size and change time, up to this many files.
 EXTERNAL_MAX_FILES = 5000
 EXTERNAL_BUDGET_S = 0.5
 GIT_TIMEOUT_S = 3.0
 WALK_BUDGET_S = 1.5
-# Git's racy-clean rule with a margin (audit F-10): a tracked file whose mtime is this close to the index write or
+NAMED_BUDGET_S = 10.0  # `aieff run --input` paths: the user named them, so a longer read than the project walk
+# Git's racy-clean rule with a margin: a tracked file whose mtime is this close to the index write or
 # later may have changed without Git seeing it (Git for Windows compares the index time by whole seconds), so its
 # content is read instead of trusting the blob id in the index.
 RACY_WINDOW_NS = 2_000_000_000
-# Review 02.12, V-5: git status trusts size and mtime, which Copy-Item, robocopy, tar and cp -p restore after writing
+# Git status trusts size and mtime, which Copy-Item, robocopy, tar and cp -p restore after writing
 # new bytes, and CRLF conversion or a clean filter maps different bytes to one blob. The fast path therefore also keys
 # a clean file on its change time (NTFS ChangeTime, POSIX ctime): every write moves it and no copy tool sets it back.
 # File system clocks tick in milliseconds, so a file changed within this window of the snapshot is read instead.
@@ -85,6 +92,8 @@ class Fingerprint:
         # What each input path contributed to the value (16 hex per path; HEAD_PART for Git HEAD and branch), so two
         # complete snapshots can name the paths that differ (changed_paths, 1.8.3); empty when value is None.
         self.parts: dict[str, str] = {}
+        # Untracked paths under BUILD_OUTPUT_DIRS (compared by metadata); see checkrun.own_writes.
+        self.build_output: set[str] = set()
 
     def describe(self) -> str:
         if self.value is None:
@@ -156,7 +165,7 @@ def _not_an_input(name: str) -> bool:
 
 
 def _note_git_ignored(fp: Fingerprint, root: str, rel: str, prefixes: tuple[str, ...], excluded, deadline: float) -> None:
-    """Record the Git-ignored entries a test may read (V-3): a local config, an in-place build product, generated data.
+    """Record the Git-ignored entries a test may read: a local config, an in-place build product, generated data.
     Caches, dependency folders, agent settings, journals, run outputs and [fingerprint] ignore entries (check outputs a
     project lists there) are not inputs. A folder up to IGNORED_FOLDER_WALK entries counts at every depth, a larger one by
     its first level (sub-folders with their change time). Links are recorded, not followed."""
@@ -268,6 +277,17 @@ class _Snapshot:
         if self.bytes > MAX_BYTES or time.perf_counter() > self.deadline:
             raise ValueError("content scan budget exceeded")
 
+    def metadata(self, path: str, missing: bool = False) -> tuple | None:
+        """Path metadata instead of content, for untracked build output: no bytes are read, so no budget is used."""
+        self.check_budget()
+        try:
+            st = os.lstat(path)
+        except FileNotFoundError:
+            if missing:
+                return None
+            raise
+        return "meta", st.st_mode, st.st_size, st.st_mtime_ns
+
     def content(self, path: str, missing: bool = False, blob: str | None = None) -> tuple | None:
         """blob: the file's id in the Git index; when the content matches it (as is or with CRLF stored as LF) the
         result is the blob form, the same value the file gets on the fast path once outside the racy windows."""
@@ -282,7 +302,7 @@ class _Snapshot:
             raise ValueError("non-regular input or unresolved link")
         key = _file_key(path) if blob else None
         h = hashlib.sha256()
-        # Streamed for any size (review 02.12, V-5: a file over 8 MB had one value inside the racy window and another
+        # Streamed for any size (a file over 8 MB had one value inside the racy window and another
         # after it).
         algo = (hashlib.sha256 if len(blob) == 64 else hashlib.sha1) if key is not None else None
         raw = algo(b"blob %d\0" % before.st_size) if algo else None
@@ -485,7 +505,7 @@ def _git_fingerprint(root: str, ignore: tuple[str, ...]) -> Fingerprint:
     ignored_prefixes = prefixes + _own_prefixes(root)
     work_tree = os.environ.get("GIT_WORK_TREE")
     if work_tree and os.path.normcase(os.path.realpath(work_tree)) != os.path.normcase(os.path.realpath(root)):
-        # Git status would describe another folder than the one the check reads (review 02.12, V-5).
+        # Git status would describe another folder than the one the check reads.
         fp.note = "GIT_WORK_TREE points Git at another folder"
         return fp
     try:
@@ -498,7 +518,7 @@ def _git_fingerprint(root: str, ignore: tuple[str, ...]) -> Fingerprint:
         status = _git(root, "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all",
                       "--ignore-submodules=none", "--ignored=matching")
         # -v tags entries git status does not compare with the working file: lowercase for assume-unchanged, S for
-        # skip-worktree (review 02.12, V-5). Only an "H" entry can stand for its content.
+        # skip-worktree. Only an "H" entry can stand for its content.
         index = _git(root, "ls-files", "--stage", "-v", "-z")
         if status.returncode or index.returncode:
             raise ValueError(f"git status rc={status.returncode}, git ls-files rc={index.returncode}")
@@ -558,6 +578,8 @@ def _git_fingerprint(root: str, ignore: tuple[str, ...]) -> Fingerprint:
                         continue
                 else:
                     paths[path] = marker != "?"
+                    if marker == "?" and _in_skipped_dir(path, BUILD_OUTPUT_DIRS):
+                        fp.build_output.add(path)
                 _hash_fields(h, token, orig)
                 for named in (path, orig) if orig else (path,):
                     _add_part(parts, named, token, orig)
@@ -567,6 +589,7 @@ def _git_fingerprint(root: str, ignore: tuple[str, ...]) -> Fingerprint:
         if len(paths) > MAX_ENTRIES:
             raise ValueError(f"more than {MAX_ENTRIES} paths")
         scanner = _Snapshot()
+        by_folder: dict[str, int] = {}
         changed_before = time.time_ns() - CHANGE_WINDOW_NS
         for path, missing in sorted(paths.items()):
             full = os.path.join(root, path)
@@ -580,7 +603,22 @@ def _git_fingerprint(root: str, ignore: tuple[str, ...]) -> Fingerprint:
                     _hash_fields(h, path, _blob_form(key, oid))
                     _add_part(parts, path, _blob_form(key, oid))
                     continue
-            content = scanner.content(full, missing=missing, blob=oid)
+            if path in fp.build_output:
+                content = scanner.metadata(full, missing=missing)
+            else:
+                folder = "/".join(path.split("/")[:-1][:2]) or "."
+                read_before = scanner.bytes
+                try:
+                    content = scanner.content(full, missing=missing, blob=oid)
+                except ValueError as exc:
+                    if str(exc) != "content scan budget exceeded":
+                        raise
+                    # Name the folder that used the budget: where most bytes went, else the one being read.
+                    by_folder[folder] = by_folder.get(folder, 0) + scanner.bytes - read_before
+                    top = max(by_folder, key=by_folder.get)
+                    raise ValueError(f"content scan budget exceeded; most of it was read in {top}/ "
+                                     f"({by_folder[top] // 1024} KiB), now in {folder}/") from exc
+                by_folder[folder] = by_folder.get(folder, 0) + scanner.bytes - read_before
             _hash_fields(h, path, content)
             _add_part(parts, path, content)
         fp.files = count
@@ -599,7 +637,7 @@ _REPARSE_POINT = 0x400  # FILE_ATTRIBUTE_REPARSE_POINT
 
 def _is_junction(entry) -> bool:
     """DirEntry.is_junction() exists from Python 3.12; on 3.11 (pyproject: >= 3.11) look at the reparse-point
-    attribute instead (audit A5). A symlink is not followed either way."""
+    attribute instead. A symlink is not followed either way."""
     fn = getattr(entry, "is_junction", None)
     if fn is not None:
         return bool(fn())
@@ -677,7 +715,7 @@ def resolve_root(start: str, git_root: str | None = None) -> tuple[str, str]:
     """Like find_root, but a folder that its enclosing git repository ignores is not part of that
     repository's state: then use the nearest project marker below the git root (or the folder itself).
     A tracked folder with its own .aiefficiency.toml between the start and the git root is a project with its own
-    policy (audit F-29): the nearest such folder, scanned as a folder like an ignored one.
+    policy: the nearest such folder, scanned as a folder like an ignored one.
     On Git failure, the requested folder is only an unverified scope for history, never a reusable project."""
     root, kind = (git_root, "git") if git_root is not None else find_root(start)
     if kind != "git":
@@ -719,7 +757,7 @@ def selected_git_worktree(start: str) -> str | None:
         return None
     path = os.fsdecode(found.stdout.rstrip(b"\r\n"))
     if found.returncode == 0 and os.path.isabs(path) and os.path.normcase(os.path.normpath(path)) == os.path.normcase(root):
-        # A folder the worktree ignores (a plain copy under Temp/) is not part of its state (audit F-17, B1):
+        # A folder the worktree ignores (a plain copy under Temp/) is not part of its state:
         # its scope is unknown rather than the enclosing checkout's.
         if os.path.normcase(os.path.normpath(start)) != os.path.normcase(root) and _git_ignores(root, start) is not False:
             return None
@@ -814,8 +852,11 @@ def _site_packages(venv: str) -> list[str]:
 
 
 def input_gap(cmd: str, cwd: str, root: str, kind: str, ignore: tuple[str, ...],
-              argv: tuple[str, ...] | None = None, extra_files: tuple[str, ...] = ()) -> str:
-    """Check explicitly named paths against the snapshot's coverage policy."""
+              argv: tuple[str, ...] | None = None, extra_files: tuple[str, ...] = (),
+              named: tuple[str, ...] = ()) -> str:
+    """Check explicitly named paths against the snapshot's coverage policy. named: absolute paths given with
+    `aieff run --input`; they are hashed by input_signature, so the command naming them (or a file under a named
+    folder) is covered wherever they are."""
     from . import classify
 
     if argv is None:
@@ -826,6 +867,7 @@ def input_gap(cmd: str, cwd: str, root: str, kind: str, ignore: tuple[str, ...],
     paths = set()
     declared = {os.path.normcase(path) for path in extra_files}
     root_key = os.path.normcase(os.path.realpath(root))
+    named_real = [os.path.normcase(os.path.realpath(p)) for p in named]
     prefixes = _dir_prefixes(ignore)
     excluded = _exclusion_matcher(ignore, _matcher(ignore))
     for arg in args:
@@ -839,6 +881,8 @@ def input_gap(cmd: str, cwd: str, root: str, kind: str, ignore: tuple[str, ...],
             continue
         lexical = os.path.abspath(os.path.join(cwd, name))
         real = os.path.realpath(lexical)
+        if named_real and any(_under(real, base) for base in named_real):
+            continue
         exists = os.path.exists(lexical)
         outside = os.path.isabs(name) or name.startswith(("../", "..\\")) or exists
         try:
@@ -911,12 +955,12 @@ def env_signature(cmd: str, cwd: str, root: str, argv: tuple[str, ...] | None = 
     if name in _VENV_LAUNCHERS or (name.startswith(("python", "pytest")) and not venvs):
         local = os.path.join(root, ".venv")
         if name.startswith("uv") and os.environ.get("UV_PROJECT_ENVIRONMENT"):
-            # uv runs the environment this names (review 1.5.2, Claude P0-5), relative to the project.
+            # uv runs the environment this names, relative to the project.
             local = os.path.join(root, os.environ["UV_PROJECT_ENVIRONMENT"])
         if os.path.isfile(os.path.join(local, "pyvenv.cfg")):
             venvs.append(local)
     if not venvs and name.startswith(("python", "pytest")):
-        # An interpreter that is no virtual environment reads its own site-packages (Claude P0-5).
+        # An interpreter that is no virtual environment reads its own site-packages.
         d = os.path.dirname(os.path.realpath(path))
         for prefix in (d, os.path.dirname(d)):
             if _site_packages(prefix) and not os.path.isfile(os.path.join(prefix, "pyvenv.cfg")):
@@ -958,7 +1002,7 @@ def _outside(path: str, *roots: str) -> bool:
 
 def _python_external_dirs(site: str, root: str, venv: str) -> set[str]:
     """Source folders outside the project and the venv that site-packages links to: path lines of *.pth files and the
-    MAPPING of setuptools' editable finders (review 02.12, V-4: an edit there changes the run)."""
+    MAPPING of setuptools' editable finders."""
     import ast
     import re
 
@@ -976,8 +1020,8 @@ def _python_external_dirs(site: str, root: str, venv: str) -> set[str]:
                     for line in f.read(65536).splitlines():
                         line = line.strip()
                         if line.startswith(("import ", "import\t")):
-                            # An executed line: the absolute folders it names literally (sys.path.append('D:/lib'),
-                            # review 1.5.2 Codex P0.5); a path it computes stays unseen.
+                            # An executed line: the absolute folders it names literally (sys.path.append('D:/lib'));
+                            # a path it computes stays unseen.
                             paths += _literal_paths(line)
                         elif line and not line.startswith("#"):
                             paths.append(line if os.path.isabs(line) else os.path.join(site, line))
@@ -1055,8 +1099,8 @@ def _cargo_manifest_paths(data: dict, folder: str) -> list[str]:
 
 
 def _cargo_external_dirs(root: str) -> list[str]:
-    """Cargo path dependencies outside the project: of the root Cargo.toml and of its workspace members (review 1.5.2,
-    Claude P0-6); a member folder outside the project counts itself."""
+    """Cargo path dependencies outside the project: of the root Cargo.toml and of its workspace members; a member
+    folder outside the project counts itself."""
     import glob
     import tomllib
 
@@ -1085,8 +1129,7 @@ def _cargo_external_dirs(root: str) -> list[str]:
 
 
 def _tree_stat_digest(folder: str, deadline: float | None = None) -> str | None:
-    """Size and change time of the files under an external source folder; None past the entry or time budget (one
-    budget for all external folders of a signature; folders count as entries, review 1.5.2 P1)."""
+    """Size and change time of the files under an external source folder; None past the entry or time budget."""
     h = hashlib.sha256()
     deadline = time.perf_counter() + EXTERNAL_BUDGET_S if deadline is None else deadline
     count = 0
@@ -1109,7 +1152,7 @@ def _tree_stat_digest(folder: str, deadline: float | None = None) -> str | None:
 
 def python_stdio(environ=None) -> str | None:
     """What PYTHONIOENCODING does to a Python process: "<encoding>:<error handler>" of its stdio, or None when that is the
-    default of the process anyway (review 1.5.2, Codex P0.1 against V-1). Claude Code's PowerShell tool sets
+    default of the process anyway. Claude Code's PowerShell tool sets
     utf-8:surrogateescape, which UTF-8 mode (PYTHONUTF8=1, set for the user on this machine) uses without it, while the
     hook process has no such variable; `ascii` changes what a child process can print."""
     import codecs
@@ -1132,13 +1175,13 @@ def python_stdio(environ=None) -> str | None:
 
 def input_signature(program: str, root: str, files: tuple[str, ...], env: tuple[str, ...],
                     optional_env: tuple[str, ...] = (), optional_files: tuple[str, ...] = (),
-                    stdio: bool = False) -> tuple[str, str]:
+                    stdio: bool = False, named: tuple[str, ...] = ()) -> tuple[str, str]:
     """Hash only declared local inputs. Never include values or paths in the diagnostic.
     optional_env: variables that count with their value or as absent (an absent declared one in env is an error).
     optional_files: absolute paths that count with their content or as absent (the pytest cache, the uv env file).
     stdio: a Python runner, whose PYTHONIOENCODING counts by what it does (python_stdio), only when it changes the default.
     The value is "<sha256>|<parts>": short digests of the program, the files and each variable that is set, so that
-    env_difference can name what changed (review 02.12, V-1). Equal inputs still give equal strings."""
+    env_difference can name what changed. Equal inputs still give equal strings."""
     if not program:
         return "", "execution environment could not be fingerprinted"
     h = hashlib.sha256()
@@ -1175,7 +1218,75 @@ def input_signature(program: str, root: str, files: tuple[str, ...], env: tuple[
     if files or optional_files:
         _hash_fields(h, files_h.hexdigest())
         parts.append(f"f={files_h.hexdigest()[:8]}")
+    if named:
+        digest, why = named_digest(named)
+        if why:
+            return "", why
+        _hash_fields(h, "named inputs", digest)
+        # n: the content digest; i: the paths themselves, so a later read of the receipt hashes the same inputs again.
+        parts.append(f"n={digest[:8]}")
+        parts.append(NAMED_PART + "=" + ",".join(urllib.parse.quote(p, safe="") for p in named))
     return h.hexdigest() + "|" + ";".join(parts), ""
+
+
+NAMED_PART = "i"  # the part of an input signature that lists the named inputs (aieff run --input)
+NAMED_MAX_FILES = 20000
+
+
+def _under(path: str, base: str) -> bool:
+    path = os.path.normcase(path)
+    return path == base or path.startswith(base.rstrip("\\/") + os.sep)
+
+
+def normalize_named(paths, cwd: str) -> tuple[str, ...]:
+    """The absolute, normalized, sorted and unique form of `aieff run --input` paths (relative ones to cwd)."""
+    return tuple(sorted({os.path.normpath(os.path.abspath(os.path.join(cwd, os.path.expanduser(p)))) for p in paths}))
+
+
+def named_of(env: str | None) -> tuple[str, ...]:
+    """The named inputs recorded in an input signature, () when it has none."""
+    if not env or "|" not in env:
+        return ()
+    for part in env.split("|", 1)[1].split(";"):
+        if part.startswith(NAMED_PART + "="):
+            return tuple(urllib.parse.unquote(p) for p in part[len(NAMED_PART) + 1:].split(",") if p)
+    return ()
+
+
+def named_digest(named: tuple[str, ...]) -> tuple[str, str]:
+    """(SHA-256 over the named files and folders' file contents, "") or ("", why not). A named path is read as the
+    user gave it, outside the project snapshot and its ignore rules; a missing or unreadable one is named."""
+    h = hashlib.sha256()
+    scanner = _Snapshot()
+    scanner.deadline = time.perf_counter() + NAMED_BUDGET_S
+    count = 0
+    for given in named:
+        real = os.path.realpath(given)
+        try:
+            if os.path.isdir(real):
+                entries = []
+                for folder, dirs, names in os.walk(real):
+                    dirs.sort()
+                    entries += [os.path.join(folder, n) for n in sorted(names)]
+                    if len(entries) > NAMED_MAX_FILES:
+                        return "", f"named input {given} has more than {NAMED_MAX_FILES} files"
+                _hash_fields(h, "dir", os.path.normcase(given))
+                for path in entries:
+                    count += 1
+                    _hash_fields(h, os.path.relpath(path, real).replace("\\", "/"), scanner.content(path)[2])
+            elif os.path.exists(real):
+                count += 1
+                _hash_fields(h, "file", os.path.normcase(given), scanner.content(real)[2])
+            else:
+                return "", f"named input {given} is missing"
+        except FileNotFoundError:
+            return "", f"named input {given} is missing or changed while it was read"
+        except ValueError as exc:
+            what = "exceeded the content scan budget" if "budget" in str(exc) else f"cannot be hashed ({exc})"
+            return "", f"named input {given} {what}"
+        except OSError as exc:
+            return "", f"named input {given} is unreadable ({type(exc).__name__})"
+    return h.hexdigest(), ""
 
 
 def _part(name: str, value: str) -> str:
@@ -1214,7 +1325,7 @@ def env_difference(before: str | None, now: str | None) -> str:
     if a is None or b is None:
         return ""
     keys = sorted(k for k in a.keys() | b.keys() if a.get(k) != b.get(k))
-    names = [k for k in keys if k not in ("p", "f")]
+    names = [k for k in keys if k not in ("p", "f", "n", NAMED_PART)]
     what = []
     if names:
         what.append(("environment variable " if len(names) == 1 else "environment variables ") + ", ".join(names))
@@ -1222,6 +1333,8 @@ def env_difference(before: str | None, now: str | None) -> str:
         what.append("the program or its installed packages")
     if "f" in keys:
         what.append("a declared or cached input file")
+    if "n" in keys or NAMED_PART in keys:
+        what.append("a named input (aieff run --input)")
     return "; ".join(what)
 
 

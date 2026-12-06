@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="530" viewBox="0 0 960 530" font-family="Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">Hook call time from launch to exit, median, releases 1.5.5, 1.5.6 and 1.8.7</title>
+<desc id="d">Before an ordinary command: 1.5.5 83.8 ms, 1.5.6 68.8 ms, 1.8.7 70.4 ms; After an ordinary command: 1.5.5 114.3 ms, 1.5.6 83.5 ms, 1.8.7 87.2 ms; Before a check command: 1.5.5 221.7 ms, 1.5.6 207.8 ms, 1.8.7 219.6 ms; After a recorded check: 1.5.5 287.1 ms, 1.5.6 273.7 ms, 1.8.7 294.2 ms; Session start: 1.5.5 168.4 ms, 1.5.6 159.1 ms, 1.8.7 165.2 ms.</desc>
+<text x="24.0" y="34.0" font-size="18" font-weight="700" fill="#1f2328" text-anchor="start">Hook call time, launch to exit (median, ms)</text>
+<text x="24.0" y="56.0" font-size="12.5" font-weight="400" fill="#57606a" text-anchor="start">Paired bench on 6 Dec 2026: n = 20 calls per release and scenario, releases rotated every round, each with its own copy of one state database.</text>
+<text x="24.0" y="74.0" font-size="12.5" font-weight="400" fill="#57606a" text-anchor="start">8-core/16-thread Windows 11 desktop; other agents were working on the machine at the same time. No model calls.</text>
+<rect x="866.2" y="18.0" width="69.8" height="22.0" rx="11" fill="#0969da" fill-opacity="0.14" stroke="#0969da" stroke-width="1.5"/>
+<text x="901.1" y="33.5" font-size="11.5" font-weight="700" fill="#0969da" text-anchor="middle">MEASURED</text>
+<line x1="300.0" y1="110.0" x2="300.0" y2="420.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="300.0" y="436.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">0</text>
+<line x1="396.7" y1="110.0" x2="396.7" y2="420.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="396.7" y="436.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">50</text>
+<line x1="493.3" y1="110.0" x2="493.3" y2="420.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="493.3" y="436.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">100</text>
+<line x1="590.0" y1="110.0" x2="590.0" y2="420.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="590.0" y="436.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">150</text>
+<line x1="686.7" y1="110.0" x2="686.7" y2="420.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="686.7" y="436.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">200</text>
+<line x1="783.3" y1="110.0" x2="783.3" y2="420.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="783.3" y="436.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">250</text>
+<line x1="880.0" y1="110.0" x2="880.0" y2="420.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="880.0" y="436.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">300</text>
+<line x1="300.0" y1="420.0" x2="880.0" y2="420.0" stroke="#57606a" stroke-width="1.0"/>
+<text x="880.0" y="452.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="end">milliseconds</text>
+<text x="24.0" y="144.0" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">Before an ordinary command</text>
+<rect x="300.0" y="116.0" width="162.0" height="16.0" rx="2" fill="#cf222e" fill-opacity="0.3"/>
+<text x="468.0" y="128.5" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="start">1.5.5  84</text>
+<rect x="300.0" y="134.0" width="133.0" height="16.0" rx="2" fill="#cf222e" fill-opacity="0.6"/>
+<text x="439.0" y="146.5" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="start">1.5.6  69</text>
+<rect x="300.0" y="152.0" width="136.1" height="16.0" rx="2" fill="#cf222e" fill-opacity="1.0"/>
+<text x="442.1" y="164.5" font-size="11.5" font-weight="600" fill="#1f2328" text-anchor="start">1.8.7  70</text>
+<text x="24.0" y="206.0" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">After an ordinary command</text>
+<rect x="300.0" y="178.0" width="221.0" height="16.0" rx="2" fill="#cf222e" fill-opacity="0.3"/>
+<text x="527.0" y="190.5" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="start">1.5.5  114</text>
+<rect x="300.0" y="196.0" width="161.4" height="16.0" rx="2" fill="#cf222e" fill-opacity="0.6"/>
+<text x="467.4" y="208.5" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="start">1.5.6  84</text>
+<rect x="300.0" y="214.0" width="168.6" height="16.0" rx="2" fill="#cf222e" fill-opacity="1.0"/>
+<text x="474.6" y="226.5" font-size="11.5" font-weight="600" fill="#1f2328" text-anchor="start">1.8.7  87</text>
+<text x="24.0" y="268.0" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">Before a check command</text>
+<rect x="300.0" y="240.0" width="428.6" height="16.0" rx="2" fill="#cf222e" fill-opacity="0.3"/>
+<text x="734.6" y="252.5" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="start">1.5.5  222</text>
+<rect x="300.0" y="258.0" width="401.7" height="16.0" rx="2" fill="#cf222e" fill-opacity="0.6"/>
+<text x="707.7" y="270.5" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="start">1.5.6  208</text>
+<rect x="300.0" y="276.0" width="424.6" height="16.0" rx="2" fill="#cf222e" fill-opacity="1.0"/>
+<text x="730.6" y="288.5" font-size="11.5" font-weight="600" fill="#1f2328" text-anchor="start">1.8.7  220</text>
+<text x="24.0" y="330.0" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">After a recorded check</text>
+<rect x="300.0" y="302.0" width="555.1" height="16.0" rx="2" fill="#cf222e" fill-opacity="0.3"/>
+<text x="861.1" y="314.5" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="start">1.5.5  287</text>
+<rect x="300.0" y="320.0" width="529.2" height="16.0" rx="2" fill="#cf222e" fill-opacity="0.6"/>
+<text x="835.2" y="332.5" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="start">1.5.6  274</text>
+<rect x="300.0" y="338.0" width="568.8" height="16.0" rx="2" fill="#cf222e" fill-opacity="1.0"/>
+<text x="874.8" y="350.5" font-size="11.5" font-weight="600" fill="#1f2328" text-anchor="start">1.8.7  294</text>
+<text x="24.0" y="392.0" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">Session start</text>
+<rect x="300.0" y="364.0" width="325.6" height="16.0" rx="2" fill="#cf222e" fill-opacity="0.3"/>
+<text x="631.6" y="376.5" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="start">1.5.5  168</text>
+<rect x="300.0" y="382.0" width="307.6" height="16.0" rx="2" fill="#cf222e" fill-opacity="0.6"/>
+<text x="613.6" y="394.5" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="start">1.5.6  159</text>
+<rect x="300.0" y="400.0" width="319.4" height="16.0" rx="2" fill="#cf222e" fill-opacity="1.0"/>
+<text x="625.4" y="412.5" font-size="11.5" font-weight="600" fill="#1f2328" text-anchor="start">1.8.7  165</text>
+<text x="24.0" y="498.0" font-size="12.5" font-weight="400" fill="#57606a" text-anchor="start">Each hook call starts a Python process. An ordinary command gets one call before and one after it: 1.5.5 198 ms, 1.5.6 152 ms, 1.8.7 158 ms per command.</text>
+<text x="24.0" y="516.0" font-size="12.5" font-weight="400" fill="#57606a" text-anchor="start">Lighter bars are older releases. Check commands cost more because their hooks take a snapshot of the project files.</text>
+</svg>

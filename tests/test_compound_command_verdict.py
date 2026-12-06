@@ -1,5 +1,5 @@
-"""False PASS found by the audit of 1.2.6 (28.11.2026): a compound command of checks that failed was
-recorded PASSED. Live rows #63 and #79 (`pytest ... && ruff check ...`, exit 1, "Found N errors.") and #35
+"""False PASS: a compound command of checks that failed was
+recorded PASSED. Live cases (`pytest ... && ruff check ...`, exit 1, "Found N errors.") and
 ("ok" followed by a Traceback, exit 1). Each test below failed on the code before the fix, except the controls."""
 
 import sys

@@ -84,9 +84,9 @@ def plan_pre_shell(ev: Event) -> PrePlan | None:
 
 def shell_tool(ev: Event) -> str:
     """The shell that runs a text command, for checkrun.shell_rewrites_argv, checkrun.window_shell and the command
-    identity. Codex names its shell tool `Bash` but on Windows runs the text with PowerShell (`pwsh.exe -Command`,
-    audit evidence/live_codex.txt): "codex". Its exec_command also takes a `shell` argument (the binary to launch);
-    when the payload names one, the text is that shell's (review 1.5.2, conditional P0): bash or sh is "Bash" as Claude's
+    identity. Codex names its shell tool `Bash` but on Windows runs the text with PowerShell: "codex". Its
+    exec_command also takes a `shell` argument (the binary to launch); when the payload names one, the text is that
+    shell's: bash or sh is "Bash" as Claude's
     Git Bash, powershell or pwsh "PowerShell", any other "shell:<name>" (no window of a known family, no Git Bash
     rewrite)."""
     if ev.client == "claude":
@@ -125,7 +125,29 @@ def _first_event(con, ev: Event, phase: str, effective: str | None = None) -> bo
         return True
     from . import store
 
-    return store.first_time(con, _event_key(ev, phase, effective or ev.cwd), phase)
+    first = store.first_time(con, _event_key(ev, phase, effective or ev.cwd), phase)
+    if first is not None:
+        return first
+    # The guard could not be written (another writer holds the database). Continue with the event unless this
+    # call's own records show it was handled; the pre insert and the post update below are conditional as well.
+    from .attribution import hook_actor
+    from .paths import cwd_key
+
+    actor = hook_actor(ev)
+    # The scope of the guard's own key (attribution.call_key): the same call id of another agent is another call.
+    scope = ("tool_use_id=? AND client=? AND session=? AND agent=? AND turn_id IS ? AND task_id IS ? "
+             "AND agent_role IS ? AND surface IS ? AND cwd_key=?")
+    args = (ev.tool_use_id, ev.client, ev.session, ev.agent, actor.turn, actor.task, actor.role, actor.surface,
+            cwd_key(effective or ev.cwd))
+    if phase == "pre":
+        sql = (f"SELECT 1 FROM runs WHERE {scope} AND source='hook' UNION ALL "
+               f"SELECT 1 FROM signals WHERE {scope} AND type='aieff_run_call'")
+        args = args * 2
+    elif phase == "post":
+        sql = f"SELECT 1 FROM runs WHERE {scope} AND source='hook' AND outcome<>'running'"
+    else:
+        return True
+    return con.execute(sql + " LIMIT 1", args).fetchone() is None
 
 
 def _h(text: str) -> str:
@@ -181,7 +203,7 @@ def _signal(con, ev, project, typ, key, fp, run_id=None, status="shown", saved_m
     if no_wait:
         from . import store
 
-        # write_now says only that the statement ran: the NOT EXISTS guard may have inserted nothing (review 1.5.2, P3-3)
+        # write_now says only that the statement ran: the NOT EXISTS guard may have inserted nothing
         before = con.total_changes
         return store.write_now(con, sql, args) and con.total_changes > before
     return con.execute(sql, args).rowcount == 1
@@ -211,7 +233,7 @@ def latest_reusable(con, project: str, identity_key: str | None, eff: str, fp, c
 # Codex runs every shell command with this table over its own environment (codex-cli 0.172, unified exec; the strings
 # sit together in codex.exe), while the hook process it starts has none of it. A Codex hook receipt then named an
 # environment the command never had, and `aieff result` in the Codex shell answered "environment variables LANG,
-# LC_ALL" (Codex Desktop live probe on 1.5.2, 02.12, step 4). Only names a declaration reads count (_COMMON_ENV: LANG,
+# LC_ALL". Only names a declaration reads count (_COMMON_ENV: LANG,
 # LC_ALL); a Codex build that sets none of it makes `aieff run` and `result` in its shell disagree, never a hold.
 CODEX_SHELL_ENV = {"NO_COLOR": "1", "TERM": "dumb", "LANG": "C.UTF-8", "LC_CTYPE": "C.UTF-8", "LC_ALL": "C.UTF-8",
                    "COLORTERM": "", "PAGER": "cat", "GIT_PAGER": "cat", "GH_PAGER": "cat", "CODEX_CI": "1"}
@@ -309,16 +331,26 @@ def on_pre_shell(con, ev: Event, plan: PrePlan) -> Decision:
     if stale:
         decision = Decision(context="\n".join(x for x in (decision.context, stale) if x), action=decision.action + "+stale")
     actor = hook_actor(ev)
-    decision.run_id = con.execute(
+    # One hook receipt per tool call, also when the seen guard could not be written: a second one would leave the
+    # post event two 'running' rows and no receipt.
+    cur = con.execute(
         "INSERT INTO runs(project, root, kind, cwd, cmd_key, base_key, loose_key, windowed, client, session, agent, "
         "tool_use_id, fp_pre, fp_desc, t_start, outcome, source, env, receipt_version, identity_key, cwd_key, git_branch,"
         "agent_role,surface,task_id,turn_id,invocation_key,independent) "
-        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'running','hook',?,?,?,?,?,?,?,?,?,?,?)",
+        "SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'running','hook',?,?,?,?,?,?,?,?,?,?,? "
+        "WHERE ? IS NULL OR ?='' OR NOT EXISTS (SELECT 1 FROM runs WHERE tool_use_id=? AND client=? AND session=? "
+        "AND agent=? AND turn_id IS ? AND task_id IS ? AND agent_role IS ? AND surface IS ? AND cwd_key=? "
+        "AND source='hook')",
         (project, root, kind, eff, key, base, plan.loose, int(windowed), ev.client, ev.session, ev.agent, ev.tool_use_id,
          fp.value, checkrun.input_description(fp), now, env, checkrun.RECEIPT_VERSION, plan.identity,
          checkrun.cwd_key(eff), fp.branch, actor.role, actor.surface, actor.task, actor.turn,
-         digest(ev.argv or ev.command), int(decision.action.split("+")[0] in ("override", "after-override"))),
-    ).lastrowid
+         digest(ev.argv or ev.command), int(decision.action.split("+")[0] in ("override", "after-override")),
+         ev.tool_use_id, ev.tool_use_id, ev.tool_use_id, ev.client, ev.session, ev.agent, actor.turn, actor.task,
+         actor.role, actor.surface, checkrun.cwd_key(eff)),
+    )
+    if cur.rowcount != 1:
+        return Decision(action="duplicate")
+    decision.run_id = cur.lastrowid
     if stale and trace:
         _record_start_advice(con, ev, project, trace, decision.run_id, fp.value)
     return decision
@@ -342,7 +374,7 @@ def _reuse_reason(row, key, fp, ev, messages) -> str:
 
 
 def _record_start_advice(con, ev: Event, project: str, trace: list, run_id: int | None, fp: str | None) -> None:
-    """A trace of each pre-start advice shown (audit F-24); accounting never changes the decision."""
+    """A trace of each pre-start advice shown; accounting never changes the decision."""
     try:
         from .attribution import hook_actor
         from .signals import record_start_advice
@@ -369,8 +401,7 @@ _MOVE = re.compile(r"^\s*\(?\s*(?:cd|chdir|set-location|sl|pushd|push-location|p
 
 def _call_part(ev: Event, parts: list[str]) -> tuple[str, str] | None:
     """(The one `aieff run` part of a text command, its folder) or None. Other steps change none of its argv: steps
-    after it run after it ends, and of the steps before it only a `cd` matters (observer findings 3 and 10, 02.12:
-    `> log 2>&1; echo exit $? >> log; tail log`, `git commit ...; cd <folder> && aieff run ...`, receipts 1900, 1924-1926).
+    after it run after it ends, and of the steps before it only a `cd` matters.
     None for a second call, for another check in the command (it keeps its own unrecorded-check handling) and for a
     move before the call the hook cannot follow (`cd -`, `popd`, `cd $VAR`)."""
     calls = [i for i, p in enumerate(parts) if _AIEFF_RUN.search(p)]
@@ -440,7 +471,7 @@ def plan_aieff_run(ev: Event) -> tuple[str, str, bool, tuple[str, ...] | None] |
             eff = os.path.abspath(os.path.join(eff, target))
         shell = "--shell" in opts.split()
         # The argv `aieff run` itself receives: without it run_scope read `--root <worktree> 2>&1 | tail -25` as text,
-        # missed the worktree and the caller handoff named the main folder's project (receipts 1823-1829, 02.12).
+        # missed the worktree and the caller handoff named the main folder's project.
         inner_argv = None if shell else classify.simple_argv(inner) or classify.literal_argv(
             inner, checkrun.window_shell(shell_tool(ev)))
     if shell:
@@ -462,7 +493,7 @@ def on_pre_aieff_run(con, ev: Event, eff: str, inner: str, shell: bool, argv: tu
     if not _first_event(con, ev, "pre", eff):
         return Decision(action="duplicate", scope=scope)
     loose = checkrun.keys_for(inner)[3]
-    # The handoff argv must be what `aieff run` receives: without the outer `2>&1 | tail -N` and quotes (02.12, the project runner).
+    # The handoff argv must be what `aieff run` receives: without the outer `2>&1 | tail -N` and quotes.
     argv = None if shell else argv or classify.simple_argv(inner) or classify.literal_argv(
         inner, checkrun.window_shell(shell_tool(ev)))
     if ev.session and ev.tool_use_id and argv:
@@ -549,7 +580,7 @@ def on_post_shell(con, ev: Event, wrapped_run=None) -> Decision:
     kind = row["kind"] or find_root(root)[1]
     scope = (root, kind)
     now = time.time()
-    # A failure without "Exit code N" never finished as a run (audit F-20): its partial text may still show a runner
+    # A failure without "Exit code N" never finished as a run: its partial text may still show a runner
     # failure line, so the verdict must not judge it.
     no_exit = ev.kind == "postfail" and ev.exit_code is None
     if ev.background or not ev.response_present or ev.interrupted or no_exit:
@@ -596,12 +627,14 @@ def on_post_shell(con, ev: Event, wrapped_run=None) -> Decision:
     fp_post = end_fp.value if matches_call else None
     if fp_post != row["fp_pre"]:
         fp_post = None
-    con.execute(
+    # Only a receipt still 'running' is completed (a second post of the same call may get past an unwritten guard).
+    if con.execute(
         "UPDATE runs SET outcome=?, verdict=?, exit_code=?, t_end=?, duration_ms=?, out_hash=?, out_tail=?, out_file=?, "
-        "fp_post=?, env_post=?, duration_source=? WHERE id=?",
+        "fp_post=?, env_post=?, duration_source=? WHERE id=? AND outcome='running'",
         (outcome, how, code, now, duration, out_hash, _tail(masked_text), out_file, fp_post, env_post,
          "client_duration" if reported else "hook_interval", row["id"]),
-    )
+    ).rowcount != 1:
+        return Decision(action="duplicate", scope=scope, run_id=row["id"])
     extra = _analyse_hook_run(con, row["id"], row["root"]) if outcome in ("pass", "fail") else None
     decision = _post_shell_failure(con, ev, row, outcome, out_hash, fp_post, env_post)
     if extra:
@@ -682,13 +715,13 @@ def on_pre_unrecorded_project_check(con, ev: Event, cwd: str) -> Decision:
     return Decision(action="project-check-pre")
 
 
-# --- shell: the time of a WORKLOG.md entry (audit 02.12, 8.1) ------------------------------
+# --- shell: the time of a WORKLOG.md entry ------------------------------
 # Only commands that mention "worklog" get here (hook.run). A header "## YYYY-MM-DD HH:MM" in text appended to WORKLOG.md
 # is compared with the local clock by whole minutes; times inside the entry body are never read.
 WORKLOG_CLOCK_SLACK_MIN = 2
 # Quoted text, PowerShell here-strings and heredoc bodies are data: a verb or a `>>` inside them appends nothing
-# (review 1.5.x, P2.1: `Write-Output 'Add-Content WORKLOG.md "## ..."'` got the advice). So is a comment: `#` at the start of
-# a word up to the line end, and a PowerShell `<# ... #>` block (review 1.5.2, Codex P2.1).
+# So is a comment: `#` at the start of
+# a word up to the line end, and a PowerShell `<# ... #>` block.
 _HERE_STRING = re.compile(r"@(['\"])[ \t]*\r?\n.*?\r?\n\1@", re.DOTALL)
 _HEREDOC = re.compile(r"(<<-?[ \t]*(['\"]?)([A-Za-z_]\w*)\2[^\n]*\n)(?:.*?\n)?[ \t]*\3[ \t]*(?=\r?\n|$)", re.DOTALL)
 _BODY = re.compile(r"\x02(\d+)\x02")
@@ -710,7 +743,7 @@ _SWITCH_PARAMS = {"-append", "-force", "-nonewline", "-noclobber", "-passthru", 
                   "-usetransaction"}
 _APPEND_FLAGS = {"-a", "-append", "--append"}
 _TEE_VALUE_PARAMS = {"-variable", "-encoding", "-inputobject"}  # `tee` is Tee-Object in PowerShell
-# Commands that only read or search: a header in a statement made of them is not appended text (review 1.5.2, P2-1:
+# Commands that only read or search: a header in a statement made of them is not appended text (e.g.
 # `Add-Content WORKLOG.md '## <now>'; Select-String -Path WORKLOG.md -Pattern '## <old>'` got the advice).
 _READERS = {"select-string", "sls", "grep", "egrep", "fgrep", "rg", "findstr", "get-content", "gc", "cat", "type", "head",
             "tail", "wc", "git", "test-path", "where-object", "select-object", "measure-object"}
@@ -729,7 +762,7 @@ def _worklog_append_text(command: str) -> str | None:
     `Out-File -Append`, `[IO.File]::AppendAllText|AppendAllLines|AppendText(path, ...)` and a Python `open(path, 'a')`, anywhere in a
     part (`if (...) { Add-Content ... }`, `command tee -a`). A target the text cannot resolve (`$log`, `(Join-Path ...)`)
     counts, since the command names WORKLOG.md: a missed append loses the advice, while the advice also needs a header
-    off the clock (review 1.5.2, P3-2). The text is every statement except those that only read or search."""
+    off the clock. The text is every statement except those that only read or search."""
     bodies: list[str] = []
 
     def hold(m, keep=""):
@@ -846,7 +879,7 @@ def _append_targets(verb: str, words: list[str]) -> tuple[list[str], bool]:
     """(target words, whether an append flag is set) of one Add-Content, Out-File, tee or Tee-Object call. Add-Content
     and Out-File take their path at the first position; every operand of tee is a file (GNU tee; PowerShell's tee is
     Tee-Object, whose first position is its path). An unfamiliar named parameter takes the next word as its value.
-    A redirection operand is no target: `< WORKLOG.md` is input, `> x` overwrites (review 1.5.2, P2-1)."""
+    A redirection operand is no target: `< WORKLOG.md` is input, `> x` overwrites."""
     targets, positional, append, i = [], [], False, 0
     while i < len(words):
         word = words[i]
@@ -903,7 +936,7 @@ def record_worklog_clock(con, ev: Event, note: tuple[str, str, int]) -> None:
         from .paths import project_id
 
         root, _ = find_root(_shell_cwd(ev)) if ev.cwd else ("", "unknown")
-        # Optional: written without waiting, skipped while another writer holds the database (review 1.5.x, P1.1).
+        # Optional: written without waiting, skipped while another writer holds the database.
         _signal(con, ev, project_id(root) if root else "", "worklog_clock", note[1], None, detail=f"{note[2]} min",
                 no_wait=True)
     except Exception:  # noqa: BLE001, S110 - accounting never fails the hook
@@ -988,7 +1021,7 @@ def record_lessons_shown(con, ev: Event, pick: LessonPick) -> None:
 
 def _unshown_lessons(ev: Event, root: str, items: list[dict], record: bool = True) -> list[dict]:
     """A lesson at its command is shown once per session, client, agent and lesson id (signal lesson_shown): the same
-    lesson on every matching command was noise (audit F-16). The database is opened only when a lesson matched."""
+    lesson on every matching command was noise. The database is opened only when a lesson matched."""
     from . import store
     from .paths import project_id
 
@@ -1029,8 +1062,7 @@ _RUN_WRAPPER = re.compile(
 
 def _project_receipt_outcome(ev: Event, row, text: str, ended: float) -> tuple[str, str] | None:
     """The outcome of a literal run_checks behind an output window, from the project receipt it is proven to have
-    written in this run (observer finding 11, 02.12: `run_checks.py ... 2>&1 | tail -4` ending with
-    `GREEN tree=... tests: 35 passed, 15.1s; receipt=...` stayed unknown, receipts 1935, 1944, 1952). A partial or
+    written in this run. A partial or
     incomplete project verdict decides nothing."""
     check = _project_check_part(classify._check_parts(ev.command, [], [], ev.argv))
     if not check:
@@ -1050,8 +1082,8 @@ def _project_receipt_outcome(ev: Event, row, text: str, ended: float) -> tuple[s
 def _unrecorded_check_tip(con, ev: Event, root: str, cfg, cwd: str, ended: float) -> str | None:
     """A command that ran a check mixed with other steps (searches, other tools, a redirect into a file and a read
     of it): the hooks cannot record it. Say so once per repository, client, agent and session, so the agent can
-    run a check others rely on as its own command (27.11: the final check of a commit). All
-    worktrees of one repository count as one: per worktree, one session got 45 such tips (audit F-16)."""
+    run a check others rely on as its own command. All
+    worktrees of one repository count as one: per worktree, one session got 45 such tips."""
     from . import messages
     from .paths import project_id
     if not cfg.enabled:
@@ -1079,8 +1111,7 @@ def _unrecorded_check_tip(con, ev: Event, root: str, cfg, cwd: str, ended: float
             return None
     else:
         repository = None
-    # A check whose program the shell could not start never ran: the tip must not offer the same command again
-    # (session 7a6db0f1, 02.12: a missing .venv/Scripts/ruff.exe in `ruff check ...; git commit`).
+    # A check whose program the shell could not start never ran: the tip must not offer the same command again.
     program = classify.launch_failure(original, ev.response_text)
     shown = redact(program) if program else None
     if shown is not None and (len(shown) > 200 or not shown.isprintable()):
@@ -1099,8 +1130,8 @@ _TIP_SHELL_SYNTAX = re.compile(r"[({!]|\[\[|(?:if|for|while|until|case|function|
 
 def _tip_launch(part: str) -> tuple[str, str] | None:
     """(Variable settings to put before `aieff`, the command after `aieff run --`) for a check part, or None when the
-    part cannot start as `aieff run -- <part>`: `aieff run` starts argv[0] without a shell (observer finding 8, 02.12:
-    tips offered `aieff run -- time …`, `aieff run -- NAME=value …` and `aieff run -- (…`). A leading `time` is dropped
+    part cannot start as `aieff run -- <part>`: `aieff run` starts argv[0] without a shell (tips offered
+    `aieff run -- time …`, `aieff run -- NAME=value …` and `aieff run -- (…`). A leading `time` is dropped
     (the receipt keeps the duration); leading `NAME=value` settings go before `aieff`, which passes them on."""
     text = part.removeprefix("& ").lstrip()
     if m := _TIP_TIME.match(text):
@@ -1127,7 +1158,7 @@ def on_post_repeat(con, ev: Event, label: str, input_key: str, cfg=None, scope=N
         if kind == "unknown":
             return Decision(action="scope-unknown", scope=scope)
         cfg = config.load(root)
-    if not cfg.enabled:  # enabled = false: no advice at all (Codex review, item 10)
+    if not cfg.enabled:  # enabled = false: no advice at all
         return Decision(action="disabled", scope=scope)
     text = stable_text(ev.response_text)
     if not text:
@@ -1188,7 +1219,7 @@ def on_session_start(con, ev: Event) -> Decision:
     if kind == "unknown":
         return Decision(action="scope-unknown", scope=scope)
     cfg = config.load(root)
-    # enabled = false switches the project off completely, lessons included (Codex review of 1.2.8, item 10)
+    # enabled = false switches the project off completely, lessons included
     lesson_block = None
     if cfg.enabled:
         if ev.source in ("resume", "compact"):

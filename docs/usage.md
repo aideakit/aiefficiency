@@ -6,10 +6,22 @@ This page is for the people and agents who use AIEFFICIENCY day to day: check re
 
 | Entry point | For | Commands |
 |---|---|---|
-| `<AIEFF_HOME>\runtime\aieff.cmd` (or `aieff` on `PATH`; `runtime\aieff` in Git Bash) | agents and everyday use; runs the deployed release, the same code the hooks run | `run`, `result`, `wait`, `cancel`, `plan`, `lesson`, `context`, `mark`, `ingest`, `report`, `rules`, `status`, `watchdog`, `disable`, `enable`, `gc` |
+| `aieff` on `PATH` (`<AIEFF_HOME>\runtime\aieff.exe` in PowerShell and cmd, `runtime\aieff` in Git Bash, `runtime\aieff.cmd` as a fallback) | agents and everyday use; runs the deployed release, the same code the hooks run | `run`, `result`, `wait`, `cancel`, `plan`, `lesson`, `context`, `mark`, `ingest`, `report`, `rules`, `slot`, `status`, `watchdog`, `advisor-record`, `disable`, `enable`, `gc` |
 | `python -I -B <AIEFF_HOME>\bin\aieff.py` | maintenance from the repository | `install`, `uninstall`, `deploy`, `rollback`, `restore-state`, `doctor` |
 
 Maintenance commands refuse to run from the deployed release and name the repository entry point instead. Unfinished edits in the repository never affect agents until `deploy`.
+
+### Windows launchers
+
+`install` writes three launchers into `runtime\`:
+
+| Launcher | Used by | Arguments |
+|---|---|---|
+| `aieff.exe` | PowerShell and cmd (Windows picks `.exe` before `.cmd` for a bare `aieff`) | Forwards the original command line to Python unchanged, including line breaks, `| & ^ < >`, `%VAR%` and quotes. Built from [bin/launcher/aieff_launcher.c](../bin/launcher/aieff_launcher.c); `bin\launcher\build.cmd` rebuilds it with the Microsoft C compiler. |
+| `aieff` (no extension) | Git Bash, which does not run `.cmd` files by name | Passed by bash as separate arguments. |
+| `aieff.cmd` | Anything that calls it by full name | `cmd.exe` re-parses the arguments: it refuses a check whose argument contains a line break (exit 2, before any run), and it can change `| & ^ < >`, `%VAR%` and quotes in an argument the calling shell did not quote. Pass such a check through `aieff.exe`, or put it in a script file. |
+
+If `bin\launcher\aieff_launcher.exe` is missing (for example you deleted it to build your own), `install` skips `aieff.exe` and the other two launchers still work.
 
 ## Check receipts
 
@@ -19,6 +31,8 @@ A receipt is a record of one check that any agent, subagent or later session can
 |---|---|
 | `aieff run -- <command and arguments>` | Runs the check and prints a receipt when it ends: outcome, runner summary, author and time, project state, output tail, log path. The exit code is the check's own exit code. |
 | `aieff run --background -- <command>` | Starts the check detached and returns the receipt number at once. In Claude Code, running a plain `aieff run` with `run_in_background` works too. |
+| `aieff run --input <path> -- <command>` | Adds a file or folder the check reads that the project snapshot does not cover (an ignored `Artifacts/` folder, test data outside the project). Its content is hashed (SHA-256) into the receipt, so reuse and validity account for it. Repeatable. |
+| `aieff run --progress-file <path> -- <command>` | For a check that writes progress to its own log: `aieff result` and `aieff wait` show that file's last line and its age while the check runs. |
 | `aieff wait <id> [<id>...] --timeout <s>` | Blocks until the check ends and returns as soon as it does (no polling). `--any` returns when the first of several ends. When the check is still running at the timeout, it suggests one timeout that fits the past runs of that check. |
 | `aieff result <id>` | The outcome, its origin, and whether it still holds for the current files and environment. `--command <text>` finds the newest receipt whose command contains the text; `--list` shows recent receipts of the project; `--lines N` shows more of the log. |
 | `aieff cancel <id>` | Stops the check's whole process tree; the receipt becomes `interrupted`. |
@@ -34,7 +48,11 @@ A receipt is a record of one check that any agent, subagent or later session can
 | `INTERRUPTED` | Cancelled or timed out. |
 | `UNKNOWN` (`lost`) | The runner ended without writing a result. |
 
-A receipt whose project files changed while the check ran "does not describe one state" and is never reused.
+A receipt whose project files changed while the check ran "does not describe one state" and is never reused. Files the check writes itself (for example its JUnit report or a build folder) do not count as such a change.
+
+The first line of `aieff result` and of `aieff wait` names the state in one word: `PASSED`, `FAILED`, `RUNNING`, `QUEUED` (waiting for the machine slot), `STALE` (passed, but files changed since), `INTERRUPTED`, `LOST`, `UNPROVEN`, `INCOMPLETE` or `NO_RESULT_YET`. Read the state from that word rather than from the exit code: `pwsh -Command` turns exit codes 2 and 3 into 1. The JSON output has the same value in `state`.
+
+A measurement or probe that is not a test runner can report its own criteria on one output line, `AIEFF-RESULT: pass=2 fail=1` (or the same as JSON); the receipt shows the last such line next to the outcome.
 
 ### Whether a result still holds
 
@@ -112,6 +130,8 @@ Logs are kept in `state\out\<project>\run-<id>.log`, masked for secrets line by 
 | Codex, waiting for subagents | `wait_agent` with `timeout_ms` 300000–3600000; it returns as soon as the agent has news | `timeout_ms` 10000–3600000, default 30000 | chains of 10–60 s `wait_agent` calls; the optional wait hook lengthens the third one ([hooks.md](hooks.md#codex-hook-groups)) |
 
 If a check ends as `lost`, interrupted or with an unknown outcome, look at the receipt and the project state before deciding on a new run.
+
+From the second foreground `sleep` of 30 seconds or more in one agent's shell calls, the hook before the command reminds that agent how to wait for the event instead, and repeats the reminder only every few such calls. It is text only and never blocks the command. Set `AIEFF_SLEEP_HINT=0` to turn it off.
 
 ## Signals for long checks
 
@@ -196,12 +216,23 @@ aieff context --query "<words or lesson id>" [--role main|subagent]           # 
 | `aieff report --session <id> --client claude\|codex [--compare <id>]` | one session: tool calls, receipts, waits, repeated failures and alternating checks, with attribution marked `unknown` where it cannot be proven |
 | `aieff report --current` | the same for the current client session, when its identity is available |
 | `aieff report --durations` / `--never-run` | see [Signals for long checks](#signals-for-long-checks) |
-| `aieff report --speed --run <id> [--json]` | the session's long checks, time lost to flaky failures, replay estimates and first-failure timing when present |
+| `aieff report --speed --run <id> [--json]` | the session's long checks, time lost to flaky failures, replay estimates and first-failure timing when present; checks that started on a busy machine are marked and kept out of the medians |
+| `aieff report --compare <N> <M> [--json]` | per test file: tests new in check M, tests that vanished, and shared tests whose time or outcome changed |
 | `aieff report --losses --days 7` | measured waits and time losses alongside signals that still need confirmation |
 
 ## Heavy checks and the machine slot
 
-Use `aieff run --heavy -- <command>` for a load test or benchmark. The slot is also taken automatically for declared full checks, recognized `run_checks --full` calls and pytest with two or more xdist workers. `aieff slot` shows the holder and queue. Direct commands run outside the slot.
+Heavy checks running side by side slow each other down and can make timing-sensitive tests fail. The machine slot lets one participating heavy check run at a time on the computer, across projects and agents; light checks never wait.
+
+Use `aieff run --heavy -- <command>` for a load test or benchmark. The slot is also taken automatically for declared full checks, recognized `run_checks --full` calls and pytest with two or more xdist workers. Direct commands run outside the slot.
+
+| Rule | Default (`[slot]` in `.aiefficiency.toml`) |
+|---|---|
+| A declared full check whose median over earlier passing runs is under `light_full_s` and that uses no xdist workers does not take the slot | 60 s, from at least `min_runs` (3) runs |
+| Side lane: one short check (expected up to `side_max_s`) may start beside a holder that declared an expected run of at least `side_holder_min`; never beside a holder of unknown duration, never two side checks at once | 120 s beside 30 min |
+| A request that has waited longer than `max_wait_min` is served before every request that arrived later, whatever its kind | 20 min |
+
+The expected run time comes from the median of the same command's earlier passing runs. A check without that history can declare it: `aieff run --heavy --expect <minutes> -- <command>`. `aieff slot` shows the holder with its expected end, and each waiter with its place in the queue and time waited; a waiting receipt reads `QUEUED`.
 
 An external runner can participate by implementing the [machine-slot protocol](../src/aiefficiency/machine_slot.py). Set `AIEFF_MACHINE_LOCK` consistently when using a custom lock path. Set `AIEFF_RUN_CHECKS_OWNS_SLOT=1` only for an invocation whose `run_checks` wrapper implements that same shared protocol. The default lock path uses the OS temporary directory and the name `aiefficiency_machine_slot.lock`.
 

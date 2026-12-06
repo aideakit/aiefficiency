@@ -11,6 +11,17 @@ Contract for external runners that share the slot:
 - a waiter keeps an OS-locked ticket <pid>_<ms>.json in <lock>.queue with its record plus "queued"; the lock goes to
   the first live waiter, mode "full" first, then by queue time; a ticket whose lock can be taken is a dead waiter's.
 
+Queue policy, with the external runners' sort key unchanged: both sides pick the head with the same key from the
+same ticket fields, so they always agree on it (two different orders could each defer to the other side's head and
+stall). AIEFFICIENCY steers only through the fields of its own tickets: the real mode is in "aieff_mode"; a ticket
+that waited longer than [slot] max_wait_min rewrites its "mode" to "full" with its original "queued", so it is served
+before every later ticket of any mode. An external runner's own tickets do not age this way unless it implements the
+same rewrite. A declared full check whose median is under [slot] light_full_s and that runs no xdist workers does
+not take the slot at all. Side lane (in a replay of one day's recorded jobs the summed wait fell from 942 to 374 min):
+one short check (expected <= [slot] side_max_s from the median of the same command, else `aieff run --expect`) may
+start beside a holder whose declared expected run is >= [slot] side_holder_min; never beside a holder of unknown
+duration, never two at once (an exclusive lock <lock>.side, which external runners need not read).
+
 Nesting: the runner that holds the slot gives its check AIEFF_MACHINE_SLOT=<lock>|<pid>|<ticks>; an `aieff run`
 inside that check sees its own holder there and does not wait. A `run_checks` call queued from inside the check (its
 ticket's process descends from the runner) gets the slot handed over: the runner releases it instead of deadlocking.
@@ -34,6 +45,7 @@ HELD_ENV = "AIEFF_MACHINE_SLOT"     # "<lock path>|<pid>|<ticks>" in the environ
 OFF_VALUES = ("off", "0", "false", "no")
 POLL_S = 2.0                        # how often a waiting runner looks again
 HANDOFF_POLL_S = 5.0                # how often a holding runner looks for a nested waiter of its own check
+SIDE_SUFFIX = ".side"               # the side lane's lock next to the machine lock
 
 
 def lock_path() -> str:
@@ -73,6 +85,18 @@ class _FileLock:
         os.fsync(fd)
         self._fd = fd
         return True
+
+    def rewrite(self, info: dict) -> bool:
+        """Replace the record of a held file in place; the OS lock (a byte at OFFSET) stays. False when not held."""
+        with self._guard:
+            if self._fd is None:
+                return False
+            data = json.dumps(info, ensure_ascii=False).encode("utf-8")
+            os.lseek(self._fd, 0, os.SEEK_SET)
+            os.write(self._fd, data)
+            os.ftruncate(self._fd, len(data))
+            os.fsync(self._fd)
+            return True
 
     @property
     def held(self) -> bool:
@@ -175,17 +199,99 @@ def waiters(path: str | None = None, mine: str | None = None) -> list[tuple[tupl
     return sorted(live, key=lambda item: item[0])
 
 
+def real_mode(record: dict) -> str:
+    """The check's own mode: an aieff ticket's "mode" is its queue class and may read "full" for a heavy check."""
+    return str(record.get("aieff_mode") or record.get("mode") or "?")
+
+
 def describe(record: dict | None) -> str:
     if not record:
         return "nobody"
-    what = record.get("by") or f"external runner ({record.get('mode') or '?'})"
+    by = record.get("by")
+    what = f"{by} ({real_mode(record)})" if by else f"external runner ({real_mode(record)})"
     return f"{what}, pid {record.get('pid')}, in {record.get('copy') or '?'}, since {record.get('since') or '?'}"
+
+
+def _ts(record: dict, key: str = "since") -> float | None:
+    """Epoch seconds of a record's start ("since_ts", else its ISO "since", as both sides write it)."""
+    value = record.get(f"{key}_ts")
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return float(value)
+    text = record.get(key)
+    if not isinstance(text, str) or not text:
+        return None
+    from datetime import datetime
+
+    for fmt in ("%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%dT%H:%M:%S"):
+        try:
+            return datetime.strptime(text, fmt).timestamp()
+        except ValueError:
+            continue
+    try:
+        return datetime.fromisoformat(text).timestamp()
+    except ValueError:
+        return None
+
+
+def _mins(seconds: float) -> str:
+    return f"{seconds / 60:.1f} min" if seconds >= 60 else f"{max(seconds, 0):.0f} s"
+
+
+def _expected(record: dict) -> float | None:
+    value = record.get("expected_s")
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0 else None
+
+
+def holder_text(record: dict | None, now: float | None = None) -> str:
+    """The holder with its run time and expected end (its start plus the median of the same command, when known)."""
+    if not record:
+        return "nobody"
+    now = time.time() if now is None else now
+    text = describe(record)
+    since = _ts(record)
+    if since is None:
+        return text + "; end unknown"
+    ran = now - since
+    expected = _expected(record)
+    if expected is None:
+        return text + f"; running {_mins(ran)}, end unknown (no median of its command)"
+    left = since + expected - now
+    end = time.strftime("%H:%M", time.localtime(since + expected))
+    return text + (f"; running {_mins(ran)} of ~{_mins(expected)} expected, ends ~{end} (in {_mins(left)})" if left > 0
+                   else f"; running {_mins(ran)}, over its expected {_mins(expected)} (expected end {end} passed)")
+
+
+def waiter_text(record: dict, now: float | None = None) -> str:
+    """A waiting ticket: who, its real mode, its queue class when different, wait so far and expected run time."""
+    now = time.time() if now is None else now
+    by = record.get("by") or "external runner"
+    parts = [f"{by} ({real_mode(record)}) in {record.get('copy') or '?'}"]
+    if record.get("aieff_mode") and record.get("mode") != record.get("aieff_mode"):
+        parts.append(f"queued as {record.get('mode')}: {record.get('queue_reason') or 'policy'}")
+    queued = record.get("queued")
+    ok = isinstance(queued, (int, float)) and not isinstance(queued, bool) and queued > 0
+    parts.append(f"waiting {_mins(now - queued)}" if ok else "waiting ?")
+    expected = _expected(record)
+    parts.append(f"expected run ~{_mins(expected)}" if expected else "expected run unknown")
+    return f"pid {record.get('pid')}: " + ", ".join(parts)
 
 
 def status() -> dict:
     """For `aieff slot` and receipts: lock path, holder and waiters, read only (dead tickets are cleaned)."""
     path = lock_path()
-    return {"lock": path, "holder": holder(path), "waiters": [data for _, _, data in waiters(path)]}
+    return {"lock": path, "holder": holder(path), "side": holder(side_path(path)),
+            "waiters": [data for _, _, data in waiters(path)]}
+
+
+def position_of(pid: int | None, path: str | None = None) -> tuple[int, int] | None:
+    """(1-based place, number of waiters) of runner `pid`'s ticket in serving order, or None without a ticket."""
+    if not pid:
+        return None
+    queued = waiters(path or lock_path())
+    for index, (_, _, data) in enumerate(queued):
+        if data.get("pid") == pid:
+            return index + 1, len(queued)
+    return None
 
 
 # --- which checks take the slot -------------------------------------------------------------------------
@@ -217,10 +323,14 @@ def _pytest_with_workers(display: str) -> bool:
     return False
 
 
-def mode_for(display: str, argv: list[str] | None, cwd: str, cfg, *, heavy: bool) -> tuple[str | None, str]:
+def mode_for(display: str, argv: list[str] | None, cwd: str, cfg, *, heavy: bool,
+             history: tuple[float | None, int] = (None, 0)) -> tuple[str | None, str]:
     """('full' | 'heavy', why) when this check takes the slot, else (None, why). Heavy: `aieff run --heavy`, the
     project's declared full check ([checks] full), or pytest with two or more xdist workers.
-    An external run_checks wrapper can explicitly take responsibility for the shared lock."""
+    An external run_checks wrapper can explicitly take responsibility for the shared lock.
+    `history` = (median seconds, count) of the earlier green runs of the same command: a declared full check with a
+    median under [slot] light_full_s from at least [slot] min_runs runs and no xdist workers is light (a 12-test full
+    check of 5-16 s used to wait 5.7-20.6 min for the slot)."""
     from . import classify
     from .checkrun import keys_for
 
@@ -239,6 +349,14 @@ def mode_for(display: str, argv: list[str] | None, cwd: str, cfg, *, heavy: bool
         return "full", "the project runner's full check"
     full = str(((cfg.checks or {}) if cfg is not None else {}).get("full") or "")
     if full and keys_for(full)[3] == keys_for(display)[3]:
+        median_s, runs = history
+        light_s = float(getattr(cfg, "slot_light_full_s", 60.0))
+        min_runs = int(getattr(cfg, "slot_min_runs", 3))
+        if (median_s is not None and runs >= min_runs and median_s < light_s and not heavy
+                and not _pytest_with_workers(display)):
+            return None, (f"the project's full check is light: median {_mins(median_s)} of {runs} earlier green runs "
+                          f"is under [slot] light_full_s = {light_s:g} s and it runs no xdist workers; "
+                          "it ran without the machine slot")
         return "full", "the project's full check ([checks] full)"
     if heavy:
         return "heavy", "aieff run --heavy"
@@ -251,7 +369,8 @@ def inherited_holder() -> str | None:
     """'pid N' when this process runs inside a check whose runner still holds the same slot, else None."""
     value = os.environ.get(HELD_ENV) or ""
     parts = value.split("|")
-    if len(parts) != 3 or os.path.normcase(parts[0]) != os.path.normcase(lock_path()):
+    if len(parts) != 3 or os.path.normcase(parts[0]) not in (os.path.normcase(lock_path()),
+                                                             os.path.normcase(side_path())):
         return None
     record = holder(parts[0])
     if not record or str(record.get("pid")) != parts[1] or str(record.get("started")) != parts[2]:
@@ -267,6 +386,9 @@ class Held:
     def __init__(self, lock: _FileLock, info: dict, waited_s: float, first_holder: str | None):
         self._lock, self.info, self.waited_s, self.first_holder = lock, info, waited_s, first_holder
         self.handed_to: str | None = None
+        self.queue_note = ""  # promotion after a long wait, when it happened
+        self.lane = "main"    # "side": a short check started beside a long holder (side_path), not in the slot
+        self.beside = ""
         self._stop = threading.Event()
         self._watch: threading.Thread | None = None
 
@@ -277,7 +399,10 @@ class Held:
     def watch_nested(self) -> None:
         """Release the slot when a waiter descended from this runner queues for it (a run_checks inside the check):
         holding it would deadlock. The slot goes back to the queue in its order, so the nested run gets it when it is
-        first; the rest of this check runs without the slot."""
+        first; the rest of this check runs without the slot. A side job holds no place in the queue: nothing to do."""
+        if self.lane == "side":
+            return
+
         def loop():
             me = os.getpid()
             while not self._stop.wait(HANDOFF_POLL_S) and self._lock.held:
@@ -302,10 +427,14 @@ class Held:
 
     def note(self) -> str:
         parts = []
+        if self.lane == "side":
+            parts.append(f"machine slot: ran on the side lane beside {self.beside} (a short check beside a long holder; "
+                         "one side job at a time)")
         if self.waited_s >= 1:
             minutes = self.waited_s / 60
             when = f"{minutes:.1f} min" if minutes >= 1 else f"{self.waited_s:.0f} s"
-            parts.append(f"machine slot: waited {when} before start behind {self.first_holder or 'another heavy run'}")
+            parts.append(f"machine slot: waited {when} before start behind {self.first_holder or 'another heavy run'}"
+                         + (f" ({self.queue_note})" if self.queue_note else ""))
         if self.handed_to:
             parts.append(f"machine slot released for a nested run queued inside this check ({self.handed_to}); "
                          "the rest of the check ran without it")
@@ -323,17 +452,55 @@ def _poll_s() -> float:
     return value if 0 < value <= 60 else POLL_S
 
 
-def acquire(info: dict, *, on_wait=None, poll_s: float | None = None, timeout_s: float | None = None) -> Held:
-    """Wait in the project runner's queue until the slot is ours. `info` is the holder record (pid, started, copy, mode, since,
-    by); `on_wait(state, record)` is called once, when the wait starts. A killed runner drops its lock and its ticket
-    with its process. Raises SlotTimeout after `timeout_s` (the check's own --timeout), SlotUnavailable when the
-    lock file keeps failing with an OS error (a transient one, e.g. an antivirus scan, is retried)."""
+def side_path(path: str | None = None) -> str:
+    """The side lane's lock: one short check at a time beside a long holder (AIEFFICIENCY only)."""
+    return (path or lock_path()) + SIDE_SUFFIX
+
+
+def side_lane_open(record: dict | None, min_holder_s: float) -> bool:
+    """A side job may start beside `record` only when the holder is alive and declares an expected run of at least
+    `min_holder_s`; never beside a holder of unknown duration (an external runner, a check without history)."""
+    expected = _expected(record) if record else None
+    return expected is not None and expected >= min_holder_s
+
+
+def _try_side(path: str, info: dict, min_holder_s: float) -> tuple[_FileLock, str] | None:
+    current = holder(path)
+    if not side_lane_open(current, min_holder_s):
+        return None
+    side = _FileLock(side_path(path))
+    record = {**info, "lane": "side", "beside": describe(current)}
+    if "since_ts" in record:
+        record.update(since=time.strftime("%Y-%m-%dT%H:%M:%S%z"), since_ts=time.time())
+    try:
+        if side.try_acquire(record):  # the side lock is exclusive: never two side jobs at once
+            info.update(record)
+            return side, describe(current)
+    except OSError:
+        pass
+    return None
+
+
+def acquire(info: dict, *, on_wait=None, poll_s: float | None = None, timeout_s: float | None = None,
+            promote_after_s: float | None = None, side_lane_after_s: float | None = None) -> Held:
+    """Wait in the shared queue until the slot is ours. `info` is the holder record (pid, started, copy, mode, since,
+    by); `on_wait(state, record, place)` is called once, when the wait starts (place: (n, of) of this ticket, or
+    None without one). A killed runner drops its lock and its ticket with its process. Raises SlotTimeout after
+    `timeout_s` (the check's own --timeout), SlotUnavailable when the lock file keeps failing with an OS error (a
+    transient one, e.g. an antivirus scan, is retried).
+    The ticket's "aieff_mode" is the real mode. After `promote_after_s` of waiting the ticket rewrites its "mode" to
+    "full", keeping its "queued" time (served before every later ticket on both sides).
+    `side_lane_after_s`: this is a short check eligible for the side lane; it starts there, without the main lock,
+    when the holder's expected run is at least this long and no other side job runs (Held.lane == "side")."""
     path = lock_path()
     poll = poll_s if poll_s is not None else _poll_s()
     lock = _FileLock(path)
     ticket: _FileLock | None = None
+    ticket_info: dict = {}
     queue_ok = True
     first: str | None = None
+    announced = False
+    note = ""
     started = time.monotonic()
     errors = 0
     try:
@@ -341,6 +508,8 @@ def acquire(info: dict, *, on_wait=None, poll_s: float | None = None, timeout_s:
             queued = waiters(path, ticket.path if ticket else None) if queue_ok else []
             head = queued[0] if queued else None
             if head is None or (ticket is not None and head[1] == ticket.path):
+                if "since_ts" in info:  # the hold starts now, not when the wait started (expected end = start + median)
+                    info.update(since=time.strftime("%Y-%m-%dT%H:%M:%S%z"), since_ts=time.time())
                 try:
                     taken = lock.try_acquire(info)
                     errors = 0
@@ -350,25 +519,48 @@ def acquire(info: dict, *, on_wait=None, poll_s: float | None = None, timeout_s:
                         raise SlotUnavailable(f"{type(exc).__name__}: {exc}") from exc
                     taken = False
                 if taken:
-                    return Held(lock, info, time.monotonic() - started, first)
+                    held = Held(lock, info, time.monotonic() - started, first)
+                    held.queue_note = note
+                    return held
                 record, state = _read(path) or {}, "held by"
             else:
                 record, state = head[2], "queued behind"
+            if side_lane_after_s:
+                side = _try_side(path, info, side_lane_after_s)
+                if side is not None:
+                    held = Held(side[0], info, time.monotonic() - started, first)
+                    held.lane, held.beside, held.queue_note = "side", side[1], note
+                    return held
             if timeout_s and time.monotonic() - started >= timeout_s:
                 raise SlotTimeout(f"waited {timeout_s:.0f} s behind {describe(record)}")
             if first is None:
                 first = describe(record)
-                if on_wait is not None:
-                    on_wait(state, record)
             if ticket is None and queue_ok:
                 candidate = _FileLock(os.path.join(path + ".queue", f"{os.getpid()}_{int(time.time() * 1000)}.json"))
+                ticket_info = {**info, "aieff_mode": info.get("mode"), "queued": time.time()}
                 try:
-                    if candidate.try_acquire({**info, "queued": time.time()}):
+                    if candidate.try_acquire(ticket_info):
                         ticket = candidate
                     else:
                         queue_ok = False
                 except OSError:
                     queue_ok = False  # no ticket: wait without the queue, as the project runner does
+            if not announced:
+                announced = True
+                if on_wait is not None:
+                    place = position_of(info.get("pid"), path) if ticket is not None else None
+                    on_wait(state, record, place)
+            if (ticket is not None and promote_after_s and ticket_info.get("mode") != "full"
+                    and time.time() - ticket_info["queued"] >= promote_after_s):
+                waited = _mins(time.time() - ticket_info["queued"])
+                promoted = {**ticket_info, "mode": "full",
+                            "queue_reason": f"promoted after waiting {waited} (> [slot] max_wait_min)"}
+                try:
+                    if ticket.rewrite(promoted):
+                        ticket_info = promoted
+                        note = promoted["queue_reason"]
+                except OSError:
+                    pass  # stays in its mode; the next poll tries again
             time.sleep(poll)
     finally:
         if ticket is not None:
@@ -377,9 +569,31 @@ def acquire(info: dict, *, on_wait=None, poll_s: float | None = None, timeout_s:
                 os.unlink(ticket.path)
 
 
-def holder_info(mode: str, cwd: str, by: str) -> dict:
-    return {"pid": os.getpid(), "started": procwin.own_created_ticks(), "copy": cwd, "mode": mode,
-            "since": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "by": by}
+def holder_info(mode: str, cwd: str, by: str, expected_s: float | None = None) -> dict:
+    """The record external runners read (pid, started, copy, mode, since) plus ours: by, aieff_mode, since_ts and expected_s
+    (median of the same command's green runs, for the expected end shown to the queue). "since" is refreshed when the
+    slot is taken (acquire), so it is the hold's start, not the wait's."""
+    info = {"pid": os.getpid(), "started": procwin.own_created_ticks(), "copy": cwd, "mode": mode,
+            "since": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "by": by, "aieff_mode": mode, "since_ts": time.time()}
+    if expected_s:
+        info["expected_s"] = round(float(expected_s), 1)
+    return info
+
+
+def queue_text(pid: int | None) -> str | None:
+    """For a receipt that waits: its place in the queue, who is ahead and the holder with its expected end."""
+    if not pid:
+        return None
+    path = lock_path()
+    queued = waiters(path)
+    for index, (_, _, data) in enumerate(queued):
+        if data.get("pid") == pid:
+            text = f"place {index + 1} of {len(queued)} in the queue"
+            if index:
+                text += f", behind {waiter_text(queued[index - 1][2])}"
+            current = holder(path)
+            return text + f"; slot held by {holder_text(current)}" if current else text + "; slot free right now"
+    return None
 
 
 def waiting_for(pid: int | None) -> dict | None:

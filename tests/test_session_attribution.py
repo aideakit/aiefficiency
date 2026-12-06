@@ -48,7 +48,7 @@ def test_parallel_hooks_isolate_agent_client_and_worktree(git_project, tmp_path)
         assert {row["agent"] for row in rep["observed"]["receipts"]} == {"unknown", "helper-1"}
         assert {row["task_id"] for row in rep["observed"]["receipts"]} == {"task-1", "task-2"}
         assert all(row["tool_use_id"] == "same-call" for row in rep["observed"]["receipts"])
-        # 1.4.7 (audit F-05): the linked worktree of the same repository belongs to the session report.
+        # 1.4.7: the linked worktree of the same repository belongs to the session report.
         assert rep["coverage"]["observations"] == 8
         assert {row["worktree"] for row in rep["observed"]["receipts"]} == {cwd_key(str(git_project)), cwd_key(str(adjacent))}
         assert rep["worktree"] == cwd_key(str(git_project))
@@ -135,7 +135,7 @@ def test_report_waits_links_and_process_lookup_are_scope_safe(git_project, proje
         con.execute("UPDATE runs SET child_created_ticks=8 WHERE id=2")
         assert attribution.process_receipt(con, 15, 7)["process_role"] == "child"
         assert attribution.process_receipt(con, 15, 7.0)["status"] == "unknown"
-    assert cli.main(["wait", "1", "2", "--timeout", "0", "--json"]) == 0  # two PASSes of unknown validity (F-18)
+    assert cli.main(["wait", "1", "2", "--timeout", "0", "--json"]) == 0  # two PASSes of unknown validity
     assert json.loads(capsys.readouterr().out)["finished"]
     assert cli.main(["report", "--current", "--compare", "check-owner", "--json"]) == 0
     report = json.loads(capsys.readouterr().out)

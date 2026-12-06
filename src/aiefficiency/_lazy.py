@@ -2,13 +2,12 @@
 
 checkrun and fingerprint need subprocess, shutil and procwin (ctypes) only to start or stop a process or to call
 git; the hook's post path for an ordinary command never does, and importing them (with uuid) cost about 15 ms
-per hook process (python -X importtime, 02.12.2026).
+per hook process.
 
 Reading an attribute of the proxy reads the real module. Setting one (monkeypatch in tests) stores it on the proxy
 only: it replaces the attribute for code that calls through the proxy, such as checkrun's `procwin.alive(...)`, while
 the real module's own functions keep the original. Forwarding the write instead deletes the real attribute: pytest's
-monkeypatch undoes a patch of an attribute that was not in the object's own __dict__ with delattr (1.5.6 full suite,
-receipt #1752: 29 tests failed on a deleted procwin.IS_WIN).
+monkeypatch undoes a patch of an attribute that was not in the object's own __dict__ with delattr.
 """
 
 from __future__ import annotations

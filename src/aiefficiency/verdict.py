@@ -24,7 +24,7 @@ _COMPOUND = re.compile(r"[|;&]")
 
 # (pattern, outcome) checked on the last lines of the output; first match wins, ALL fail patterns first: an
 # "EXIT=0" printed after a pipe (`ruff check . | tail; echo EXIT=$?`) is the pipe's code, so a failure line above
-# it must still win (audit A3).
+# it must still win.
 _SUMMARY = [
     (re.compile(r"test result: FAILED"), "fail"),
     (re.compile(r"^FAIL\b", re.MULTILINE), "fail"),
@@ -140,13 +140,13 @@ _SUMMARY_WINDOW = re.compile(
     r"|(?:select-object|select)[ \t]+-last[ \t]+\d+))+$", re.IGNORECASE
 )
 # Any window, also one that keeps the first lines (`| head -30`, `| Select-Object -First 20`): only a failure the runner
-# reported is read through it, never a pass (observer finding 7, receipts 1761, 1797: a node failure became unknown).
+# reported is read through it, never a pass.
 _ANY_WINDOW = re.compile(
     r"(?:[ \t]*2>&1)?(?:[ \t]*\|[ \t]*(?:(?:tail|head)(?:[ \t]+(?:-n[ \t]*|-)?\d+)?"
     r"|(?:select-object|select)[ \t]+-(?:last|first)[ \t]+\d+))+$", re.IGNORECASE
 )
-# The footer the shell's `time` keyword prints after the timed command's output (observer finding 9, receipts 1780,
-# 1783, 1828, 1842, 1844): `real 0m4.550s`, `user …`, `sys …`, or with `time -p` plain seconds.
+# The footer the shell's `time` keyword prints after the timed command's output: `real 0m4.550s`, `user …`,
+# `sys …`, or with `time -p` plain seconds.
 _TIMED = re.compile(r"time(?:[ \t]+-p)?[ \t]")
 _TIME_FOOTER = re.compile(r"^real[ \t]+\S+\nuser[ \t]+\S+\nsys[ \t]+\S+\Z", re.MULTILINE)
 _SGR = re.compile(r"\x1b\[[0-9;]*m")
@@ -170,8 +170,8 @@ _TAP_NESTED = re.compile(r"(?m)^[ \t]+(?:not )?ok \d+\b")
 _UNITTEST_RAN = re.compile(r"Ran ([1-9]\d{0,8}) tests? in \d+(?:\.\d+)?s")
 _UNITTEST_OK = re.compile(r"OK(?: \(((?:skipped|expected failures)=\d{1,9}(?:, (?:skipped|expected failures)=\d{1,9})?)\))?")
 _RUFF_FAILURE = re.compile(r"(?m)^Found [1-9]\d* errors?\b")
-# One ruff diagnostic is a reported violation, also when a window cut off the final `Found N errors` (observer finding
-# 12, receipts 1837, 1978: `ruff check ... | head -30`): the full form `F811 <message>` with `--> <path>:<line>:<col>` on
+# One ruff diagnostic is a reported violation, also when a window cut off the final `Found N errors`
+# (`ruff check ... | head -30`): the full form `F811 <message>` with `--> <path>:<line>:<col>` on
 # the next line, or the concise form `<path>:<line>:<col>: F401 <message>`.
 _RUFF_DIAGNOSTIC = re.compile(
     r"(?m)^[A-Z]{1,4}\d{1,4} \S[^\n]*\n[ \t]*--> [^\n]*:\d+:\d+$|^[^\s:][^\n]*?:\d+:\d+: [A-Z]{1,4}\d{1,4} ")
@@ -189,8 +189,8 @@ def _runner_parts(cmd: str, window: re.Pattern = _SUMMARY_WINDOW) -> list[str]:
 
 
 # Shells that run the command in their arguments: `cmd /c X`, `cmd /c start "" /b /wait X`, `pwsh -Command X`,
-# `bash -c X`. Their exit code is not the wrapped check's: `start /wait` exited 0 after `4 failed` (receipt 2153), and a
-# `/c` that Git Bash turned into `C:/` started an interactive cmd that ran nothing and exited 0 (receipt 2131).
+# `bash -c X`. Their exit code is not the wrapped check's: `start /wait` exited 0 after `4 failed`, and a
+# `/c` that Git Bash turned into `C:/` started an interactive cmd that ran nothing and exited 0.
 _RAW_TOKEN = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'|\S+")
 # cmd and `start` switches, also in the path form Git Bash gives them (`/b` -> `B:/`, `/wait` -> `C:/.../Git/wait`).
 _CMD_SWITCH = re.compile(
@@ -223,7 +223,7 @@ def _shell_payload(part: str) -> str | None:
         return None
     head = os.path.basename(_unquote(toks[i]).replace("\\", "/")).lower().removesuffix(".exe")
     i += 1
-    if head == "cmd":  # also without /c: from Git Bash `/c` arrives as `C:/` (receipt 2131)
+    if head == "cmd":  # also without /c: from Git Bash `/c` arrives as `C:/`
         while i < len(toks) and _cmd_switch(toks[i]) is not None:
             i += 1
         if i < len(toks) and toks[i].lower() == "start":
@@ -374,7 +374,7 @@ def judge(cmd: str, text: str, exit_code: int | None, exit_trusted: bool | None 
     if exit_code is not None and exit_code != 0:
         return "fail", f"exit {exit_code}"
     if (wrapped := _wrapped_check(cmd)) is not None:
-        # Only the wrapped check's own report decides: the wrapper's exit 0 proves nothing (receipts 2131, 2153).
+        # Only the wrapped check's own report decides: the wrapper's exit 0 proves nothing.
         outcome, how = judge(wrapped, text, exit_code, exit_trusted=False, cargo=cargo, output_complete=output_complete)
         if outcome == "unknown" and output_complete and how == _NO_RELIABLE_EVIDENCE:
             how = NO_FINAL_SUMMARY

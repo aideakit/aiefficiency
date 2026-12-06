@@ -1,4 +1,4 @@
-"""Isolated acceptance for result evidence and lesson presentation (R1-11–15)."""
+"""Isolated acceptance for result evidence and lesson presentation."""
 
 import json
 import time

@@ -1,4 +1,4 @@
-"""Speed report of a lead's long checks and the background advisor (1.7.6). Case: a multi-agent test series, 04.12: the advisor ran
+"""Speed report of a lead's long checks and the background advisor (1.7.6). Case: a multi-agent test series: the advisor ran
 once, by the lead's choice, on one green receipt with a narrow question; the red full runs after it (54.5 of 116 min)
 were never analysed, and no file with the ideas existed at the end of the stage."""
 
@@ -55,10 +55,16 @@ def test_the_series_of_a_session_with_its_proven_unstable_red_check(tmp_path):
     assert a["unstable_red_wall_s"] == 610.0
     base = a["base"]
     assert base["id"] == last and base["replay_s"] == 50.0, base  # 4 x 30 s + 40 x 2 s on 4 workers
-    assert base["outside_s"] == 560.0, base  # the receipt says 610 s
+    # The receipt's pytest step took 600 of 610 s. The 560 s gap is from the 50 s replay.
+    assert "Gap to model, min" in text and "Outside pytest step, s" in text, text
+    assert "gap between observed time and the model: 9.3 min" in text, text
+    assert base["outside_pytest_s"] == 10.0 and base["pytest_step_s"] == 600.0, base  # wall 610 - the pytest step
+    assert base["replay_gap_s"] == base["outside_s"] == 560.0, base
+    assert a["replay_gaps"][-1] == {"id": last, "replay_gap_s": 560.0}
+    assert a["outside"][-1] == {"id": last, "outside_s": 560.0}  # legacy JSON key
     cut = {w["change"]: w for w in a["what_if"]}
     assert cut["heavy_files_minus_50"]["saved_s"] > 0 and "unstable_tests_serial_step" in cut, cut
-    assert a["noise"] and a["noise"]["spread_pct"] == 0.0, a["noise"]
+    assert a["noise"] is None, a["noise"]  # two green checks are too few for an estimate
     assert "## Check series" in text and "evidence of flakiness" in text and "Replaying recorded test times" in text, text
     assert "Compare worker counts by running the same tree" in text, text
     assert "The first failure appears after ~" in text and "lack first-failure timing for the pytest step" in text, text  # estimate only
@@ -110,12 +116,12 @@ def test_speed_settings_are_read_and_checked(tmp_path):
                 'advisor = "codex"', "advisor = true"):
         (p / ".aiefficiency.toml").write_text(f"[speed]\n{bad}\n", encoding="utf-8")
         cfg = config.load(str(p))
-        # Only the speed report and its advisor turn off; reuse, holds and plans keep working (review 1.7.6, 11).
+        # Only the speed report and its advisor turn off; reuse, holds and plans keep working.
         assert "[speed]" in cfg.speed_error and not cfg.speed_report and not cfg.speed_agent and cfg.error == "", bad
 
 
 def test_the_notice_quotes_the_first_sentence_of_substance():
-    """1.7.7: the E3 advisor began with «### Answer», and the notice said "First point: Answer"."""
+    """1.7.7: an advisor began with "### Answer", and the notice said "First point: Answer"."""
     from aiefficiency import speed_agent
 
     text = "### Answer\n\n**Failed runs** took a third of the time. Second sentence.\n\n| Change | Evidence |\n|---|---|"
@@ -157,7 +163,7 @@ def test_a_long_check_starts_the_job_and_a_short_old_or_inner_one_does_not(tmp_p
 
 
 def test_inside_the_runner_the_job_waits_for_the_next_hook_of_any_session(tmp_path, monkeypatch, project):
-    """Review 1.7.6, finding 1: the `aieff run` runner is in a kill-on-close job that forbids breakaway, so a job it
+    """The `aieff run` runner is in a kill-on-close job that forbids breakaway, so a job it
     started ended with it. The runner leaves a mark; the next hook starts the job once."""
     from aiefficiency import paths, procwin, speed_agent
 
@@ -214,7 +220,7 @@ def test_the_job_writes_the_report_runs_the_advisor_once_and_leaves_one_notice(t
     text = reports[0].read_text(encoding="utf-8")
     assert "**Main finding:** failed repeats cost the most, 1 checks." in text, text
     assert f"for checks #{first}" in text and "Read-only Advisor" in text, text
-    assert text.index("## Advisor") < text.index("## Check series"), text  # the advice first (E3 lead read 24 lines)
+    assert text.index("## Advisor") < text.index("## Check series"), text  # the advice first (a lead read only 24 lines)
     ledger = [json.loads(x) for x in (paths.state_dir() / "speed" / "ledger.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [r["phase"] for r in ledger] == ["start", "end"] and ledger[0]["agent"] and not ledger[1]["agent"], ledger
     assert ledger[1]["ok"] and ledger[1]["tokens"] == {"input": 1200, "cache_write": 300, "cache_read": 9000,
@@ -281,7 +287,7 @@ def test_at_most_one_advisor_run_an_hour_and_the_next_covers_the_checks_in_betwe
 
 
 def test_the_advisor_runs_on_a_slowdown_and_not_on_a_normal_green_check(tmp_path, monkeypatch):
-    """1.8.0, owner 04.12: the advisor only when there is a problem — an unseen red check or a slowdown of at least
+    """1.8.0: the advisor only when there is a problem — an unseen red check or a slowdown of at least
     [speed] slowdown_factor (1.3) against the median of the last green comparable checks; no first-series run."""
     from aiefficiency import paths, speed_agent
 
@@ -362,7 +368,7 @@ def test_a_full_check_shorter_than_seven_minutes_starts_no_job(tmp_path, monkeyp
 
 def test_the_report_prices_an_early_stop_from_the_receipt_timing(tmp_path):
     """1.8.1: the project runner run_checks records per step when the first failure arrived and how long the step ran on
-    (`first_failure_s`, `after_first_failure_s`; a red --changed run on 04.12 21:17: 33.4 s and 63.0 s of 96.3 s).
+    (`first_failure_s`, `after_first_failure_s`; a red --changed run: 33.4 s and 63.0 s of 96.3 s).
     The report prices an early stop with them; a receipt without them keeps the share estimate."""
     from aiefficiency import speed, store
 
@@ -377,10 +383,11 @@ def test_the_report_prices_an_early_stop_from_the_receipt_timing(tmp_path):
     a = speed.analyse(con, plain, 420)
     text = speed.render_markdown(a)
     con.close()
-    assert a["early_stop"] == {"runs": [red], "saved_s": 480.0, "without_timing": 1}, a["early_stop"]
+    e = a["early_stop"]
+    assert (e["runs"], e["saved_s"], e["without_timing"], e["gates"]) == ([red], 480.0, 1, []), e
     assert "2.0 min into pytest. The step ran for another 8.0 min (receipt timing)." in text, text
     assert f"Up to 8.0 min across failed runs #{red} from receipt timings" in text, text
-    assert "Runs without first-failure timestamps: 1." in text, text
+    assert "Failed working runs without first-failure timestamps: 1." in text, text
 
 
 def test_short_early_stop_times_read_in_seconds():
@@ -531,3 +538,224 @@ def test_aieff_report_speed_prints_the_report(tmp_path):
                          capture_output=True, text=True, encoding="utf-8", env=env,
                          cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))), check=False)
     assert out.returncode == 0 and "## Check series" in out.stdout and f"| {rid} |" in out.stdout, out.stdout + out.stderr
+
+
+# --- 1.8.7: corrections from a real multi-agent speed report --------------------------------------------------------
+
+LOOSE = "run_checks --changed"  # the fixture's own command stands for the project's [checks] full
+
+
+def receipt_check(p, tmp_path, n, t_end, *, wall=610, busy=1.0, junit=0.5, scale=1.0, fail=(), tree=None, workers=4,
+                  wait=0.0):
+    """A check with a full project receipt: steps[pytest].duration_s and after_junit_s, machine_load (busy_cores of
+    cpus 16) and lock.waited_s."""
+    heavy = [("tests.test_copies", f"test_copy{i}", "fail" if f"test_copy{i}" in fail else "pass", 30.0 * scale, "x")
+             for i in range(4)]
+    tests = heavy + [("tests.test_b", f"test_fast{i}", "pass", 2.0 * scale, "") for i in range(40)]
+    tree = tree or git(p, "rev-parse", "HEAD^{tree}")
+    steps = [{"name": "ruff", "duration_s": 0.1}, {"name": "pytest", "duration_s": wall - 7.2, "after_junit_s": junit}]
+    rid, _ = record(p, tmp_path, n, "a", tree, tests, t_end, workers=workers, session="lead", steps=steps, wall=wall)
+    path = tmp_path / f"r{n}.json"
+    d = json.loads(path.read_text(encoding="utf-8"))
+    d.update({"machine_load": {"sample_s": 1.0, "busy_cores": busy, "cpus": 16, "top": []},
+              "lock": {"door": "main", "waited_s": wait}})
+    path.write_text(json.dumps(d), encoding="utf-8")
+    return rid
+
+
+def series_of(p, tmp_path, now, specs):
+    ids = [receipt_check(p, tmp_path, 10 + i, now - 20000 + 2000 * i, **kw) for i, kw in enumerate(specs)]
+    return ids
+
+
+def test_three_numbers_outside_pytest_inside_after_junit_and_the_models_gap(tmp_path):
+    """A real check had 7.2 s outside the pytest step and 178.4 s of pytest after JUnit; the report showed one number,
+    3.3 min "outside pytest"."""
+    from aiefficiency import speed, store
+
+    p = repo(tmp_path)
+    now = time.time()
+    ids = series_of(p, tmp_path, now, [{}, {"junit": 178.4}, {}])
+    con = store.connect()
+    a = speed.analyse(con, ids[-1], 420, full_loose=LOOSE)
+    text = speed.render_markdown(a)
+    con.close()
+    mid = next(r for r in a["runs"] if r["id"] == ids[1])
+    assert mid["outside_pytest_s"] == 7.2 and mid["after_junit_s"] == 178.4, mid
+    assert mid["replay_gap_s"] == mid["outside_s"] == 560.0, mid  # the legacy key stays
+    assert a["after_junit"] == [{"id": ids[1], "after_junit_s": 178.4, "saves_s": 177.9}], a["after_junit"]
+    assert f"#{ids[1]}: pytest ran on for 3.0 min after writing JUnit (accumulated pytest temp folders)" in text, text
+    assert "a fresh `--basetemp` root saves about 3.0 min" in text, text
+    assert a["base"]["outside_pytest_s"] == 7.2 and a["base"]["after_junit_s"] == 0.5, a["base"]
+    assert "pytest ran on for 0" not in text  # 0.5 s is no signal
+
+
+def test_a_missing_receipt_file_shows_dashes_not_an_error(tmp_path):
+    from aiefficiency import speed, store
+
+    p = repo(tmp_path)
+    now = time.time()
+    ids = series_of(p, tmp_path, now, [{}, {}])
+    (tmp_path / f"r{10 + 1}.json").unlink()
+    con = store.connect()
+    a = speed.analyse(con, ids[-1], 420)
+    text = speed.render_markdown(a)
+    con.close()
+    last = a["runs"][-1]
+    assert last["outside_pytest_s"] is None and last["after_junit_s"] is None and not a["after_junit"], last
+    assert "## Check series" in text
+
+
+def test_a_check_started_under_load_is_marked_and_stays_out_of_medians_and_slowdowns(tmp_path):
+    """A real check started with 13.97 of 16 CPUs busy and was reported as a x1.71 slowdown against the median."""
+    from aiefficiency import speed, store
+
+    p = repo(tmp_path)
+    now = time.time()
+    specs = [{"wall": 610}] * 4 + [{"wall": 1050, "busy": 13.97, "wait": 3481.5}, {"wall": 1000}, {"wall": 620}]
+    ids = series_of(p, tmp_path, now, specs)
+    loaded, after = ids[4], ids[5]
+    con = store.connect()
+    a = speed.analyse(con, ids[-1], 420, full_loose=LOOSE)
+    s_loaded = speed.slowdown(con, loaded, LOOSE)
+    s_after = speed.slowdown(con, after, LOOSE)
+    text = speed.render_markdown(a)
+    con.close()
+    assert s_loaded["loaded"] and s_loaded["ratio"] == 1.72 and s_loaded["load_share"] == 0.873, s_loaded
+    assert loaded not in [x["id"] for x in a["slowdowns"]], a["slowdowns"]  # not a reason for the advisor
+    assert after in [x["id"] for x in a["slowdowns"]], a["slowdowns"]  # the same wall, a quiet start: a real slowdown
+    assert s_after["median_s"] == 610.0 and s_after["n"] == 4 and s_after["excluded_loaded"] == 1, s_after
+    assert f"#{loaded}: ×1.72 the median, but the check started under load (13.97 of 16 logical CPUs busy" in text, text
+    assert "slot wait 58.0 min" in text and "not counted as a slowdown" in text, text
+
+
+def test_noise_counts_only_comparable_green_quiet_checks_with_a_robust_measure(tmp_path):
+    """(max - min) / min over red, loaded and other-tree checks once gave a meaningless 109.5 %."""
+    from aiefficiency import speed, store
+
+    p = repo(tmp_path)
+    now = time.time()
+    specs = [{"scale": 1.0}, {"scale": 1.02}, {"scale": 0.98}, {"scale": 2.0, "busy": 12.0},
+             {"scale": 1.0, "fail": ("test_copy1",)}, {"scale": 1.01}]
+    ids = series_of(p, tmp_path, now, specs)
+    con = store.connect()
+    a = speed.analyse(con, ids[-1], 420)
+    few = speed.analyse(con, ids[1], 420)
+    text = speed.render_markdown(a)
+    con.close()
+    n = a["noise"]
+    assert n["runs"] == [ids[0], ids[1], ids[2], ids[5]] and n["measure"] == "MAD", n
+    assert n["spread_pct"] < 3.0, n  # the loaded x2 and the red check are out
+    assert "differed in mean test time by" in text and "variation not estimated" not in text, text
+    assert few["noise"] is None  # only two checks existed then
+
+
+def test_noise_is_not_estimated_from_fewer_than_three_comparable_checks(tmp_path):
+    from aiefficiency import speed, store
+
+    p = repo(tmp_path)
+    ids = series_of(p, tmp_path, time.time(), [{"scale": 1.0}, {"scale": 1.5, "busy": 12.0}, {"scale": 1.02}])
+    con = store.connect()
+    a = speed.analyse(con, ids[-1], 420)
+    text = speed.render_markdown(a)
+    con.close()
+    assert a["noise"] is None and "variation not estimated" in text, a["noise"]
+
+
+def test_the_early_stop_is_priced_for_working_runs_only_not_for_the_gate(tmp_path):
+    """In a real series all three red checks were merge gates, where `--fail-fast` is forbidden, yet the report
+    promised 51.5 min from stopping early."""
+    from aiefficiency import speed, store
+
+    p = repo(tmp_path)
+    timed = [{"name": "pytest", "duration_s": 600, "first_failure_s": 120.0, "after_first_failure_s": 480.0}]
+    tree = git(p, "rev-parse", "HEAD^{tree}")
+    now = time.time()
+    reds = [record(p, tmp_path, 30 + i, "a", tree, cases(fail=("test_copy0",)), now - 3000 + 500 * i, workers=4,
+                   session="lead", steps=timed)[0] for i in range(3)]
+    con = store.connect()
+    gate = speed.analyse(con, reds[-1], 420, full_loose=LOOSE, full_cmd=LOOSE)
+    work = speed.analyse(con, reds[-1], 420)
+    text = speed.render_markdown(gate)
+    con.close()
+    e = gate["early_stop"]
+    assert e["runs"] == [] and e["saved_s"] == 0 and e["gates"] == reds and e["working"] == 0, e
+    assert "No failed working runs, so nothing to save." in text and "Failed checks before a merge: 3" in text, text
+    assert "[checks] full" in e["gate_rule"], e
+    assert work["early_stop"]["runs"] == reds and work["early_stop"]["saved_s"] == 1440.0, work["early_stop"]
+    assert work["early_stop"]["gates"] == []
+
+
+def test_is_gate_rules():
+    from aiefficiency import speed
+
+    ui = {"flags": ["--full", "--ui"], "loose_key": "k1"}
+    plain = {"flags": ["--full"], "loose_key": "k1"}
+    assert speed.is_gate(ui)[0] and not speed.is_gate(plain)[0]  # no declaration: --full --ui is the gate
+    declared = "scripts/run_checks.py --full"
+    assert speed.is_gate(ui, declared, "k0")[0] and speed.is_gate(plain, declared, "k0")[0]
+    assert speed.is_gate({"flags": [], "loose_key": "k9"}, "make check", "k9")[0]
+    assert not speed.is_gate({"flags": [], "loose_key": "k8"}, "make check", "k9")[0]
+
+
+def test_workers_above_the_physical_cores_are_marked_unreliable(tmp_path):
+    """16 workers on 16 logical (8 physical) CPUs read as an attainable 6.6 min."""
+    from aiefficiency import speed, store
+
+    p = repo(tmp_path)
+    ids = series_of(p, tmp_path, time.time(), [{}])
+    con = store.connect()
+    a = speed.analyse(con, ids[-1], 420, physical=6)
+    text = speed.render_markdown(a)
+    con.close()
+    rows = {r["workers"]: r["reliable"] for r in a["workers"]["replay"]}
+    assert rows == {4: True, 6: True, 8: False, 12: False, 16: False}, rows
+    assert a["workers"]["physical_cores"] == 6
+    assert "8 workers — " in text and "(unreliable)" in text and "physical cores (6" in text, text
+    assert speed.physical_cores()[0] >= 1
+
+
+def test_a_physical_copy_joins_the_series_of_its_repository_by_the_root_commit(tmp_path):
+    """A final check ran in a physical copy of the repository and got a report of one check: the key was the `.git`
+    path."""
+    from aiefficiency import speed, store
+
+    p = repo(tmp_path)
+    copy = tmp_path / "stand"
+    git(tmp_path, "clone", "-q", str(p), str(copy))
+    tree = git(p, "rev-parse", "HEAD^{tree}")
+    now = time.time()
+    steps = [{"name": "pytest", "duration_s": 600}]
+    a1, _ = record(p, tmp_path, 51, "a", tree, cases(), now - 5000, workers=4, session="lead", steps=steps)
+    a2, _ = record(p, tmp_path, 52, "a", tree, cases(), now - 3000, workers=4, session="lead", steps=steps)
+    last, _ = record(copy, tmp_path, 53, "a", tree, cases(), now - 1000, workers=4, session="lead", steps=steps)
+    con = store.connect()
+    repos = [con.execute("SELECT repo FROM run_meta WHERE run_id=?", (i,)).fetchone()[0] for i in (a1, a2, last)]
+    a = speed.analyse(con, last, 420)
+    keys = speed.repo_keys(con, repos[2], str(copy), now - 86400)
+    con.close()
+    assert repos[0] == repos[1] != repos[2], repos  # old rows keep their path key, nothing is migrated
+    assert set(keys) == {repos[0], repos[2]}, keys
+    assert [r["id"] for r in a["runs"]] == [a1, a2, last], [r["id"] for r in a["runs"]]
+
+
+def test_the_project_id_of_the_toml_names_the_repository_before_the_root_commit(tmp_path):
+    from aiefficiency import speed
+
+    one, two = tmp_path / "one", tmp_path / "two"
+    for d in (one, two):
+        d.mkdir()
+        (d / ".aiefficiency.toml").write_text('[project]\nid = "demo-project"\n', encoding="utf-8")
+    assert speed.repo_identity(str(one)) == speed.repo_identity(str(two)) == "id:demo-project"
+    assert speed.repo_identity(str(tmp_path / "missing")) is None
+    git(tmp_path, "init", "-q", "-b", "master", "three")
+    assert speed.repo_identity(str(tmp_path / "three")) is None  # no commit yet: nothing to name it by
+
+
+def test_the_busy_load_threshold_is_read_from_the_speed_table(tmp_path):
+    from aiefficiency import config
+
+    (tmp_path / ".aiefficiency.toml").write_text("[speed]\nbusy_load_pct = 70\n", encoding="utf-8")
+    assert config.load(str(tmp_path)).speed_busy_load_pct == 70.0
+    (tmp_path / ".aiefficiency.toml").write_text("[speed]\nbusy_load_pct = 0\n", encoding="utf-8")
+    assert "busy_load_pct" in config.load(str(tmp_path)).speed_error

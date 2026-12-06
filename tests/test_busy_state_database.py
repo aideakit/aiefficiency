@@ -1,4 +1,4 @@
-"""Audit 02.12.2026, finding F-12: a busy state database (another writer holds the SQLite lock).
+"""A busy state database (another writer holds the SQLite lock).
 
 (a) the hook path never waits beyond the connection's busy timeout to mark a dead runner lost;
 (b) agent-facing CLI commands answer a busy database with one line and exit 2 instead of a traceback (exit 1);

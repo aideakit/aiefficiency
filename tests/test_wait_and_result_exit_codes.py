@@ -1,8 +1,7 @@
-"""Audit 02.12.2026, finding F-18: exit codes of aieff wait / result.
+"""Exit codes of aieff wait / result.
 
 Contract: any FAILED receipt -> 1; else any lost/interrupted/unproven receipt -> 5; else a PASS that no longer
-describes the files or environment -> 4; a PASS whose validity is merely unknown -> 0 (the text says so).
-Review-receipts probe p6 is the regression input."""
+describes the files or environment -> 4; a PASS whose validity is merely unknown -> 0 (the text says so)."""
 
 import json
 

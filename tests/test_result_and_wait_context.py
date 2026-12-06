@@ -1,7 +1,7 @@
-"""Observer finding 12 (a multi-agent integration exercise, 03.12.2026): `ruff check ... 2>&1 | head -30` whose output shows
-violations was recorded `unknown` (receipts 1978, 1837): only the final `Found N errors` line counted as a reported
+"""`ruff check ... 2>&1 | head -30` whose output shows
+violations was recorded `unknown`: only the final `Found N errors` line counted as a reported
 ruff failure, and a head window cuts it off. A ruff diagnostic itself is now a reported failure, like the node
-failure lines of finding 7."""
+failure lines."""
 
 import pytest
 
@@ -9,7 +9,7 @@ from aiefficiency import verdict
 
 pytestmark = pytest.mark.real_verdict
 
-LIVE_1978 = (  # the start of the live output of run 1978, as recorded
+LIVE_1978 = (  # the start of a live output, as recorded
     "F811 Redefinition of unused `env` from line 18\n"
     "  --> tests\\unit\\test_p6_reject_wake.py:48:10\n"
     "   |\n"
@@ -26,7 +26,7 @@ def _no_parser(monkeypatch):
 
 @pytest.mark.parametrize("cmd", [
     "cd C:/example/worktree && ruff check src tests scripts 2>&1 | head -30",
-    "ruff check src tests bin 2>&1 | head -12",  # receipt 1837
+    "ruff check src tests bin 2>&1 | head -12",
     "ruff check src | Select-Object -First 20",
     "ruff check src 2>&1 | tail -5",
 ])

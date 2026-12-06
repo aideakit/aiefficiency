@@ -56,7 +56,9 @@ def test_install_is_idempotent_and_preserves_foreign_settings(homes):
     assert not any(r["changed"] for r in res2)
     assert first == {p: Path(p).read_bytes() for p in first}
     s = _load(ch / "settings.json")
-    assert s["permissions"] == CLAUDE_SETTINGS["permissions"] and s["theme"] == "dark"
+    # The read-only aieff allow rules are ours; foreign permissions stay as they were
+    assert s["permissions"] == {**CLAUDE_SETTINGS["permissions"], "allow": list(install.CLAUDE_READ_ALLOW)}
+    assert s["theme"] == "dark"
     assert s["hooks"]["PreToolUse"][:2] == CLAUDE_SETTINGS["hooks"]["PreToolUse"]
     assert install._count_ours(s["hooks"]) == {e: len(v) for e, v in install._specs(install.CLAUDE_EVENTS).items()}
     assert (ch / "CLAUDE.md").read_text(encoding="utf-8").startswith("# Rules\n\nKeep this.\n")
@@ -143,6 +145,8 @@ def test_real_files_roundtrip_if_present(tmp_path, monkeypatch):
             hooks = before[n].get("hooks", {})
             stripped = install._strip_ours(hooks)
             expected["hooks"] = {k: v for k, v in stripped.items() if v or not install._count_ours({k: hooks.get(k, [])})}
+            if n == "c":  # uninstall also removes our read-only allow rules when an earlier install left them
+                expected = install._without_allow(expected, install.CLAUDE_READ_ALLOW)
             assert _load(p) == expected
     for p, b in md_before.items():
         clean = install._BLOCK_RE.sub("", b.decode("utf-8")).rstrip("\r\n").encode("utf-8")

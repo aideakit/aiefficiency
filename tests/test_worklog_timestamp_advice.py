@@ -1,4 +1,4 @@
-"""Stream L (audit 02.12, section 8.1 "Checking timestamps in logs"): a WORKLOG.md header that is off the
+"""Stream L: a WORKLOG.md header that is off the
 local clock by more than 2 minutes gets one advice line in the pre-shell hook; nothing else does."""
 
 import time

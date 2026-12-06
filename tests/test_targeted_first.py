@@ -1,5 +1,4 @@
-"""1.7.1: before a full check, advise the project's targeted checks when none ran on these files (the project runner 03.12: two
-RED `run_checks --full --ui` runs, 16-20 min each, that `--changed` on the candidate would have caught). Advice only."""
+"""1.7.1: before a full check, advise the project's targeted checks when none ran on these files. Advice only."""
 
 import json
 import os

@@ -1,5 +1,5 @@
-"""HookDeadline on the post hook of the project runner run_checks checks (owner's task 03.12.2026; errors.log 03.12 00:05:30,
-18:04:45, 18:44:32). Replayed on a copy of the project runner with its 62 worktrees, the post hook of a recorded run_checks check
+"""HookDeadline on the post hook of run_checks checks. Replayed on a copy of a project with 62 worktrees, the
+post hook of a recorded run_checks check
 took 6.8 s idle: 3.2 s confirming every worktree of the repository with one `git rev-parse` each (the project receipt
 proof needs two of them) and 2.9 s parsing all 653 Python files of the repository for the per-test code keys of the
 JUnit import, on every check, whatever changed. The post of a compound command with run_checks (unrecorded-check

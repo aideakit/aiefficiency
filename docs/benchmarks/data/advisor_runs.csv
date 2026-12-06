@@ -1,0 +1,5 @@
+date,kind,model,effort,checks_in_series,duration_s,turns,input_tokens,cache_write_tokens,cache_read_tokens,output_tokens,permission_denials
+2026-12-04,"probe, read-only commands",Sonnet,medium,6,145.9,25,30,49101,682284,9484,0
+2026-12-04,"production run, headless",Sonnet,medium,6,213.1,21,26,89636,797703,14252,0
+2026-12-04,"production run, headless",Sonnet,medium,1,119.9,12,8,65125,104599,8351,0
+2026-12-05,"production run, headless",Sonnet,medium,2,146.9,19,26,64839,587559,9997,2

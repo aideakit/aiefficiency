@@ -12,14 +12,17 @@ TAG = "[AIEFFICIENCY]"
 
 
 def aieff() -> str:
-    """The CLI as a command that runs without PATH (audit 02.12.2026, F-07: "aieff: command not found").
+    """The CLI as a command that runs without PATH.
 
-    The absolute aieff.cmd path in forward slashes runs unchanged in Git Bash, PowerShell and cmd (checked 02.12.2026);
+    The absolute aieff.cmd path in forward slashes runs unchanged in Git Bash, PowerShell and cmd;
     a path that would need shell-specific quoting falls back to the bare name, which PATH resolves.
     """
     if os.name != "nt":
         return "aieff"
-    path = paths.CLI_LAUNCHER.with_suffix(".cmd").as_posix()
+    launcher = paths.CLI_LAUNCHER.with_suffix(".cmd")
+    if not launcher.is_file():  # not deployed (a run from the sources): name no file that is not there
+        return "aieff"
+    path = launcher.as_posix()
     return path if re.fullmatch(r"[A-Za-z]:/[\w./-]+", path) else "aieff"
 
 
@@ -81,7 +84,7 @@ def rerun_hold(run: dict, session: str, agent: str, fp_desc: str, tail: str, ear
 
 def rerun_advice(run: dict, session: str, agent: str, fp_desc: str) -> str:
     """Advise mode (AIEFF_MODE=advise, [rerun] hold off, no session): the command runs now, so the text must not
-    present the earlier run as this call's result (audit F-16)."""
+    present the earlier run as this call's result."""
     how = run.get("verdict") or ""
     if run["outcome"] == "pass":
         outcome = f"PASSED ({how})" if how else "PASSED"
@@ -123,7 +126,7 @@ def same_failure(prev: dict) -> str:
 
 def repeat_output(tool_label: str, count: int, out_len: int) -> str:
     size = f" (~{out_len // 4} tokens each time)" if out_len >= 2000 else ""
-    # No claim about edits: the installed hooks do not see Edit/Write/apply_patch (audit A8).
+    # No claim about edits: the installed hooks do not see Edit/Write/apply_patch.
     return (f"{TAG} {tool_label} returned the same output {count} times in a row in this context{size}. "
             "Use the result you already have; when waiting for something, rely on a completion notification or a longer interval.")
 
@@ -145,7 +148,7 @@ def unrecorded_check(part: str, *, safe_to_copy: bool, not_started: str | None =
 
 def window_tip(command: str = "") -> str:
     # A file written by `cmd > out.log` is neither recorded nor held (since 1.2.9): the launcher keeps the
-    # full log with the receipt instead (audit F-02).
+    # full log with the receipt instead.
     return (f"{TAG} You are re-running the same check only to see a different part of its output. "
             f"Next time run it once as `{aieff()} run -- {command or '<check>'}`: its receipt keeps the full log, and "
             f"`{aieff()} result <id> --lines <N>` shows any part of it again without a new run.")
@@ -159,7 +162,7 @@ def worklog_clock(header: str, clock: str, minutes: int) -> str:
 def stdin_python(call: str) -> str:
     return (f"{TAG} Not run: `{call[:160]}` takes its Python program from standard input, and here that input is "
             "empty (no pipe, an empty here-document or the null device). On Windows Python takes the empty input for "
-            "a console, opens its interactive prompt and waits until the tool timeout (the project runner 02.12.2026: 120 s per "
+            "a console, opens its interactive prompt and waits until the tool timeout (seen: 120 s per "
             "call); a full venv path behaves the same. Pass the code with -c, a here-document that contains it, a pipe "
             "or a script file. To run this exact command anyway, repeat it unchanged.")
 

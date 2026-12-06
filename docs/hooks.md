@@ -2,17 +2,17 @@
 
 This page lists every hook AIEFFICIENCY registers, what each one does, how installation changes your client settings, and how to approve, pause, update and remove the hooks.
 
-In the commands below, `<AIEFF_HOME>` is the folder you installed AIEFFICIENCY into (for example `C:\Tools\AIEFFICIENCY`). Maintenance commands (`install`, `uninstall`, `deploy`, `rollback`, `restore-state`, `doctor`) run from the repository entry point, `python -I -B <AIEFF_HOME>\bin\aieff.py`. Everyday commands for agents run the deployed release through `<AIEFF_HOME>\runtime\aieff.cmd` (or `aieff`, once `runtime` is on `PATH`).
+In the commands below, `<AIEFF_HOME>` is the folder you installed AIEFFICIENCY into (for example `C:\Tools\AIEFFICIENCY`). Maintenance commands (`install`, `uninstall`, `deploy`, `rollback`, `restore-state`, `doctor`) run from the repository entry point, `python -I -B <AIEFF_HOME>\bin\aieff.py`. Everyday commands for agents run the deployed release through `<AIEFF_HOME>\runtime\aieff.exe` or `aieff.cmd` (or `aieff`, once `runtime` is on `PATH`).
 
 ## What is installed and where
 
 | File | What AIEFFICIENCY adds |
 |---|---|
-| `~/.claude/settings.json` | 7 hook groups (table below) |
+| `~/.claude/settings.json` | 7 hook groups (table below), and six read-only allow rules: `Bash(aieff result *)`, `Bash(aieff report *)`, `Bash(aieff slot *)` and the same three for `PowerShell`, so reviewer subagents in a restrictive permission mode can read receipts. `uninstall` removes exactly these rules. |
 | `~/.claude/CLAUDE.md` | a managed rules block between `<!-- BEGIN AIEFFICIENCY ... -->` and `<!-- END AIEFFICIENCY -->` |
 | `~/.codex/hooks.json` | 4 hook groups, 6 with `--codex-wait` |
 | `~/.codex/AGENTS.md` | the same managed rules block |
-| `<AIEFF_HOME>\runtime\` | stable launchers `aieff_hook.py` (hooks), `aieff.py`, `aieff.cmd` and an extensionless `aieff` for Git Bash (agents), deployed releases in `releases\<version>-<time>-<hash>\`, the publication pointer `current` |
+| `<AIEFF_HOME>\runtime\` | stable launchers `aieff_hook.py` (hooks), `aieff.py`, `aieff.exe`, `aieff.cmd` and an extensionless `aieff` for Git Bash (agents; see [Windows launchers](usage.md#windows-launchers)), deployed releases in `releases\<version>-<time>-<hash>\`, the publication pointer `current` |
 | `<AIEFF_HOME>\state\` | database `aieff.sqlite3`, saved check logs `out\<project>\`, project lessons, backups `backups\`, `errors.log` |
 
 `CLAUDE_CONFIG_DIR` and `CODEX_HOME` are respected when they point the clients elsewhere. Codex hooks are skipped with a note when the Codex home folder does not exist.

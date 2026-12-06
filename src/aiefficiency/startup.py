@@ -192,7 +192,7 @@ def _projects_below(con, base: str, now: float) -> list:
 
 def _below_lines(con, base: str, kind: str, now: float, valid_only: bool, *, receipt_ids: bool = False) -> list[str]:
     """For a folder without git: the valid and running checks of the projects inside it, each named by its folder.
-    receipt_ids: as in checks_line, on resume and after a compaction (review 1.5.x, P3.3)."""
+    receipt_ids: as in checks_line, on resume and after a compaction."""
     if kind == "git":
         return []
     from . import config
@@ -447,7 +447,7 @@ def card(con, cwd: str, client: str = "claude", source: str = "", resolved=None,
     if not cfg.enabled or not cfg.state_card:
         return None
     now = time.time()
-    # A broken .aiefficiency.toml turns off reuse of checks (audit F-19): one line, only when there is an error.
+    # A broken .aiefficiency.toml turns off reuse of checks: one line, only when there is an error.
     parts = [f"settings error, no check results are reused until it is fixed: {cfg.error}" if cfg.error else None,
              project_rules.card_line(root, client, cwd)]
     full = cfg.state_card == "full" and not compact_only

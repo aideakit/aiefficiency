@@ -1,6 +1,5 @@
-"""Release 1.5.3, stream B: defects found by the two independent reviews of 1.5.2 in the code of its stream B
-(Claude: P0-conditional, P2-1, P3-2, P3-3; Codex: P0.7, P0.8, P2.1). Each test failed on e9f4ec2 for the reason
-its docstring names, except the marked controls; the Codex reproducers spawned real shells, these carry their
+"""Window counts and shell handling: defects of 1.5.2 fixed in 1.5.3. Each test failed on 1.5.2 for the reason
+its docstring names, except the marked controls; the original reproducers spawned real shells, these carry their
 scenarios in-process."""
 
 import sys
@@ -56,7 +55,7 @@ def _codex_event(command, shell):
                                 "tool_input": {"cmd": command, "shell": shell}}, "codex")
 
 
-# --- 1 / Codex P0.7: a window count the shell refuses is no window ---------------------------------------------------
+# --- 1 / a window count the shell refuses is no window ---------------------------------------------------------------
 
 @pytest.mark.parametrize(("shell", "window"), [
     ("powershell", " | Select-Object -Last 2147483648"),   # the reproducer: "Cannot bind parameter 'Last'" (Int32)
@@ -85,7 +84,7 @@ def test_control_a_window_count_in_range_is_stripped(shell, window):
     assert classify.summary_window_base(CMD + window, shell) == CMD
 
 
-# --- 2 / Codex P0.8: `2>&1` attached to a word is part of that word ----------------------------------------------------
+# --- 2 / `2>&1` attached to a word is part of that word ----------------------------------------------------------------
 
 @pytest.mark.parametrize(("shell", "suffix"), [
     ("bash", " good2>&1"),                # Git Bash: the argument is good2
@@ -190,7 +189,7 @@ def test_codex_shell_field_is_read_only_from_a_string():
     f"$p = \"$root\\WORKLOG.md\"; [IO.File]::AppendAllText($p, \"`n{H}`n\")",
 ])
 def test_append_forms_advised_by_151_are_advised(command):
-    """Claude P3-2: 1.5.1 advised on these, 1.5.2 read only a verb at the start of a part with a literal target."""
+    """1.5.1 advised on these, 1.5.2 read only a verb at the start of a part with a literal target."""
     assert detectors.worklog_clock_note(command) is not None
 
 
@@ -201,7 +200,7 @@ def test_append_forms_advised_by_151_are_advised(command):
     (f"python - <<'EOF'\nfrom pathlib import Path\nwith Path('WORKLOG.md').open('a', encoding='utf-8') as f:\n"
      f"    f.write('\\n{H}\\n')\nEOF"),
     f"echo '{H}' >> /e/My\\ Docs/WORKLOG.md",
-    f"printf '%s\\n' '{H}' | command tee -a WORKLOG.md",   # Codex P2.1: Git Bash appended, the hook stayed silent
+    f"printf '%s\\n' '{H}' | command tee -a WORKLOG.md",   # Git Bash appended, the hook stayed silent
     f"LOG=WORKLOG.md; printf '%s\\n' '{H}' >> \"$LOG\"",
     f"& Add-Content -LiteralPath 'WORKLOG.md' -Value '{H}'",
 ])
@@ -210,11 +209,11 @@ def test_other_append_forms_are_advised(command):
 
 
 @pytest.mark.parametrize("command", [
-    f"Write-Output ok # x >> WORKLOG.md\n'{H}'",               # Codex P2.1: PowerShell ran it, no file appeared
+    f"Write-Output ok # x >> WORKLOG.md\n'{H}'",               # PowerShell ran it, no file appeared
     f"# Add-Content WORKLOG.md '{H}'",
     f"echo ok  # tee -a WORKLOG.md\necho '{H}'",
     f"Write-Output ok <# Add-Content WORKLOG.md #> '{H}'",
-    f"printf '{H}' | tee -a notes.md < WORKLOG.md",            # Claude P2-1: `< WORKLOG.md` is input
+    f"printf '{H}' | tee -a notes.md < WORKLOG.md",            # `< WORKLOG.md` is input
     f"printf '{H}' | tee -a notes.md <WORKLOG.md",
     f"printf '%s\\n' '{H}' >> 'WORKLOG.md.bak'",
     f"$log = 'notes.md'; Add-Content -Path $log -Value '{H}'",  # an unresolved target, WORKLOG.md never named
@@ -229,7 +228,7 @@ def test_a_comment_or_an_input_appends_nothing(command):
     "echo '## {now} claude' >> WORKLOG.md && Get-Content WORKLOG.md | Select-String '" + H + "'",
 ])
 def test_a_header_in_a_reading_command_is_not_the_appended_text(command):
-    """Claude P2-1: the header was read anywhere in the command; a search or read of the log appends nothing."""
+    """The header was read anywhere in the command; a search or read of the log appends nothing."""
     now = time.time()
     command = command.replace("{now}", time.strftime("%Y-%m-%d %H:%M", time.localtime(now)))
     assert detectors.worklog_clock_note(command, now) is None
@@ -245,7 +244,7 @@ def test_control_a_header_in_a_writing_statement_is_read(command):
     assert detectors.worklog_clock_note(command) is not None
 
 
-# --- 5 / Claude P3-3: _signal(no_wait=True, once_per_session=True) -----------------------------------------------------
+# --- 5 / _signal(no_wait=True, once_per_session=True) ------------------------------------------------------------------
 
 def test_no_wait_once_per_session_reports_a_skipped_insert(tmp_path):
     """store.write_now returned True although the NOT EXISTS guard inserted nothing."""

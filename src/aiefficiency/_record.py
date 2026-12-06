@@ -1,6 +1,6 @@
 """A frozen record class without importing `dataclasses` (1.5.6, hook cost).
 
-`dataclasses` imports `inspect`: about 12 ms in every hook process (python -X importtime, 02.12.2026). The records on the hook path
+`dataclasses` imports `inspect`: about 12 ms in every hook process. The records on the hook path
 (classify.RunChecksInvocation, attribution.Actor, config.CheckInputs) need only what this decorator gives:
 __init__ with positional, keyword and default arguments, equality with the same class, hashing, repr,
 immutability and __match_args__. It does not support dataclasses.fields/replace/asdict, field() options,

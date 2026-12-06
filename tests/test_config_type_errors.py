@@ -1,4 +1,4 @@
-"""Audit 02.12.2026 F-19: a value of the wrong type in .aiefficiency.toml is a configuration error, not a crash.
+"""A value of the wrong type in .aiefficiency.toml is a configuration error, not a crash.
 
 Before 1.4.6 only OSError, ValueError and TypeError were caught: `verify = "x"` raised AttributeError on every hook
 event (errors.log, the project silently off) and `aieff run` printed a traceback with exit 1.

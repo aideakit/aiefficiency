@@ -2,6 +2,48 @@
 
 Versions use `x.y.n` with `n` from 0 to 9.
 
+## 1.8.8
+
+This release follows 1.8.5 directly; 1.8.6 and 1.8.7 were not published separately, and their changes are included here.
+
+**Machine slot**
+
+- A declared full check whose median over at least three earlier passing runs is under 60 seconds and that uses no xdist workers no longer takes the slot (`[slot] light_full_s`, `min_runs`).
+- Side lane: one short check (expected up to 2 minutes) may start beside a holder that declared an expected run of at least 30 minutes; never beside a holder of unknown duration, never two at once (`[slot] side_max_s`, `side_holder_min`).
+- A request that has waited longer than 20 minutes is served before every request that arrived later (`[slot] max_wait_min`).
+- `aieff run --expect <minutes>` declares the expected run time of a check without history. `aieff slot` shows the holder's expected end and each waiter's place and time waited.
+- In a replay of one day's 33 recorded heavy jobs, these rules cut the summed wait from 942 to 374 minutes and the longest single wait from 122 to 69 minutes. This is a simulation on recorded jobs, not a measurement; see [benchmarks](docs/benchmarks/README.md).
+
+**Receipts and checks**
+
+- The first line of `aieff result` and `aieff wait` names the state in one word (`PASSED`, `FAILED`, `RUNNING`, `QUEUED`, `STALE`, ...), and the JSON has the same value in `state`, because `pwsh -Command` turns exit codes 2 and 3 into 1.
+- `aieff run --input <path>` hashes a file or folder outside the project snapshot into the receipt. `aieff run --progress-file <path>` shows the last line of a progress log while the check runs.
+- Files a check writes itself are no longer reported as changes during the run. Untracked build output (`bin`, `obj`, `dist`, `node_modules`, `target`, `out`) is compared by metadata and does not use up the scan budget. Snapshots of repositories with such folders change once after the update.
+- A measurement can report its criteria on a line `AIEFF-RESULT: pass=N fail=M`; the receipt shows it next to the outcome.
+- Fixed: a project receipt's `worktree_clean` field is read when `clean` is missing; a copy with uncommitted changes to a test no longer marks that test as probably flaky from committed history; a partial RED or INCOMPLETE project receipt is named in the note.
+- Fewer `database is locked` errors in hooks while a large JUnit import runs: the import now reads outside its write transaction (about 4,300 database pages under the lock before, about 77 after), and a hook that meets a busy database continues and still records its check once.
+
+**Windows launcher**
+
+- `runtime\aieff.exe` forwards the original command line to Python unchanged, so a multi-line check and arguments with `| & ^ < >`, `%VAR%` or quotes reach the check intact. Windows prefers it to `aieff.cmd` for a bare `aieff`. Source and build script: `bin/launcher/`. `aieff.cmd` remains and refuses an argument with a line break instead of running a changed command.
+
+**Speed reports and the Advisor**
+
+- Checks that started on a busy machine are marked and kept out of the medians; time outside pytest, after the JUnit write and the replay model's error are reported as separate numbers; run-to-run noise uses the median absolute deviation; worker counts above the physical core count are marked unreliable in the replay; early-stop estimates count only working runs, not merge gates.
+- Each review request gets a fresh advisor. The task file lists the series' earlier proposals with their status, and the advisor's answer is kept verbatim as `advisor_<request>.md`.
+- `aieff advisor-record --file <answer>` (also `--answer`), `--tokens input,cache_read,cache_write,output`, `--duration <s>`, and `--proposal N --status done|measured|not-done`.
+- New `aieff report --compare <N> <M>`: per test file, tests new and vanished between two checks and shared tests whose time or outcome changed.
+- New [agents/](agents/README.md) folder: the `aiefficiency-advisor` (read-only) and `aiefficiency-maintainer` roles with Claude Code and Codex profiles.
+
+**Other**
+
+- `install` adds six read-only allow rules to the Claude Code settings (`aieff result|report|slot` for Bash and PowerShell), so reviewer subagents in a restrictive permission mode can read receipts; `uninstall` removes exactly them.
+- From the second foreground `sleep` of 30 seconds or more in one agent's shell calls, the hook reminds that agent how to wait for the event instead (`AIEFF_SLEEP_HINT=0` turns it off).
+- The managed rules block describes the new advisor and maintainer steps and how to read receipt states.
+- Fixed: `aieff report --speed --run N` shows a recorded advisor answer, as the report file does; the list of proposals keeps the underscores of file names (`tests/test_calc.py`); a fresh `aieff run` no longer ends with "This is the receipt of that run, not a new run"; advice names the runtime launcher only when it is deployed, otherwise `aieff`.
+- Documentation: a new README; editable diagrams in light and dark (`docs/diagrams/`); [benchmarks](docs/benchmarks/README.md) with anonymised data, method and the cases where the hooks cost more than they saved, replacing `docs/measurements.md` and the Project_X case study; six reproducible [examples](examples/README.md); `SECURITY.md`.
+- To update from 1.8.5, pull the new sources, run `python -I -B bin\aieff.py install --dry-run`, then `install` (the rules block and the Claude Code permissions change; the hook commands do not, so Codex approvals stay valid). Copying the agent profiles is optional.
+
 ## 1.8.5
 
 - The Advisor is on by default (`[speed] agent = true`). Since 1.8.4 AIEFFICIENCY starts no model by itself: after a failed or slower long check it asks the session's lead agent, which decides whether to start a read-only subagent. Set `[speed] agent = false` to keep speed reports local.

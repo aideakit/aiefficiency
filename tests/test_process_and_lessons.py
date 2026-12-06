@@ -102,7 +102,7 @@ def test_pre_shell_repeats_a_confirmed_lesson_at_its_command(project):
                 str(project), "confirmed", command_contains=("add-content", "worklog.md"))
     assert "Check the actual clock" not in context(agent.pre("Get-Content WORKLOG.md")[0])
     assert "Check the actual clock" in context(agent.pre("Add-Content WORKLOG.md '08:01 entry'")[0])
-    # Once per session, agent and lesson (audit F-16): the next matching command gets no copy.
+    # Once per session, agent and lesson: the next matching command gets no copy.
     assert "Check the actual clock" not in context(agent.pre("Add-Content WORKLOG.md '09:01 entry'")[0])
 
 

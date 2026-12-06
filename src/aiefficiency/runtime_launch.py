@@ -10,7 +10,7 @@ LAUNCH_ERRORS = "launcher-errors.log"
 
 
 def _note_hook_failure(home: str, exc: BaseException) -> None:
-    """A hook that cannot start fails open and the agent sees nothing (audit 02.12.2026, F-22): leave one line,
+    """A hook that cannot start fails open and the agent sees nothing: leave one line,
     at most one a minute, in <home>/state/launcher-errors.log for `aieff status`. Never raises."""
     try:
         import time
@@ -39,6 +39,17 @@ def configure_cli_output() -> None:
             stream.reconfigure(encoding="utf-8", errors="backslashreplace")
         except (AttributeError, ValueError):
             pass
+
+
+def reject_multiline_batch_arguments() -> bool:
+    # cmd.exe can discard CR/LF and the remainder of an argument before Python sees argv.
+    # The batch launcher passes the original cmd command line without interpreting it again.
+    command_line = os.environ.pop("_AIEFF_BATCH_CMDLINE", "")
+    if "\r" not in command_line and "\n" not in command_line:
+        return False
+    print("error: aieff.cmd cannot forward arguments containing a line break. "
+          "Use a script file for the check or invoke aieff.py directly. Nothing was run.", file=sys.stderr)
+    return True
 
 
 def release_schema(runtime: str, name: str) -> int:
@@ -237,6 +248,8 @@ def _historical_legacy(runtime: str, active: dict, hook: bool) -> None:
 def launch(runtime: str, hook: bool) -> int:
     if not hook and sys.argv[1:2] != ["hook"]:
         configure_cli_output()
+        if reject_multiline_batch_arguments():
+            return 2
     home = os.environ.setdefault("AIEFF_HOME", os.path.dirname(runtime))
     try:
         active = bind_state(runtime, home)

@@ -58,7 +58,7 @@ def _native_interval(row: dict, since: float, until: float) -> tuple[float, floa
         return None
     seconds = row["duration_ms"] / 1000
     # The runner brackets its child with two project snapshots, so t_end - t_start exceeds the child's duration by
-    # the snapshot time (audit F-23). The child's creation time places the measured duration inside that bracket.
+    # the snapshot time. The child's creation time places the measured duration inside that bracket.
     child = procwin.created_seconds(row.get("child_created_ticks")) if row["duration_source"] == "runner" else None
     if child is not None and start - 1 <= child and child + seconds <= end + 1:
         return _clip(child, child + seconds, since, until)

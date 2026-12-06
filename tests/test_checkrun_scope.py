@@ -56,7 +56,7 @@ def test_independent_selected_worktree_uses_its_policy_and_checks_runner_code(gi
     receipt = json.loads(result.stdout)
     assert Path(receipt["root"]) == target
     assert Path(receipt["cwd"]) == git_project
-    assert result.returncode == 0 and receipt["validity"]["state"] == "unknown"  # unknown validity is no stale code (F-18)
+    assert result.returncode == 0 and receipt["validity"]["state"] == "unknown"  # unknown validity is no stale code
     assert "command names an input outside the project" in receipt["project_state_at_start"]
 
 
@@ -87,7 +87,7 @@ def test_duplicate_selectors_cannot_be_reused_even_with_a_declaration(git_projec
     declare_inputs(git_project, cmd)
     assert aieff("run", "--", *cmd, cwd=git_project).returncode == 0
     result = aieff("result", "1", "--json", cwd=git_project)
-    assert result.returncode == 0 and json.loads(result.stdout)["validity"]["state"] == "unknown"  # F-18
+    assert result.returncode == 0 and json.loads(result.stdout)["validity"]["state"] == "unknown"
     assert "effective Git worktree is uncertain" in json.loads(result.stdout)["project_state_at_start"]
     assert aieff("run", "--", *cmd, cwd=git_project).returncode == 0
     assert len(rows()) == 2
@@ -206,7 +206,7 @@ def _main_checkout_runner_and_worktree(git_project):
 
 @pytest.mark.parametrize("module", [False, True])
 def test_main_checkout_runner_for_linked_worktree_is_a_known_input(git_project, tmp_path, module):
-    """F-04: the project runner launches its main copy's scripts/run_checks.py with --root <linked worktree>."""
+    """The project runner launches its main copy's scripts/run_checks.py with --root <linked worktree>."""
     script, target = _main_checkout_runner_and_worktree(git_project)
     if module:
         (script.parent / "__init__.py").write_text("", encoding="utf-8")

@@ -1,4 +1,4 @@
-"""Release 1.4.7, audit F-23: the period summary places runner receipts by their child-process start.
+"""Release 1.4.7: the period summary places runner receipts by their child-process start.
 The acceptance tests failed on the code before the fix."""
 
 from contextlib import closing

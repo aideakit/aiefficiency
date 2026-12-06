@@ -4,6 +4,10 @@
 # Global lessons confirmed on this machine (`aieff lesson promote` + `confirm`)
 /knowledge/
 
+# Local speed reports and check output, if you run AIEFFICIENCY on its own repository
+/Artifacts/
+/.check-results/
+
 # Python and tools
 __pycache__/
 *.py[cod]

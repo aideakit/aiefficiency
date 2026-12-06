@@ -1,11 +1,11 @@
-"""Independent review of 1.5.0-1.5.1 (02.12.2026), stream A of release 1.5.2: built-in inputs and the Git snapshot.
-V-1: aieff result in an agent shell disagreed with the hook (PYTHONIOENCODING, added by the Claude Code PowerShell tool,
-     was a built-in input the hook process never has); a changed input is now named.
-V-2: pytest modes that read .pytest_cache (--lf through PYTEST_ADDOPTS, -o addopts or ini addopts, --sw-reset) were held.
-V-3: a Git-ignored file the tests read (local.cfg) or an unignored node_modules file was outside the snapshot.
-V-4: a sibling package installed editable, the uv env file, PYTHONINTMAXSTRDIGITS were outside the inputs.
-V-5: GIT_WORK_TREE pointing elsewhere let Git status of another tree certify this one.
-Each test failed on 1.5.1 (d9a88b6) except the marked controls."""
+"""Built-in inputs and the Git snapshot.
+- `aieff result` in an agent shell disagreed with the hook (PYTHONIOENCODING, added by the Claude Code PowerShell tool,
+  was a built-in input the hook process never has); a changed input is now named.
+- pytest modes that read .pytest_cache (--lf through PYTEST_ADDOPTS, -o addopts or ini addopts, --sw-reset) were held.
+- A Git-ignored file the tests read (local.cfg) or an unignored node_modules file was outside the snapshot.
+- A sibling package installed editable, the uv env file, PYTHONINTMAXSTRDIGITS were outside the inputs.
+- GIT_WORK_TREE pointing elsewhere let Git status of another tree certify this one.
+Each test failed on 1.5.1 except the marked controls."""
 
 import os
 import subprocess
@@ -48,7 +48,7 @@ def _validity(run_id=1):
         con.close()
 
 
-# --- V-1 -------------------------------------------------------------------------------------------------------------
+# --- aieff result agrees with the hook -------------------------------------------------------------------------------
 
 def test_pythonioencoding_of_an_agent_shell_does_not_void_a_hook_receipt(git_project, monkeypatch):
     monkeypatch.setenv("PYTHONUTF8", "1")  # the user setting on this machine; the PowerShell value is its default (1.5.4)
@@ -67,7 +67,7 @@ def test_result_names_the_variable_that_changed(git_project, monkeypatch):
     assert v["state"] == "env_changed" and "PYTHONPATH" in v["detail"], v
 
 
-# --- V-2 -------------------------------------------------------------------------------------------------------------
+# --- pytest modes that read .pytest_cache ----------------------------------------------------------------------------
 
 @pytest.mark.parametrize("opt", ["--sw-reset", "--stepwise-reset"])
 def test_stepwise_reset_is_stateful(opt):
@@ -114,7 +114,7 @@ def test_cache_rewritten_by_a_plain_run_keeps_the_receipt(git_project):
     assert denied(Agent(git_project).pre(CMD)[0])
 
 
-# --- V-3 -------------------------------------------------------------------------------------------------------------
+# --- Git-ignored files and node_modules ------------------------------------------------------------------------------
 
 def _ignore(project, *patterns):
     (project / ".gitignore").write_text("".join(p + "\n" for p in patterns), encoding="utf-8")
@@ -214,7 +214,7 @@ def test_untracked_bytecode_stays_outside_the_snapshot(git_project):
     assert fingerprint.compute(str(git_project), "git").value == before.value
 
 
-# --- V-4 -------------------------------------------------------------------------------------------------------------
+# --- sources outside the project -------------------------------------------------------------------------------------
 
 def _venv(root):
     venv = root / ".venv"
@@ -320,7 +320,7 @@ def test_uv_env_file_contents_are_a_builtin_input(git_project, monkeypatch):
     assert not denied(Agent(git_project).pre(cmd)[0])
 
 
-# --- V-5 -------------------------------------------------------------------------------------------------------------
+# --- GIT_WORK_TREE ---------------------------------------------------------------------------------------------------
 
 def test_git_work_tree_elsewhere_gives_no_snapshot(git_project, monkeypatch, tmp_path):
     mirror = tmp_path / "mirror"

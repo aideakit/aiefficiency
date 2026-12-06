@@ -1,4 +1,4 @@
-"""Audit 02.12.2026: the hook never raises out of its error log (F-25) and never outlives its hard deadline.
+"""The hook never raises out of its error log and never outlives its hard deadline.
 
 The deadline is the owner's hard limit for 1.4.6: whatever a hook is doing (a stuck regex, a locked database, a slow
 git or Node subprocess, a client that never closes stdin), it ends with exit 0 and no output, so the agent's call goes

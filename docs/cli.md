@@ -1,6 +1,6 @@
 # Command reference
 
-Generated from `aieff <command> --help` of this version. Everyday commands run through the deployed launcher (`<AIEFF_HOME>\runtime\aieff.cmd`, or `aieff` on `PATH`); installation and maintenance commands run from the repository with `python -I -B bin\aieff.py`. See [usage.md](usage.md) and [hooks.md](hooks.md) for what the commands do.
+Generated from `aieff <command> --help` of this version. Everyday commands run through the deployed launcher (`<AIEFF_HOME>\runtime\aieff.exe` or `aieff.cmd`, or `aieff` on `PATH`); installation and maintenance commands run from the repository with `python -I -B bin\aieff.py`. See [usage.md](usage.md) and [hooks.md](hooks.md) for what the commands do.
 
 ```text
 usage: aieff [-h] [--version]
@@ -17,32 +17,29 @@ positional arguments:
     disable             pause for all sessions without touching settings
     enable              resume after disable
     gc                  expire runtime data older than the retention period
-    backup              copy the state database and project lessons to <state>/db-backups (daily,
-                        started by the first session of the day)
-    slot                who holds the machine slot for heavy checks and who waits for it (changes
-                        nothing but removing tickets of dead waiters)
+    backup              copy the state database and project lessons to <state>/db-backups (daily, started by
+                        the first session of the day)
+    slot                who holds the machine slot for heavy checks and who waits for it (changes nothing
+                        but removing tickets of dead waiters)
     deploy              publish the repository release and its state for all hooks
     rollback            switch to the previous release and its state
     restore-state       copy a deployment backup into a fresh directory
     report              what was detected and saved, hook cost
     context             show current project context or find a confirmed lesson
     mark                mark a branch review or annotate an expected check failure
-    speed-job           internal: refresh the speed report of a long check's series and, within
-                        the daily limit, ask the session's lead for the read-only advisor (or run
-                        it in the background)
-    advisor-record      put the final message of the Advisor subagent you started (after an
-                        AIEFFICIENCY request notice) into the speed report, or decline it
+    speed-job           internal: refresh the speed report of a long check's series and, within the daily
+                        limit, ask the session's lead for the read-only advisor (or run it in the
+                        background)
+    advisor-record      put the final message of the Advisor subagent you started (after an AIEFFICIENCY
+                        request notice) into the speed report, or decline it
     ingest              read per-test results (junit, project receipt) of finished checks again
-    rules               project rules: what Claude and Codex load (check) or add @AGENTS.md
-                        (connect)
-    run                 run a check and keep a receipt (outcome, who, when, on which files);
-                        reuses a receipt that still holds; --background detaches it
-    result              show a check receipt: outcome, who and when, whether it holds for the
-                        current files
-    wait                block until checks end (returns as soon as they do), then show their
-                        receipts
-    plan                advice on a sufficient check for the current changes (targeted checks,
-                        reasons to widen, uncovered files, receipts that still hold)
+    rules               project rules: what Claude and Codex load (check) or add @AGENTS.md (connect)
+    run                 run a check and keep a receipt (outcome, who, when, on which files); reuses a
+                        receipt that still holds; --background detaches it
+    result              show a check receipt: outcome, who and when, whether it holds for the current files
+    wait                block until checks end (returns as soon as they do), then show their receipts
+    plan                advice on a sufficient check for the current changes (targeted checks, reasons to
+                        widen, uncovered files, receipts that still hold)
     cancel              stop a running check started by aieff run (its whole process tree)
     watchdog            observe agent processes, receipt identity and contention
     lesson              record, confirm, retire, list, promote lessons
@@ -57,33 +54,42 @@ options:
 ### aieff run
 
 ```text
-usage: aieff run [-h] [--cwd CWD] [--background] [--force] [--shell] [--timeout TIMEOUT]
-                 [--label LABEL] [--scope SCOPE] [--live] [--heavy]
+usage: aieff run [-h] [--cwd CWD] [--background] [--force] [--shell] [--timeout TIMEOUT] [--label LABEL]
+                 [--scope SCOPE] [--live] [--heavy] [--expect MIN] [--input PATH] [--progress-file PATH]
                  ...
 
 positional arguments:
-  command            -- then the command and its arguments
+  command               -- then the command and its arguments
 
 options:
-  -h, --help         show this help message and exit
-  --cwd CWD          folder to run in (default: the current folder)
-  --background       start detached and return at once with the receipt id
-  --force            run even if a receipt for this state exists or one is running
-  --shell            run the words as one shell command line (cmd.exe / sh)
-  --timeout TIMEOUT  stop the check after this many seconds (default: none)
-  --label LABEL      short label kept in the receipt
-  --scope SCOPE      what the check covers (e.g. 'tests/test_api.py only'), kept in the receipt
-  --live             also print the output while it runs (it always goes to the log)
-  --heavy            a load-sensitive or machine-wide heavy check (load test, benchmark, big
-                     suite): wait for the machine slot first; full checks and parallel pytest runs
-                     take it automatically
+  -h, --help            show this help message and exit
+  --cwd CWD             folder to run in (default: the current folder)
+  --background          start detached and return at once with the receipt id
+  --force               run even if a receipt for this state exists or one is running
+  --shell               run the words as one shell command line (cmd.exe / sh)
+  --timeout TIMEOUT     stop the check after this many seconds (default: none)
+  --label LABEL         short label kept in the receipt
+  --scope SCOPE         what the check covers (e.g. 'tests/test_api.py only'), kept in the receipt
+  --live                also print the output while it runs (it always goes to the log)
+  --heavy               a load-sensitive or machine-wide heavy check (load test, benchmark, big suite): wait
+                        for the machine slot first; full checks and parallel pytest runs take it
+                        automatically
+  --expect MIN          expected run time in minutes, used when the command has no green history: shown to
+                        the slot's queue and, when short ([slot] side_max_s), makes the check eligible for
+                        the side lane
+  --input PATH          a file or folder the check reads that the project snapshot does not cover (an
+                        ignored Artifacts/ or Temp/ folder, a stand outside the project); repeatable. Its
+                        content is hashed (SHA-256) into the receipt, so reuse and validity are known
+                        without taking the whole folder in
+  --progress-file PATH  a file the check writes progress to; `aieff result` and `aieff wait` show its last
+                        line and its age while the check runs
 ```
 
 ### aieff result
 
 ```text
-usage: aieff result [-h] [--project PROJECT] [--command COMMAND] [--list] [--limit LIMIT]
-                    [--lines LINES] [--json]
+usage: aieff result [-h] [--project PROJECT] [--command COMMAND] [--list] [--limit LIMIT] [--lines LINES]
+                    [--json]
                     [id]
 
 positional arguments:
@@ -102,8 +108,8 @@ options:
 ### aieff wait
 
 ```text
-usage: aieff wait [-h] [--timeout TIMEOUT] [--any] [--project PROJECT] [--command COMMAND]
-                  [--lines LINES] [--json]
+usage: aieff wait [-h] [--timeout TIMEOUT] [--any] [--project PROJECT] [--command COMMAND] [--lines LINES]
+                  [--json]
                   [ids ...]
 
 positional arguments:
@@ -111,8 +117,7 @@ positional arguments:
 
 options:
   -h, --help         show this help message and exit
-  --timeout TIMEOUT  seconds to wait at most (default 110, under common tool limits; 0 = just
-                     look)
+  --timeout TIMEOUT  seconds to wait at most (default 110, under common tool limits; 0 = just look)
   --any              return when the first of several ends
   --project PROJECT  without ids: the newest running check of this project
   --command COMMAND  without ids: the newest running check whose command contains this text
@@ -149,10 +154,10 @@ options:
 ### aieff report
 
 ```text
-usage: aieff report [-h] [--days DAYS] [--project PROJECT] [--json] [--repository]
-                    [--project-receipts] [--summary] [--from FROM_DATE] [--to TO_DATE]
-                    [--durations] [--run RUN] [--speed] [--never-run] [--losses] [--top TOP]
-                    [--session SESSION | --current] [--client {claude,codex}] [--compare COMPARE]
+usage: aieff report [-h] [--days DAYS] [--project PROJECT] [--json] [--repository] [--project-receipts]
+                    [--summary] [--from FROM_DATE] [--to TO_DATE] [--durations] [--run RUN] [--speed]
+                    [--never-run] [--losses] [--top TOP] [--session SESSION | --current]
+                    [--client {claude,codex}] [--compare ID [ID ...]]
 
 options:
   -h, --help            show this help message and exit
@@ -164,26 +169,29 @@ options:
   --summary             show compact repository totals including project receipts
   --from FROM_DATE      summary start as an ISO date or timestamp (default zone: local)
   --to TO_DATE          summary end, excluded, as an ISO date or timestamp (default zone: local)
-  --durations           where the time of long checks goes: slowest tests and files, steps, share
-                        of tests >= 10 s
-  --run RUN             with --durations: one check (default: the project's checks of --days);
-                        with --speed: the newest check of the series
-  --speed               speed report of a session's long checks up to --run N: series, cost of red
-                        checks an unstable test caused, time outside pytest, replay of recorded
-                        test times on N workers, what-ifs, noise
-  --never-run           tests no check in the worktrees of this Git repository executed in --days
-                        (only skipped), grouped by the JUnit skip reason, platform skips apart
-  --losses              where the agents of this project lost time (read-only, from transcripts,
-                        receipts and the database): proven losses apart from possible ones;
-                        --session ID[,ID] narrows to those sessions and the sessions they started;
-                        window --days (default 1) or --from/--to
+  --durations           where the time of long checks goes: slowest tests and files, steps, share of tests
+                        >= 10 s
+  --run RUN             with --durations: one check (default: the project's checks of --days); with --speed:
+                        the newest check of the series
+  --speed               speed report of a session's long checks up to --run N: series, cost of red checks an
+                        unstable test caused, time outside pytest, replay of recorded test times on N
+                        workers, what-ifs, noise
+  --never-run           tests no check in the worktrees of this Git repository executed in --days (only
+                        skipped), grouped by the JUnit skip reason, platform skips apart
+  --losses              where the agents of this project lost time (read-only, from transcripts, receipts
+                        and the database): proven losses apart from possible ones; --session ID[,ID] narrows
+                        to those sessions and the sessions they started; window --days (default 1) or
+                        --from/--to
   --top TOP
-  --session SESSION     analyze one exact session in this project, with --client (with --losses:
-                        one or more session IDs, comma-separated)
+  --session SESSION     analyze one exact session in this project, with --client (with --losses: one or more
+                        session IDs, comma-separated)
   --current             analyze the current client session when its identity is available
   --client {claude,codex}
                         client of --session
-  --compare COMPARE     show a second session from the same client and project alongside the first
+  --compare ID [ID ...]
+                        one value: show a second session from the same client and project alongside the
+                        first; two check numbers N M: new, vanished and changed tests of M against N, per
+                        file (read only)
 ```
 
 ### aieff context
@@ -222,8 +230,8 @@ options:
   --role {main,subagent}
                         limit a lesson to this known role
   --command-contains COMMAND_CONTAINS
-                        also show this confirmed lesson before shell commands containing all
-                        specified fragments
+                        also show this confirmed lesson before shell commands containing all specified
+                        fragments
   --text TEXT
   --applies APPLIES
   --evidence EVIDENCE
@@ -236,8 +244,8 @@ options:
 ### aieff mark
 
 ```text
-usage: aieff mark [-h] [--note NOTE] [--remove] [--branch BRANCH] [--project PROJECT]
-                  [--minutes MINUTES] [--done]
+usage: aieff mark [-h] [--note NOTE] [--remove] [--branch BRANCH] [--project PROJECT] [--minutes MINUTES]
+                  [--done]
                   {review,expected-red} [id]
 
 positional arguments:
@@ -256,20 +264,26 @@ options:
 
 ### aieff advisor-record
 
-Used by the lead agent after an AIEFFICIENCY request line (`[speed] advisor = "lead"`, see [setup](setup.md#the-advisor)).
-
 ```text
-usage: aieff advisor-record [-h] --case CASE (--answer ANSWER | --declined DECLINED)
-                            [--model MODEL] [--effort EFFORT] [--client CLIENT]
+usage: aieff advisor-record [-h] --case CASE [--file ANSWER | --declined DECLINED | --proposal PROPOSAL]
+                            [--status {done,measured,not-done}] [--model MODEL] [--effort EFFORT]
+                            [--client CLIENT] [--tokens TOKENS] [--duration DURATION]
 
 options:
-  -h, --help           show this help message and exit
-  --case CASE          the case id from the notice
-  --answer ANSWER      file with the Advisor's final message ('-': standard input)
-  --declined DECLINED  why you will not run the Advisor for this request
-  --model MODEL        the model you set for the Advisor (default: unknown)
-  --effort EFFORT      the reasoning effort you set (default: unknown)
-  --client CLIENT      codex or claude (default: the client that ran the check)
+  -h, --help            show this help message and exit
+  --case CASE           the case id from the notice
+  --file, --answer ANSWER
+                        file with the advisor's final message, recorded verbatim ('-': standard input)
+  --declined DECLINED   why you will not run the advisor for this request
+  --proposal PROPOSAL   with --status: number of an earlier proposal of this series
+  --status {done,measured,not-done}
+                        with --proposal: what became of that proposal
+  --model MODEL         the model you set for the advisor (default: unknown)
+  --effort EFFORT       the reasoning effort you set (default: unknown)
+  --client CLIENT       codex or claude (default: the client that ran the check)
+  --tokens TOKENS       the advisor's tokens by kind as your client shows them:
+                        input,cache_read,cache_write,output (four whole numbers)
+  --duration DURATION   the advisor's run time in seconds
 ```
 
 ### aieff ingest
@@ -343,8 +357,7 @@ options:
   --client {claude,codex,all}
   --no-rules
   --dry-run
-  --codex-wait          add the Codex wait_agent hook (a new hook: approve it once in Codex
-                        /hooks)
+  --codex-wait          add the Codex wait_agent hook (a new hook: approve it once in Codex /hooks)
   --no-codex-wait       remove the Codex wait_agent hook (default: keep what is installed)
 ```
 

@@ -119,7 +119,7 @@ def caller(con, actor: Actor, project: str, folder: str, argv: tuple[str, ...] |
 
 
 def process_receipt(con, pid: int, created_ticks: int | None) -> dict:
-    """Read-only exact process-to-receipt lookup for consumers such as F-33."""
+    """Read-only exact process-to-receipt lookup for consumers such as the process watchdog."""
     if type(pid) is not int or not 0 < pid < 2**32 or type(created_ticks) is not int or not 0 < created_ticks < 2**63:
         return {"status": UNKNOWN}
     rows = con.execute(

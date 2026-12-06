@@ -121,7 +121,7 @@ ERROR_INVALID_PARAMETER = 87
 
 def _open_err(pid: int, access: int):
     """(handle or None, Windows error code). ERROR_ACCESS_DENIED means the process may well be alive: a Codex
-    agent sandbox gets it for a runner started outside the sandbox (27.11, audit A0)."""
+    agent sandbox gets it for a runner started outside the sandbox."""
     if not IS_WIN or pid <= 0:
         return None, 0
     h = _OpenProcess(access, False, pid)
@@ -302,8 +302,7 @@ MAX_ANCESTORS = 64
 
 def ancestor_names() -> list[str] | None:
     """Executable names from this process up its parent chain (this process first), or None when the system
-    gives no chain. Windows: a Toolhelp snapshot (names and parent PIDs, no handles to other processes; works in
-    the Codex sandbox, 27.11). Elsewhere: /proc. A parent that has exited ends the chain."""
+    gives no chain. Windows: a Toolhelp snapshot. Elsewhere: /proc. A parent that has exited ends the chain."""
     table = _process_table()
     if not table:
         return None

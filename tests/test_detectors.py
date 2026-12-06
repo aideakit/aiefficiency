@@ -81,7 +81,7 @@ def test_different_directory_not_held(project):
 
 
 def test_shell_window_that_keeps_the_last_lines_is_the_same_check(project):
-    # Until 1.4.8 a window had its own identity, so a windowed repeat ran again (audit F-02).
+    # Until 1.4.8 a window had its own identity, so a windowed repeat ran again.
     declare_inputs(project, CMD)
     a = Agent(project)
     a.run(CMD, stdout="\n".join(f"line {i}" for i in range(100)))

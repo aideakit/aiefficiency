@@ -202,7 +202,7 @@ def from_payload(payload: dict, client: str, cli_event: str = "") -> Event:
         ev.exit_code = code
         if code is None:
             # No "Exit code N" header: the call was denied, rejected, interrupted or cut off by the tool's own
-            # timeout, so no exit code was observed (audit F-20). An invented exit 1 recorded a FAIL.
+            # timeout, so no exit code was observed. An invented exit 1 recorded a FAIL.
             ev.output_complete = False
     if kind in ("post", "postfail") and _TRUNCATED.search(ev.response_text):
         ev.output_complete = False

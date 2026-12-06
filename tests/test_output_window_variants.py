@@ -1,7 +1,6 @@
-"""Audit 02.12.2026, F-02: an output window on the same check (`| tail -n 3`, `2>&1`, `| Select-Object -Last 5`) got
-another identity than the declared command, so a subagent's windowed repeat ran again (live probe
-evidence/live_claude_decl.json, +20 s), and the window advice sent agents to `cmd > out.log 2>&1`, which the hooks do
-not record. Probe probes/hold_variants.py, variants 2, 3 and 7, rewritten as tests. Each test failed on the code
+"""An output window on the same check (`| tail -n 3`, `2>&1`, `| Select-Object -Last 5`) got
+another identity than the declared command, so a subagent's windowed repeat ran again (+20 s in a live probe), and
+the window advice sent agents to `cmd > out.log 2>&1`, which the hooks do not record. Each test failed on the code
 before the fix, except the marked controls."""
 
 import pytest

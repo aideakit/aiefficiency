@@ -1,4 +1,4 @@
-"""Audit 02.12.2026 (F-08 and the same risk elsewhere on the hook path): shell-command and tool-output patterns
+"""Shell-command and tool-output patterns
 must take linear time, and the rewritten patterns must accept exactly what the 1.4.5 patterns accepted."""
 
 import os

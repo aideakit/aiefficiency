@@ -1,0 +1,5 @@
+item,seconds,count,from,to,days,kind
+"hook time inside hook processes, all calls",11989.6,100780,2026-11-26,2026-12-06,9.8,"measured, lower bound (Python start-up not included)"
+"check time saved by held repeats, test and demo copies",523.9,22,2026-11-26,2026-12-06,9.8,estimate: duration of the earlier run per held repeat
+"check time saved by held repeats, real projects",0.0,0,2026-11-26,2026-12-06,9.8,estimate: duration of the earlier run per held repeat
+"hook time inside hook processes, releases 1.8.x only",3031.7,22869,2026-12-04,2026-12-06,1.9,"measured, lower bound (Python start-up not included)"

@@ -1,5 +1,5 @@
-"""Observer finding 13 (03.12.2026): PowerShell `& aieff.cmd run -- E:\\...\\python.exe ... 2>&1 | Select-Object -Last 25`
-lost the caller (receipts 1992 and 2006). The handoff argv came from the inner text, and its literal reading refused the
+"""PowerShell `& aieff.cmd run -- E:\\...\\python.exe ... 2>&1 | Select-Object -Last 25`
+lost the caller. The handoff argv came from the inner text, and its literal reading refused the
 backslashes of the program path, which PowerShell keeps and Git Bash drops."""
 
 from contextlib import closing
@@ -47,7 +47,7 @@ def _start(con, folder, argv):
 
 
 @pytest.mark.parametrize("before, after", [
-    ("Set-Location {folder}; ", " 2>&1 | Select-Object -Last 25"),  # receipts 1992, 2006
+    ("Set-Location {folder}; ", " 2>&1 | Select-Object -Last 25"),
     ("", " 2>&1 | Select-Object -Last 25"),
     ("", " 2>&1 | Select-Object -First 25"),
     ("", " 2>&1 | Select -Last 5"),

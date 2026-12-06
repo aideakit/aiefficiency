@@ -1,9 +1,9 @@
 """Per-test results of a check (1.3.0): read once when a check ends, kept for the long-check signals.
 
 Sources, in this order (all read-only):
-- the project's own receipt named in the run log (`receipt=<path>.json`, scripts/run_checks.py in the project runner) or an
+- the project's own receipt named in the run log (`receipt=<path>.json`, for example scripts/run_checks.py) or an
   unambiguous match for [results] receipts globs; its fields are read through [results.receipt]
-  (defaults below: the the project runner receipt) - tree, branch, clean, dirty state, changed during the run, junit, steps;
+  (defaults below: a run_checks receipt) - tree, branch, clean, dirty state, changed during the run, junit, steps;
 - junit XML named by that receipt, by the log (`generated xml file: <path>`), by `--junitxml=` in the command, or found
   by the [results] junit globs among files written during the run;
 - git of the checked folder: repository (shared by its worktrees), branch, the files of the tree.
@@ -223,6 +223,9 @@ def read_receipt(path: str, cfg=None) -> dict:
     if not isinstance(data, dict):
         return {}
     out = {k: _get(data, v) for k, v in fields.items()}
+    # Some project receipts name the same fact `worktree_clean`; only the default mapping falls back to it.
+    if out.get("clean") is None and fields.get("clean") == RECEIPT_FIELDS["clean"] and isinstance(data.get("worktree_clean"), bool):
+        out["clean"] = data["worktree_clean"]
     if isinstance(out.get("junit"), str):
         out["junit"] = [out["junit"]]
     elif not isinstance(out.get("junit"), list):
@@ -245,7 +248,7 @@ def _seconds(value) -> float:
 
 
 # Per step, the project runner may record when its first failure arrived and how long the step went on after it
-# (the project runner run_checks, branch the runner integration branch, 04.12.2026): the speed report prices an early stop with them.
+# the speed report prices an early stop with them.
 _STEP_TIMES = ("first_failure_s", "after_first_failure_s")
 
 
@@ -356,8 +359,7 @@ def repository_root(folder: str) -> str:
 def repository_worktrees(root: str, *, members=None) -> tuple[str, tuple[str, ...]]:
     """Resolve the given exact worktree root and confirm the live members of its repository.
     members: confirm only these folders (and root); the others are left out. Each confirmation starts one git process,
-    so a hook that asks about one or two folders must not confirm all of them (the project runner has 62 worktrees: 3.2 s idle,
-    past the 6 s hook deadline under load, 03.12.2026)."""
+    so a hook that asks about one or two folders must not confirm all of them."""
     root = os.path.normcase(os.path.abspath(root))
     wanted = None if members is None else {os.path.normcase(os.path.abspath(m)) for m in members}
     if not os.path.exists(os.path.join(root, ".git")):
@@ -510,9 +512,9 @@ def _imported(test_path: str, text: str, files: set[str]) -> tuple[set[str], boo
     return _resolve_imports(test_path, *_import_requests(test_path, text), files)
 
 
-# Import requests per (path, blob) of one repository, kept between hook calls (03.12.2026: parsing all 653 Python files
-# of the project runner took 2.1-2.9 s of every post hook of a check with JUnit, past the 6 s deadline under load). A blob id is
-# the hash of the content, so a kept answer is the answer a new parse would give; the format and the Python version
+# Import requests per (path, blob) of one repository, kept between hook calls (parsing all 653 Python files
+# of one project took 2.1-2.9 s of every post hook of a check with JUnit, past the 6 s deadline under load). A blob
+# id is the hash of the content, so a kept answer is the answer a new parse would give; the format and the Python version
 # are part of the file, and anything unreadable counts as a miss.
 IMPORT_CACHE_FORMAT = 1
 
@@ -594,7 +596,7 @@ def code_keys(root: str, blobs: dict[str, str], test_files: list[str], working: 
     """(direct, deep) per test file: the hash of its blob with the blobs of the repository modules it imports directly
     (direct), and with every module it reaches through imports (deep, "" when the graph is too large to read).
     direct backs "same failures on another branch"; deep backs "probably unstable", where a change anywhere under the
-    test must be excluded (the project runner 28.11: two real regressions passed the direct key)."""
+    test must be excluded."""
     files = {p for p in blobs if p.endswith(".py")}
     wanted = [p for p in dict.fromkeys(test_files) if p in blobs]
     graph_files = sorted(files) if len(files) <= MAX_GRAPH_FILES else wanted
@@ -684,7 +686,10 @@ def _run_metadata(row, sources: Sources, cfg, cases: list) -> tuple:
     deeps: dict[str, str] = {}
     files_of: dict[str, str] = {}
     blobs = {}
-    if info and cases and not changed:
+    # with uncommitted changes the tree's blobs are not the test code that ran, so the code keys stay empty
+    # (undetermined) and this run is never taken for "the same test" by a later one.
+    dirty_copy = bool(tree) and (bool(rec.get("dirty")) or rec.get("clean") is False)
+    if info and cases and not changed and not dirty_copy:
         if tree:
             blobs = tree_blobs(row["root"], tree)
         elif stable_fp:
@@ -710,20 +715,35 @@ def _run_metadata(row, sources: Sources, cfg, cases: list) -> tuple:
 
 
 # A hook receipt still 'running' after this long almost always lost its completion event (store.HOOK_NO_POST_S closes
-# it later); it must not keep every later check of the project from claiming its own JUnit reports (audit F-13).
+# it later); it must not keep every later check of the project from claiming its own JUnit reports.
 STALE_HOOK_RUNNING_S = 30 * 60
 
 
-def _overlap(con, row, sources: Sources, versions: dict) -> tuple[str, str] | None:
+def _overlap_window(con, row, versions: dict) -> tuple[str, int]:
+    """The runs that overlap this check in time, read before the writer lock is taken (a full scan of runs, ~8 MB
+    on a fresh connection). Overlap only grows: t_start never changes and a run still open now can only end later than
+    this check began. So under the lock _overlap reads these rows and the runs added since, by rowid."""
+    newest = max(v[3] / 1_000_000_000 for v in versions.values())
+    ids = [r[0] for r in con.execute("SELECT id FROM runs WHERE id<>? AND t_start<=? AND (t_end IS NULL OR t_end>=?)",
+                                     (row["id"], max(row["t_end"], newest), row["t_start"]))]
+    return json.dumps(ids), con.execute("SELECT COALESCE(MAX(id), 0) FROM runs").fetchone()[0]
+
+
+def _overlap(con, row, sources: Sources, versions: dict, window: tuple[str, int] | None = None) -> tuple[str, str] | None:
     newest = max(v[3] / 1_000_000_000 for v in versions.values())
     names = {os.path.normcase(p) for p in sources.junit}
     stale_before = time.time() - STALE_HOOK_RUNNING_S
+    within = ""
+    args = [row["id"], row["root"], row["project"], max(row["t_end"], newest), row["t_start"]]
+    if window is not None:
+        within = "AND (r.id IN (SELECT value FROM json_each(?)) OR r.id>?) "
+        args += window
     others = con.execute(
         "SELECT r.root, r.project, r.junit_hint, r.source, r.outcome, r.t_start, m.junit, m.receipt FROM runs r LEFT JOIN run_meta m ON m.run_id=r.id "
         "WHERE r.id<>? AND (r.root=? OR r.project=? OR r.junit_hint IS NOT NULL OR m.junit IS NOT NULL) "
         "AND r.t_start<=? AND (r.t_end IS NULL OR r.t_end>=?) "
-        "AND r.outcome IN ('starting','running','pass','fail','unknown','interrupted','lost')",
-        (row["id"], row["root"], row["project"], max(row["t_end"], newest), row["t_start"]),
+        "AND r.outcome IN ('starting','running','pass','fail','unknown','interrupted','lost') " + within,
+        args,
     )
     for other in others:
         known = {os.path.normcase(p) for p in json.loads(other["junit"] or "[]")}
@@ -746,6 +766,13 @@ def _save_import(con, row, sources: Sources, metadata: tuple, tests: list, statu
                  keys: list[str], versions: dict) -> tuple[str, str | None] | None:
     from . import store
 
+    window = None
+    duplicate_sql = ("SELECT 1 FROM run_meta m, json_each(m.artifact_key) k WHERE m.ingest_status='complete' "
+                     "AND k.value IN (SELECT value FROM json_each(?)) LIMIT 1")
+    if status == "complete":
+        # Read before the writer lock; on a loaded machine the cold reads under it kept hooks out for 8-38 s.
+        window = _overlap_window(con, row, versions)
+        con.execute(duplicate_sql, (json.dumps(keys),)).fetchone()  # brings run_meta into the cache for the check below
     con.execute("SAVEPOINT junit_import")
     started = time.perf_counter()
     try:
@@ -756,11 +783,8 @@ def _save_import(con, row, sources: Sources, metadata: tuple, tests: list, statu
         if current is None or current["ingest_status"] == "complete":
             return None
         if status == "complete":
-            collision = _overlap(con, row, sources, versions)
-            duplicate = con.execute(
-                "SELECT 1 FROM run_meta m, json_each(m.artifact_key) k WHERE m.ingest_status='complete' "
-                "AND k.value IN (SELECT value FROM json_each(?)) LIMIT 1", (json.dumps(keys),)
-            ).fetchone()
+            collision = _overlap(con, row, sources, versions, window)
+            duplicate = con.execute(duplicate_sql, (json.dumps(keys),)).fetchone()
             if duplicate:
                 status, detail = "error", "JUnit file version already belongs to another check"
             elif collision:
@@ -775,8 +799,6 @@ def _save_import(con, row, sources: Sources, metadata: tuple, tests: list, statu
         if status == "complete":
             con.execute("DELETE FROM tests WHERE run_id=?", (row["id"],))
             con.executemany("INSERT INTO tests(run_id, test, outcome, seconds, sig, file, code, deep) VALUES(?,?,?,?,?,?,?,?)", tests)
-            # Retention at the source of growth (F-26): each import removes about as many old rows as it adds.
-            store.prune_tests(con, max(len(tests), store.IMPORT_PRUNE_MIN))
         return status, detail
     except BaseException:
         con.execute("ROLLBACK TO junit_import")
@@ -844,6 +866,11 @@ def ingest(con, run_id: int, log_text: str | None = None) -> dict | None:
         return None
     status, detail = saved
     if status == "complete":
+        # Retention at the source of growth: each import removes about as many old rows as it adds. After
+        # the import is committed, never inside it; prune_tests picks the rows outside the writer lock.
+        from . import store
+
+        store.prune_tests(con, max(len(tests), store.IMPORT_PRUNE_MIN))
         realtime = [c[0] for c in cases if c[1] == "fail" and realtime_bound(c[3])]
         if realtime:  # signals.evaluate keeps this key when it writes its notes
             con.execute("UPDATE run_meta SET notes=? WHERE run_id=?",

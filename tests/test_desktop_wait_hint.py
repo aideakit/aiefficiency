@@ -116,7 +116,7 @@ def test_desktop_background_start_and_still_running_texts(project):
     started, waited = _background_then_still_running(project, DESKTOP)
     assert waited.returncode == 124
     for text in (started, waited.stdout):
-        assert "started in the background" in started and "still running" in waited.stdout
+        assert "started in the background" in started and ": RUNNING after waiting" in waited.stdout
         assert "180 s" in text and "`aieff wait N --timeout 170`" in text, text
         assert max(_timeouts(text)) <= 170, text
         assert "up to 600000" not in text

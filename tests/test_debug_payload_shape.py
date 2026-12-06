@@ -1,4 +1,4 @@
-"""AIEFF_DEBUG_PAYLOAD=1 records the shape of hook payloads, never their values (audit F-14, step 1)."""
+"""AIEFF_DEBUG_PAYLOAD=1 records the shape of hook payloads, never their values."""
 
 import json
 

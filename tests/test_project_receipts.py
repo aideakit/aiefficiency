@@ -369,8 +369,7 @@ def test_explicit_worker_base_and_python_require_matching_receipt_options(live_s
 
 
 def test_no_guards_selection_links_its_receipt(live_store):
-    """a multi-agent test series lead, 04.12.2026 (AIEFFICIENCY #2388, receipt tests_be1db3a…_20261204T165411_472918.json): a
-    `--tests <node> --no-guards` run wrote its receipt, but `--no-guards` was not a known runner option, so the run
+    """A `--tests <node> --no-guards` run wrote its receipt, but `--no-guards` was not a known runner option, so the run
     named no project receipt. The runner adds no guard tests then and records no `guards`."""
     main, _, folder = live_store
     node = "tests/test_api.py::test_one"
@@ -386,7 +385,7 @@ def test_no_guards_selection_links_its_receipt(live_store):
 
 
 def test_fail_fast_full_links_its_receipt_and_only_its_own(live_store):
-    """1.8.1: the project runner adds `run_checks --full --fail-fast` (owner decision 04.12: a working full run that stops at the
+    """1.8.1: the project runner adds `run_checks --full --fail-fast` (a working full run that stops at the
     first failure). Unknown, the flag would make the whole call unrecognized, as `--no-guards` did before 1.7.8. A
     receipt that records `options.fail_fast` belongs to such a call only, and a plain full call never takes it."""
     main, _, folder = live_store
@@ -492,3 +491,22 @@ def test_hook_rejects_a_hardlinked_receipt(live_store, tmp_path):
     os.link(path, tmp_path / "receipt-outside-store.json")
     summary = f"GREEN tree={TREE[:7]} full: 2 passed, 1 skipped, 10.3s; receipt={path}"
     assert not has_receipt(main, "python scripts/run_checks.py --full", summary)
+
+
+@pytest.mark.parametrize("verdict,flag", [("red", "RED"), ("incomplete", "INCOMPLETE")])
+def test_partial_red_and_incomplete_get_a_diagnostic_note_but_no_proof(live_store, verdict, flag):
+    """A3: a stopped --fail-fast run is linked in the note for diagnosis with a *-PARTIAL status; it still
+    proves nothing for a merge gate or reuse (has_recorded_check / recorded_check stay None)."""
+    main, linked, folder = live_store
+    path, _ = finalized_receipt(folder, linked, verdict=verdict, partial=True, options={"fail_fast": True})
+    script = (main / "scripts/run_checks.py").as_posix()
+    command = f"python {script} --full --fail-fast --root {linked}"
+    argv = ("python", script, "--full", "--fail-fast", "--root", str(linked))
+    summary = f"{flag} tree={TREE[:7]} full: 1 failed, 0 passed, 4.3s; receipt={path}"
+    assert not has_receipt(main, command, summary)
+    assert project_receipts.recorded_check(str(main), command, summary, T0 - 0.1, T1 + 0.5) is None
+    note = project_receipts.run_note(str(main), argv, command, summary, T0 - 0.1, T1 + 0.5)
+    assert f"{flag}-PARTIAL full tree={TREE[:7]}" in note and str(path) in note and "not usable" in note, note
+    # the same checks as for a green receipt: a different tree label or a stale write gives no note
+    assert not project_receipts.run_note(str(main), argv, command, summary, T1 + 5, T1 + 9)
+    assert not project_receipts.run_note(str(main), argv, command, summary.replace(TREE[:7], "0000000"), T0 - 0.1, T1 + 0.5)

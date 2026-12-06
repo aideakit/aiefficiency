@@ -7,9 +7,8 @@ holds or stops a command.
    a test failed in one check and passed in another. Several tests flipping together call for a comparison of
    conditions. A weaker hypothesis uses the same readable graph of static repository Python imports;
 3. outdated before it ends - a check that usually takes at least [signals] long_check_minutes starts while the branch
-   got 2+ commits in 20 minutes or is being checked (an `aieff run` check, an `aieff mark review` mark, or a recently
-   written folder from [signals] review_dirs). Uncommitted changes count only together with commits or a running
-   check (audit F-16).
+   got 2+ commits in 20 minutes or is being checked. Uncommitted changes count only together with commits or a running
+   check.
 """
 
 from __future__ import annotations
@@ -147,11 +146,13 @@ def unstable(con, run_id: int, skip_tests: set[str] | None = None) -> dict:
                     flagged.add(test)
     out["strict"] = [item for item in out["strict"] if item["test"] not in grouped]
     skip = (skip_tests or set()) | flagged | grouped
-    # Failures a shared cause explains do not count (the project runner full_bf7fb0f: 6 of its 7 failures were the environment).
+    # Failures a shared cause explains do not count (in one full run 6 of its 7 failures were the environment).
     failed_here = sum(1 for t, m in mine.items() if m["outcome"] == "fail" and t not in (skip_tests or set()))
     for test, m in mine.items():
         # Softer rule only for an isolated failure: many failures in one run are a breakage, not instability.
-        if m["outcome"] != "fail" or test in skip or failed_here > SOFT_MAX_FAILS or meta["changed_during"]:
+        # A dirty copy's test code is not what the tree's blobs say: the verdict stays undetermined.
+        if (m["outcome"] != "fail" or test in skip or failed_here > SOFT_MAX_FAILS or meta["changed_during"]
+                or _dirty_state(meta["state"])):
             continue
         rows = con.execute("SELECT t.run_id, t.outcome FROM tests t JOIN run_meta mm ON mm.run_id=t.run_id "
                            "WHERE mm.repo=? AND t.test=? AND (?='' OR t.deep=?) "
@@ -236,8 +237,8 @@ def _wall_s(con, run_id: int) -> float:
 def repeat_note(con, run_id: int, min_wall_s: float, u: dict, now: float | None = None) -> dict | None:
     """A red check of at least min_wall_s whose every failed test passed in another check on the same recorded files
     and packages (signal 2, strict): its time went to an unstable test, not to a defect. Noted on whichever of the two
-    checks came second, with the sum of such red checks in the repository over REPEAT_WINDOW_S. Case: the project runner 04.12,
-    #2221 (17.5 min) and #2374 (13.7 min) failed on one test each that passed on the same tree (#2211, #2393), 31 min
+    checks came second, with the sum of such red checks in the repository over REPEAT_WINDOW_S. Case: two full checks
+    (17.5 and 13.7 min) failed on one test each that passed on the same tree, 31 min
     of a day's 116 min of full checks, while the speed advice only named the heaviest test files."""
     try:
         pairs: dict[int, list[dict]] = {}
@@ -290,8 +291,8 @@ DURATIONS_FILES = 3
 def durations_note(con, run_id: int, min_wall_s: float, now: float | None = None) -> dict | None:
     """Where the time of a finished check of at least min_wall_s went (report.durations of this run), at most once per
     repository (all its worktrees; the project without one) and session in DURATIONS_EVERY_S; None for a shorter check,
-    a check without per-test times, or a session that already got the line there. Case: a multi-agent session #2200, the report
-    was there and nobody ran it."""
+    a check without per-test times, or a session that already got the line there. Case: a multi-agent session, the
+    report was there and nobody ran it."""
     from .report import durations
 
     try:
@@ -302,9 +303,9 @@ def durations_note(con, run_id: int, min_wall_s: float, now: float | None = None
         wall = meta["wall_s"] or (row["duration_ms"] or 0) / 1000
         if not wall or wall < min_wall_s:
             return None
-        # Once per repository: every worktree has its own project id (a multi-agent session checks each candidate in a new one).
-        # And once per session (1.7.5): on 04.12 a maintenance session's run of the project runner (#2266) used the day's line, and
-        # the E3 lead's four full runs that followed got none.
+        # Once per repository: every worktree has its own project id (a multi-agent session checks each candidate
+        # in a new one). And once per session: otherwise one session's run uses the day's line and the full runs
+        # of another lead that follow get none.
         scope, key = ("m.repo", meta["repo"]) if meta["repo"] else ("r.project", row["project"])
         if con.execute(
                 f"SELECT 1 FROM run_meta m JOIN runs r ON r.id=m.run_id WHERE {scope}=? AND r.session IS ? "
@@ -340,12 +341,22 @@ def durations_text(n: dict) -> str:
             "Advice only; once a day per repository and session.")
 
 
+def _dirty_state(state) -> bool:
+    """True when the run's file state is a tree plus a hash of uncommitted changes (results._run_metadata: "tree|hash")."""
+    return isinstance(state, str) and "|" in state and not state.endswith("|clean")
+
+
 def notes_of(con, run_id: int) -> dict | None:
     m = _meta(con, run_id)
     try:
-        return json.loads(m["notes"]) if m is not None and m["notes"] else None
+        notes = json.loads(m["notes"]) if m is not None and m["notes"] else None
     except ValueError:
         return None
+    if isinstance(notes, dict) and isinstance(notes.get("unstable"), dict) and _dirty_state(m["state"]):
+        # 1.8.4 stored "probably unstable" for a dirty copy by comparing its committed test code. The stored
+        # claim is not read back: the test or its imports may differ in that copy.
+        notes = {**notes, "unstable": {**notes["unstable"], "soft": [], "history": []}}
+    return notes
 
 
 def automatic_lines(con, run_id: int, allow_suppression: bool = True) -> list[str]:
@@ -639,7 +650,7 @@ def stale_reasons(con, root: str, project: str, loose: str, changed_files: int, 
     now = now or time.time()
     exp = expected_s(con, project, loose)
     # Long: usually at least long_check_minutes, or the project's full check ([checks] full). Under parallel work the
-    # same full check took 22 min on 28.11 against a 9-min median of quiet days (the project runner), so the median alone missed it.
+    # same full check took 22 min against a 9-min median of quiet days, so the median alone missed it.
     full = str((cfg.checks or {}).get("full") or "")
     is_full = bool(full) and checkrun.keys_for(full)[3] == loose
     if not is_full and (exp is None or exp < cfg.long_check_minutes * 60):
@@ -661,7 +672,7 @@ def stale_reasons(con, root: str, project: str, loose: str, changed_files: int, 
             reasons.append(f"check #{r['id']} (`{(r['cmd_key'] or '')[:60]}`) is running on this branch")
             break
     # Uncommitted files are the normal state of a copy during work: alone they made this advice appear almost every
-    # time (audit F-16). They count only together with branch activity (recent commits or a running check).
+    # time. They count only together with branch activity (recent commits or a running check).
     if changed_files and reasons:
         reasons.insert(0, f"the copy has {changed_files} uncommitted file(s)")
     if info:
@@ -733,7 +744,7 @@ def _recent_full_failures(con, repository: str, now: float) -> list[str]:
 
 
 def _failures_seen(con, session: str, basis: str, now: float, kind: str = "recent_failures") -> bool:
-    """The same advice line was already shown in this session (signal start_advice, audit F-24)."""
+    """The same advice line was already shown in this session."""
     return bool(session) and con.execute(
         "SELECT 1 FROM signals WHERE type='start_advice' AND key=? AND session=? AND detail=? "
         "AND t>? LIMIT 1", (kind, session, basis, now - 86400)).fetchone() is not None
@@ -803,9 +814,9 @@ def start_advice(con, root: str, project: str, loose: str, fp, cfg, *,
                  command: str = "", cwd: str = "", argv: tuple[str, ...] | None = None,
                  exclude_run: int = 0, trace: list | None = None, session: str = "") -> str | None:
     """The existing preflight, with duration and recent failures if the runner exposes evidence. Each line shown
-    adds (advice kind, what it is based on) to `trace` for record_start_advice (audit F-24). Before a selective run
+    adds (advice kind, what it is based on) to `trace` for record_start_advice. Before a selective run
     (--tests, --changed) the recent failures are named once per session and failure set (`session`): on the real
-    database 149 of 325 selective runs in 7 days would have repeated it, 4 shows remain (audit 8.1, stream L)."""
+    database 149 of 325 selective runs in 7 days would have repeated it, 4 shows remain."""
     trace = [] if trace is None else trace
     from . import classify, project_receipts, results
 
@@ -858,7 +869,7 @@ def start_advice(con, root: str, project: str, loose: str, fp, cfg, *,
 
 
 def record_start_advice(con, actor, project: str, trace: list, run_id: int | None, fp: str | None = None) -> None:
-    """One signal start_advice per pre-start advice line actually shown (audit F-24): key = advice kind, detail = the
+    """One signal start_advice per pre-start advice line actually shown: key = advice kind, detail = the
     receipt or reasons it is based on, run_id = the run it was shown before when known, tool_use_id = the call."""
     now = time.time()
     for kind, basis in trace:

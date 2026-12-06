@@ -1,0 +1,5 @@
+scenario,variant,sessions,suite_runs_by_measured_agent,session_wall_s_mean,model_time_s_mean,turns_mean,input_tokens_mean,cache_write_tokens_mean,cache_read_tokens_mean,output_tokens_mean,client_cost_estimate_usd_mean
+B,with AIEFFICIENCY,5,0,35.6,28.1,4.8,10,17729,236496,2396,0.237
+B,hooks disabled,5,5,45.7,19.2,4,8,14585,194634,1587,0.187
+A,with AIEFFICIENCY,2,2,37.3,11.0,4,8,17850,188256,712,0.195
+A,hooks disabled,2,2,37.7,11.5,4,8,13419,192607,650,0.159

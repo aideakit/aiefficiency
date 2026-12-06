@@ -1,4 +1,4 @@
-"""Night of 28-29.11: AIEFFICIENCY reached subagents less than it should.
+"""AIEFFICIENCY reached subagents less than it should.
 1. `timeout 600 <shared .venv python> -m pytest ...` and `VAR=<path> <python> ...` counted the interpreter (or the
    variable's folder) as a file outside the project: the hook ignored 135 checks.
 2. Sessions and subagents start in a parent folder without git while the checks run in project copies: the cards never named
@@ -117,7 +117,7 @@ def test_aieff_run_of_a_subagent_records_the_subagent(tmp_path, monkeypatch):
     con = store.connect()
     spec = checkrun.RunSpec([PY, "-c", "pass"], str(room))
     _, _, info = checkrun.reusable(con, spec)
-    # 1.4.7 (audit F-15): no client passes AIEFF_TOOL_USE_ID, so the single pending call of this folder names the run.
+    # 1.4.7: no client passes AIEFF_TOOL_USE_ID, so the single pending call of this folder names the run.
     rid = checkrun.start_record(con, spec, info)
     row = con.execute("SELECT agent,tool_use_id FROM runs WHERE id=?", (rid,)).fetchone()
     assert tuple(row) == ("agent-sub-7", sub.last_id)

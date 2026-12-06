@@ -1,4 +1,4 @@
-"""Audit 02.12.2026, F-10: the Git fingerprint read and hashed every tracked file on each pre and post of a check.
+"""The Git fingerprint read and hashed every tracked file on each pre and post of a check.
 
 Clean tracked files now count by the blob id already in `git ls-files --stage`; only changed, untracked and racily clean
 files (mtime within 2 s of the index write or later) are read. The read-count tests failed on the code before the change;
@@ -55,7 +55,7 @@ FILES = {f"m{i}.py": f"X = {i}\n" for i in range(12)}
 def test_clean_tracked_files_are_not_read(tmp_path, monkeypatch):
     root = _repo(tmp_path / "r", FILES)
     _age(root, FILES)
-    monkeypatch.setattr(fingerprint, "CHANGE_WINDOW_NS", 0)  # V-5: _age itself is a change a moment ago
+    monkeypatch.setattr(fingerprint, "CHANGE_WINDOW_NS", 0)  # _age itself is a change a moment ago
     seen = _reads(monkeypatch)
     before = fingerprint.compute(str(root), "git")
     assert not set(seen) & set(FILES), seen
@@ -76,7 +76,7 @@ def test_clean_files_of_a_linked_worktree_are_not_read(tmp_path, monkeypatch):
     _git(main, "worktree", "add", "-q", "--detach", str(linked))
     assert (linked / ".git").is_file()
     _age(linked, FILES)
-    monkeypatch.setattr(fingerprint, "CHANGE_WINDOW_NS", 0)  # V-5: _age itself is a change a moment ago
+    monkeypatch.setattr(fingerprint, "CHANGE_WINDOW_NS", 0)  # _age itself is a change a moment ago
     seen = _reads(monkeypatch)
     fp = fingerprint.compute(str(linked), "git")
     assert fp.value and not set(seen) & set(FILES), seen
@@ -113,7 +113,7 @@ def test_same_size_edit_inside_the_racy_window_changes_the_fingerprint(tmp_path)
     os.utime(src, ns=(t0, t0))
     assert os.stat(src).st_size == size
     assert fingerprint.compute(str(root), "git").value != before
-    # Writing the old bytes back with the old mtime no longer restores the value: since V-5 the change time is part
+    # Writing the old bytes back with the old mtime no longer restores the value: the change time is part
     # of it, and every write moves the change time.
 
 

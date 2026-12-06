@@ -1,5 +1,5 @@
-"""Daily backup of the state database and project lessons (1.7.3). Case: review 04.12 — the only copy of the live
-database (receipts, signals, per-test rows) was the 1.4.0 generation backup of 30.11, and owner-confirmed project
+"""Daily backup of the state database and project lessons (1.7.3). Case: the only copy of the live
+database (receipts, signals, per-test rows) was an old generation backup (1.4.0), and owner-confirmed project
 lessons lived only in the active state folder."""
 
 import json

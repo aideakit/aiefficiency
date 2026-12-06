@@ -1,4 +1,4 @@
-"""F-33 watchdog: synthetic process snapshots for every rule, state across scans, and one real-process check.
+"""Process watchdog: synthetic process snapshots for every rule, state across scans, and one real-process check.
 
 The synthetic scenarios feed `watchdog.analyze` the same structures the Windows source fills, so they run on any
 system and decide exactly which observations make a finding. Nothing here stops a process it did not start.
@@ -229,7 +229,7 @@ def test_outlived_session_reported_once_per_subtree():
 def test_leftover_named_by_a_claude_scratchpad_in_its_command_line():
     # Real case 2026-11-29: bash watchers started by an ended Claude Code session, parents gone, no history.
     sid = "abcdef01-2345-4678-9abc-def012345678"
-    script = f"C:/Users/u/AppData/Local/Temp/claude/162efbd3ad4adf32/{sid}/scratchpad/watch.sh"
+    script = f"C:/Users/u/AppData/Local/Temp/claude/0123456789abcdef/{sid}/scratchpad/watch.sh"
     left = proc(700, 4242, "bash.exe", NOW - 18000, cmdline=f'"C:\\Git\\bash.exe" {script}')
     other = proc(701, 4243, "bash.exe", NOW - 18000, cmdline='"C:\\Git\\bash.exe" C:/tools/backup.sh')
     reports, state = run([snap(NOW, [host(), left, other]), snap(NOW + 40, [host(), left, other])])
@@ -245,7 +245,7 @@ def test_leftover_named_by_a_claude_scratchpad_in_its_command_line():
 
 def test_scratchpad_leftover_level_follows_the_session_state():
     sid = "11111111-2222-3333-4444-555555555555"  # the session() helper names it with --resume
-    script = f"C:/Users/u/AppData/Local/Temp/claude/162efbd3ad4adf32/{sid}/scratchpad/job.sh"
+    script = f"C:/Users/u/AppData/Local/Temp/claude/0123456789abcdef/{sid}/scratchpad/job.sh"
     job = proc(700, 4242, "bash.exe", NOW - 600, cmdline=f"bash {script}")
     # the session is alive: a detached job of it, nothing to end
     reports, state = run([snap(NOW, [host(), session(), job]), snap(NOW + 40, [host(), session(), job])])
@@ -321,7 +321,7 @@ def test_memory_high_and_growth():
 
 
 def test_memory_growth_is_seen_at_the_default_watch_period():
-    # 1 -> 3.3 GiB over 30 min without a dip, observed every 30 s (review W-P1)
+    # 1 -> 3.3 GiB over 30 min without a dip, observed every 30 s
     scans = [snap(NOW + i * 30, [host(), session(), proc(200, 100, "node.exe", NOW - 900,
                                                         private=(1 << 30) + i * (40 << 20))]) for i in range(61)]
     reports, state = run(scans)
@@ -364,7 +364,7 @@ def test_child_accumulation_counts_idle_branches_not_busy_work():
 
 
 def test_idle_descendant_growth_is_seen_at_the_default_watch_period():
-    # 5 -> 49 idle helpers over 5.5 min, scans every 30 s (review W-P2): growth vs the count >= 300 s old
+    # 5 -> 49 idle helpers over 5.5 min, scans every 30 s: growth vs the count >= 300 s old
     scans = []
     for i in range(12):
         kids = [proc(1000 + j, 100, "node.exe", NOW - 3600) for j in range(5 + 4 * i)]
@@ -377,7 +377,7 @@ def test_idle_descendant_growth_is_seen_at_the_default_watch_period():
 
 
 def test_background_waits_of_a_live_session_are_not_accumulation():
-    # Real shape 29.11 (re-review B3): the main session's subagents left 41 waiting bash shells, each with its own
+    # Real shape: the main session's subagents left 41 waiting bash shells, each with its own
     # conhost and a sleep child; they appeared in one jump (34 -> 56 counted processes before the fix).
     def shells(n):
         out = []

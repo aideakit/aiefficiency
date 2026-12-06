@@ -1,0 +1,62 @@
+
+=== A demo repository whose test suite takes about 20 seconds
+demo repository: <demo>\demo-repo
+[watch]
+interval_seconds = 5
+
+=== Agent A starts the suite in the background
+--- now acting as agent session 'agent-A'
+> aieff run --background -- python run_tests.py
+[AIEFFICIENCY] check #1 started in the background: `python run_tests.py` in <demo>\demo-repo
+
+=== Meanwhile agent B edits calc.py
+--- now acting as agent session 'agent-B'
+calc.py: added a median() function
+
+=== While it still runs, the receipt already names the change
+> aieff result 1 --lines 0
+[AIEFFICIENCY] check #1: RUNNING; exit code 3 means no result yet, not a failure
+command: python run_tests.py   (in <demo>\demo-repo)
+started <time> (just now) by claude session agent-A, running 12 s
+The check runner is alive. Progress is unknown.
+project state at start: git HEAD 057a6ad2 + 0 changed/untracked path(s)
+note: project files changed while it runs, 10 s after its start: calc.py
+log: <demo>\aieff-state\out\<project-id>\run-1.log
+
+=== Agent A waits for its check
+--- now acting as agent session 'agent-A'
+> aieff wait 1 --timeout 120 --lines 2
+[AIEFFICIENCY] check #1: PASSED (exit 0); STALE: it does not describe the current files (exit code 4, not a failure)
+run outcome: PASSED; JUnit: 4 passed (reuse validity is a separate line below)
+command: python run_tests.py   (in <demo>\demo-repo)
+ran <time> (just now), took 20 s, by claude session agent-A in the background
+project state at start: git HEAD 057a6ad2 + 0 changed/untracked path(s)
+result does not describe a single state: project state changed or became unreadable during the check
+note: project files changed while it ran: calc.py (first seen 10 s after its start)
+log: <demo>\aieff-state\out\<project-id>\run-1.log
+last lines:
+OK
+generated xml file: reports\junit.xml
+
+=== Agent C asks for the same check: the receipt above is not reused, the suite runs again
+--- now acting as agent session 'agent-C'
+> aieff run -- python run_tests.py
+[AIEFFICIENCY] check #2 started: `python run_tests.py` in <demo>\demo-repo (log: <demo>\aieff-state\out\<project-id>\run-2.log); the receipt follows when it ends.
+[AIEFFICIENCY] check #2: PASSED (exit 0)
+run outcome: PASSED; JUnit: 4 passed (reuse validity is a separate line below)
+command: python run_tests.py   (in <demo>\demo-repo)
+ran <time> (just now), took 20 s, by claude session agent-C
+project state at start: git HEAD 057a6ad2 + 1 changed/untracked path(s)
+result HOLDS for the current files: files and declared inputs unchanged since it ran (git HEAD 057a6ad2 + 1 changed/untracked path(s))
+log: <demo>\aieff-state\out\<project-id>\run-2.log
+last lines:
+test_add (tests.test_calc.CalcTests.test_add) ... ok
+test_mean (tests.test_calc.CalcTests.test_mean) ... ok
+test_multiply (tests.test_calc.CalcTests.test_multiply) ... ok
+test_report_pipeline (tests.test_integration.IntegrationTests.test_report_pipeline) ... ok
+
+----------------------------------------------------------------------
+Ran 4 tests in 20.002s
+
+OK
+generated xml file: reports\junit.xml

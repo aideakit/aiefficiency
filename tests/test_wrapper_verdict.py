@@ -1,4 +1,4 @@
-"""A check run through a shell wrapper (03.12.2026, receipts 2153 and 2131 of the deployed 1.6.8): the judge took the
+"""A check run through a shell wrapper: the judge took the
 wrapper's exit code as the check's own. `cmd /c start "" /belownormal /b /wait uv run pytest ...` ended with
 `4 failed, 1286 passed, 2 skipped` and `start /wait` exit 0, and was recorded PASSED (2153). From Git Bash the switches
 became paths (`cmd C:/ start "" "C:/Program Files/Git/belownormal" ...`), cmd printed its banner and exited 0 in 0 s

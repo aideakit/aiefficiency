@@ -1,9 +1,9 @@
-"""A Python call that reads its program from an empty standard input on Windows (observer case 03.12.2026).
+"""A Python call that reads its program from an empty standard input on Windows.
 
 On Windows the null device answers isatty() with true. A Claude Code shell call gets that device as standard input, and
 so does a here-document with an empty body in Git Bash. Python then takes the empty input for a console, starts its
 interactive prompt and waits until the tool timeout: `python3 - <<'EOF'` with nothing before `EOF`, `python3 -`
-alone, `python3` with no arguments, or `-i`. Checked on this machine 03.12.2026 with Python 3.13 (base, venv and uv
+alone, `python3` with no arguments, or `-i`. Checked with Python 3.13 (base, venv and uv
 shims alike); a multi-agent integration exercise lost 120 s per such call (10 calls).
 
 Text only: no files, no processes, no database. Anything this small reader does not follow (command substitution,
@@ -147,7 +147,7 @@ def _bash_tokens(text: str) -> list[tuple[str, str]]:
                     if (line.lstrip("\t") if strip else line).rstrip("\r") == delimiter:
                         break
                     lines.append(line)
-                # An empty body gives the null device; one blank line is already data (checked 03.12.2026).
+                # An empty body gives the null device; one blank line is already data.
                 # Each inserted body moves the later delimiters by one token.
                 tokens.insert(index + 1 + offset, ("body", "".join(line + "\n" for line in lines)))
             pending = []

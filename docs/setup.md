@@ -1,6 +1,6 @@
 # Set up AIEFFICIENCY
 
-This walkthrough installs AIEFFICIENCY on Windows, connects a pytest project and records a check. It uses `C:\Tools\AIEFFICIENCY` as the installation folder and `Project_X` as an example project. Substitute the paths and test commands for your own checkout.
+This walkthrough installs AIEFFICIENCY on Windows, connects a pytest project and records a check. It uses `C:\Tools\AIEFFICIENCY` as the installation folder and a pytest project as the example. Substitute the paths and test commands for your own checkout.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/setup-steps-dark.svg">
@@ -39,7 +39,9 @@ $env:Path = "C:\Tools\AIEFFICIENCY\runtime;$env:Path"
 aieff --version
 ```
 
-Add the same folder to your Windows user `PATH` if you want the launcher in future terminals. You can also call `C:\Tools\AIEFFICIENCY\runtime\aieff.cmd` directly. See [Hooks](hooks.md) for event mappings, custom client homes, Codex state access, updates and removal.
+Add the same folder to your Windows user `PATH` if you want the launcher in future terminals. You can also call `C:\Tools\AIEFFICIENCY\runtime\aieff.exe` directly. See [Hooks](hooks.md) for event mappings, custom client homes, Codex state access, updates and removal.
+
+Optionally, copy the two agent profiles (`aiefficiency-advisor`, read-only, and `aiefficiency-maintainer`) into your clients, as described in [agents/README.md](../agents/README.md). Everything else works without them.
 
 ## 2. Connect a project
 
@@ -106,7 +108,7 @@ For a task handoff, the lead can pass a receipt number and ask the next agent to
 
 ### The Advisor
 
-The Advisor is on by default since 1.8.5. It runs in the client of the session that ran the check: a Codex session's lead starts a Codex subagent, a Claude Code session's lead starts a Claude Code subagent, and the lead chooses the model and reasoning effort. No extra sign-in is needed. The public package supplies the Advisor task.
+The Advisor is on by default since 1.8.5. It runs in the client of the session that ran the check: a Codex session's lead starts a Codex subagent, a Claude Code session's lead starts a Claude Code subagent, and the lead chooses the model and reasoning effort. No extra sign-in is needed. The role is [agents/AIEFFICIENCY_ADVISOR.md](../agents/AIEFFICIENCY_ADVISOR.md); with the `aiefficiency-advisor` profile installed, the lead starts it by name. Each request gets a new advisor; earlier answers of the series stay in the report and its folder, and the task file lists earlier proposals with their status.
 
 These are the defaults; a project's `[speed]` block needs them only to change a value:
 
@@ -122,11 +124,12 @@ min_gap_minutes = 60
 When the lead's next shell call shows the request line, the lead starts the subagent with the named task file and then records the answer:
 
 ```powershell
-aieff advisor-record --case <case id> --answer <file with the final message> --model <model> --effort <effort>
+aieff advisor-record --case <case id> --file <file with the final message> --model <model> --effort <effort> --tokens <input>,<cache_read>,<cache_write>,<output> --duration <seconds>
 aieff advisor-record --case <case id> --declined "<why>"
+aieff advisor-record --case <case id> --proposal 2 --status done
 ```
 
-The model and effort are recorded as the lead reports them; the clients do not confirm them to AIEFFICIENCY. Use `unknown` when the client does not show them. A declined request does not count against the rate limits, and its checks do not trigger another request.
+The answer is kept verbatim as `advisor_<request>.md` next to the report (`--answer` is accepted as another name for `--file`). The model, effort, tokens and duration are recorded as the lead reports them; the clients do not confirm them to AIEFFICIENCY. Use `unknown` for model or effort and leave out `--tokens` when the client does not show them; the report then says the cost is unknown. Tokens are stored by kind and never summed. A declined request does not count against the rate limits, and its checks do not trigger another request. After acting on a proposal, mark it `done`, `measured` or `not-done` so the next advisor sees it.
 
 For the earlier behaviour, set `advisor = "background"` with `model` and `effort` (Claude model families only). Then verify that `claude --version` runs in the environment used by the coding client and that Claude Code is signed in.
 

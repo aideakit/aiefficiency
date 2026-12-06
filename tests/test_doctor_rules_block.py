@@ -1,4 +1,4 @@
-"""doctor fails when the rules block in a client's global file is not the current source (audit F-06)."""
+"""doctor fails when the rules block in a client's global file is not the current source."""
 
 import json
 

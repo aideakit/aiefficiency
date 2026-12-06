@@ -1,4 +1,4 @@
-"""1.6.6, observer case 03.12.2026 (a multi-agent integration exercise): `python3 - <<'EOF'` with an empty body, `python3 -` and a
+"""1.6.6: `python3 - <<'EOF'` with an empty body, `python3 -` and a
 bare `python` in a Claude shell call on Windows sit in Python's interactive prompt until the 120 s tool timeout (the
 null device answers isatty() with true). The pre-shell hook holds such a call once; an identical repeat runs; every
 call that gives Python its program is left alone."""
@@ -26,7 +26,7 @@ HANGS_BASH = [
 ]
 QUIET_BASH = [
     "python3 - <<'EOF'\nprint(1)\nEOF",
-    "python3 - <<'EOF'\n\nEOF",           # one blank line is data, not the null device (checked 03.12.2026)
+    "python3 - <<'EOF'\n\nEOF",           # one blank line is data, not the null device
     "echo x | python3 -",
     "python3 -c 'print(1)'",
     "python3 script.py",

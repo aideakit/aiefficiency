@@ -1,4 +1,4 @@
-"""Release 1.4.7, audit F-15: `aieff run` finds its caller without AIEFF_TOOL_USE_ID.
+"""Release 1.4.7: `aieff run` finds its caller without AIEFF_TOOL_USE_ID.
 The acceptance tests failed on the code before the fix."""
 
 import os

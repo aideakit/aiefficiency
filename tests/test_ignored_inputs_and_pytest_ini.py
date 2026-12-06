@@ -1,12 +1,12 @@
-"""Independent reviews of release 1.5.2 (02.12.2026, Claude and Codex), stream A of release 1.5.3.
-V-3 (Claude P0-1..P0-3, P0-7; Codex P0.3, P0.4): a Git-ignored input deleted, copied in with an old time, changed while the
-     check ran or changed below the first level of an ignored folder left the hold in place.
-V-2 (Claude P0-4; Codex P0.2, P3.1): pytest's ini in the folder of a path argument, above the project root or named by
-     an attached -cFILE was not read; a --lf in a comment turned route (a) off.
-V-4 (Claude P0-5, P0-6; Codex P0.5, P0.6): a base interpreter's .pth, UV_PROJECT_ENVIRONMENT, an executed .pth line,
-     Cargo [patch] and workspace members, UV_WORKING_DIR.
-P1 (Claude P1, Codex P1.1, P1.2): the ignored and external walks ran past their limits.
-Each test failed on 1.5.2 (e9f4ec2) except the marked controls."""
+"""Ignored inputs, pytest ini files and sources outside the project (release 1.5.3).
+- A Git-ignored input deleted, copied in with an old time, changed while the
+  check ran or changed below the first level of an ignored folder left the hold in place.
+- pytest's ini in the folder of a path argument, above the project root or named by
+  an attached -cFILE was not read; a --lf in a comment turned the built-in inputs off.
+- A base interpreter's .pth, UV_PROJECT_ENVIRONMENT, an executed .pth line,
+  Cargo [patch] and workspace members, UV_WORKING_DIR.
+- The ignored and external walks ran past their limits.
+Each test failed on 1.5.2 except the marked controls."""
 
 import os
 import shutil
@@ -68,7 +68,7 @@ def _later(path, text):
     os.utime(path, (t, t))
 
 
-# --- V-3: Git-ignored inputs -------------------------------------------------------------------------------------------
+# --- Git-ignored inputs ------------------------------------------------------------------------------------------------
 
 def test_deleted_ignored_file_lifts_the_hold(git_project):
     _ignore(git_project, "local.cfg")
@@ -186,7 +186,7 @@ def test_project_without_ignored_inputs_keeps_the_plain_value(git_project):
     assert got.value == fp.value
 
 
-# --- V-2: where pytest takes addopts from -----------------------------------------------------------------------------
+# --- where pytest takes addopts from ----------------------------------------------------------------------------------
 
 def test_ini_in_the_folder_of_a_path_argument_is_read(git_project):
     sub = git_project / "tests" / "integration"
@@ -224,7 +224,7 @@ def test_option_in_a_comment_keeps_route_a(git_project):
     assert _held(git_project), _validity()
 
 
-# --- V-4: sources outside the project ---------------------------------------------------------------------------------
+# --- sources outside the project --------------------------------------------------------------------------------------
 
 def _signature(argv, root):
     return fingerprint.env_signature(" ".join(argv), str(root), str(root), argv)
@@ -353,7 +353,7 @@ def test_aiefficiency_state_inside_the_project_is_no_input(git_project, monkeypa
     assert _held(git_project), _validity()
 
 
-# --- Codex P3.2: a windowed receipt of a Claude shell is checked again by aieff result --------------------------------
+# --- a windowed receipt of a Claude shell is checked again by aieff result --------------------------------------------
 
 @pytest.mark.parametrize("tool,window", [("PowerShell", " | Select-Object -Last 5"), ("Bash", " 2>&1 | tail -5")])
 def test_fresh_windowed_receipt_of_a_claude_shell_has_a_known_validity(git_project, tool, window):

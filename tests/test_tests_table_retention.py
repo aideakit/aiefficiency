@@ -1,4 +1,4 @@
-"""F-26 (audit 02.12.2026): the per-test table (tests) held 224 844 rows, 68.6 MiB of a 98 MB state database, after
+"""The per-test table (tests) held 224 844 rows, 68.6 MiB of a 98 MB state database, after
 three days; at that rate the 30-day retention keeps about 2 million rows. The daily gc now drops fast passes of runs
 older than store.PASS_KEEP_DAYS and slow passes older than store.SLOW_PASS_KEEP_DAYS, keeps failures and skips for
 RETENTION_DAYS and keeps every row of a test that still has a failure on record. Each reader must give the same answer

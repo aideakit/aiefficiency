@@ -1,5 +1,5 @@
 """Long-check signals (1.3.0): common cause, unstable test, outdated-before-it-ends advice, durations report.
-Cases follow real runs of 28.11: the same failures on five branches from .codex\\config.toml above the pytest temp
+Cases follow real runs: the same failures on five branches from .codex\\config.toml above the pytest temp
 folder, two --changed runs on the same state failing one different test each, a group of tests flipping when the
 environment was fixed, a full run started while the branch was being reviewed."""
 
@@ -233,7 +233,7 @@ def test_stale_advice_reasons(tmp_path):
     _long_history(con, "proj", "run_checks --full")
     exp, reasons = signals.stale_reasons(con, str(p), "proj", "run_checks --full", 0, cfg)
     assert exp == 22 * 60 and reasons == [], "clean copy, no commits, nothing running: no advice"
-    # Uncommitted files alone are the normal state during work, not branch activity (audit F-16).
+    # Uncommitted files alone are the normal state during work, not branch activity.
     assert signals.stale_reasons(con, str(p), "proj", "run_checks --full", 3, cfg)[1] == []
     commit(p, "other.py", "Y = 7\n")
     commit(p, "other.py", "Y = 8\n")
@@ -272,7 +272,7 @@ def test_hook_gives_the_advice_before_a_long_check_and_never_holds(tmp_path):
 
     p = repo(tmp_path)
     commit(p, "other.py", "Y = 7\n")
-    commit(p, "other.py", "Y = 8\n")  # branch activity: uncommitted files count only with it (audit F-16)
+    commit(p, "other.py", "Y = 8\n")  # branch activity: uncommitted files count only with it
     (p / "scratch.py").write_text("dirty = 1\n", encoding="utf-8")
     con = store.connect()
     _long_history(con, paths.project_id(str(p)), "uv run pytest")

@@ -1,6 +1,6 @@
-"""Loss finder, level 1 (`aieff report --losses`): a multi-agent integration exercise 02-03.12.2026 lost hours to lock queues,
+"""Loss finder, level 1 (`aieff report --losses`): a multi-agent integration exercise lost hours to lock queues,
 stopped full runs, Python calls hanging on an empty stdin, foreground polling and compactions, and only a manual
-analysis (SPEEDUP_REPORT) found them. The report now finds them from transcripts, receipts and the database.
+analysis found them. The report now finds them from transcripts, receipts and the database.
 Fixtures are small synthetic transcripts: no real transcript is read (CLAUDE_CONFIG_DIR points into tmp_path)."""
 
 from __future__ import annotations
@@ -313,8 +313,8 @@ def test_command_family(command, family):
 
 
 def test_a_forked_session_does_not_count_its_parents_records_twice(homes, tmp_path):
-    """a multi-agent session 03.12: a fork/clear copied the lead's records and its subagents' transcripts under the same uuids;
-    every executor wait was counted twice."""
+    """a multi-agent session: a fork/clear copied the lead's records and its subagents' transcripts under the same
+    uuids; every executor wait was counted twice."""
     project = tmp_path / "proj"
     project.mkdir()
     lead = Transcript(homes, project, "s-lead")

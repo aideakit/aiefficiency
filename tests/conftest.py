@@ -45,11 +45,11 @@ def isolated_state(tmp_path, monkeypatch, request):
         monkeypatch.setenv("AIEFF_TOOLS_ROOT", "")
         monkeypatch.setattr(verdict, "TEST_VERDICT", "")
 
-    # The 0.3 s budget for listing Git-ignored files ran out on a loaded machine (CPU 94 %, 02.12): the listing was marked
+    # The 0.3 s budget for listing Git-ignored files ran out on a loaded machine: the listing was marked
     # incomplete and holds lifted, so 1-5 tests about ignored files failed at random. Tests of the budget set their own.
     monkeypatch.setattr(fingerprint, "IGNORED_BUDGET_S", 30.0)
     # Same for the 3 s limit of one git call of the snapshot: with parallel workers and another project's suite running
-    # (03.12, 23:50) git status ran out of it, the snapshot was incomplete and holds lifted on master and branch alike.
+    # git status ran out of it, the snapshot was incomplete and holds lifted on master and branch alike.
     monkeypatch.setattr(fingerprint, "GIT_TIMEOUT_S", 30.0)
     monkeypatch.setattr(lessons, "GLOBAL_FILE", tmp_path / "global_lessons.jsonl")
     monkeypatch.setattr(install, "RUNTIME", tmp_path / "runtime")

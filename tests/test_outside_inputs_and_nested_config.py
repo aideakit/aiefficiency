@@ -1,4 +1,4 @@
-"""Audit 02.12.2026, stream E of 1.4.7: output options are not inputs (F-03), nested project config (F-29)."""
+"""Release 1.4.7: output options are not inputs, nested project config."""
 
 import subprocess
 
@@ -17,7 +17,7 @@ def _row(agent):
         con.close()
 
 
-# --- F-03: values of output-only options name where a check writes, not what it reads -----------------------
+# --- values of output-only options name where a check writes, not what it reads -----------------------------
 
 @pytest.fixture
 def outside(tmp_path):
@@ -124,7 +124,7 @@ def test_basetemp_inside_the_project(git_project, ignored):
         assert row["fp_post"] is None
 
 
-# --- F-29: the nearest .aiefficiency.toml between the working folder and the Git root applies ------------------
+# --- the nearest .aiefficiency.toml between the working folder and the Git root applies ------------------------
 
 def _nested_repo(tmp_path, parent_on, nested_on, name="repo"):
     repo = tmp_path / name

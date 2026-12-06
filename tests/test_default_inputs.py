@@ -1,6 +1,5 @@
-"""Audit 02.12.2026, F-01 route (a): without a [[checks.inputs]] declaration no repeat was ever held (0 holds since
-30.11; live probes: a subagent and a Codex repeat each ran the same 20 s check again). A direct call of a known runner
-now gets a built-in declaration: the project fingerprint, the runner's environment signature and a fixed list of
+"""Without a [[checks.inputs]] declaration no repeat was ever held. A direct call of a known runner now gets a
+built-in declaration: the project fingerprint, the runner's environment signature and a fixed list of
 environment variables that change the run. Each test failed on the code before the change, except the marked controls."""
 
 import json
@@ -157,7 +156,7 @@ def test_controls_other_commands_get_no_built_in_declaration(git_project, cmd):
 
 
 def test_bytecode_written_by_the_first_run_does_not_void_its_receipt(git_project):
-    """Live probe 02.12 (f148 stand, receipt #1): a project without __pycache__ in .gitignore got 3 untracked .pyc
+    """Live probe: a project without __pycache__ in .gitignore got 3 untracked .pyc
     files during its first run, so that run never applied. Cache folders are outside a folder scan already."""
     a = Agent(git_project)
     a.pre(CMD)

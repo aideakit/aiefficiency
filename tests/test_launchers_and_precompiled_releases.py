@@ -1,5 +1,5 @@
-"""Lead's 1.4.6 changes from the audit of 02.12.2026: precompiled releases (F-09) and a trace of a hook that cannot
-start (F-22)."""
+"""Lead's 1.4.6 changes: precompiled releases and a trace of a hook that cannot
+start."""
 
 import json
 import os
@@ -21,7 +21,7 @@ def test_deploy_precompiles_release_and_launcher(tmp_path):
 
 
 def test_git_bash_finds_aieff_by_name(tmp_path):
-    """Git Bash does not run aieff.cmd by name; the extensionless launcher makes `aieff` work there (F-07)."""
+    """Git Bash does not run aieff.cmd by name; the extensionless launcher makes `aieff` work there."""
     import shutil
 
     from aiefficiency import __version__, install
@@ -43,7 +43,7 @@ def test_git_bash_finds_aieff_by_name(tmp_path):
 
 
 def test_advice_command_runs_without_path_in_bash_and_powershell(tmp_path, monkeypatch):
-    """Hook advice prints a launcher that works where the runtime folder is not on PATH (F-07)."""
+    """Hook advice prints a launcher that works where the runtime folder is not on PATH."""
     import shutil
 
     import pytest

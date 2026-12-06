@@ -35,7 +35,7 @@ from pathlib import Path
 
 from .paths import state_dir
 
-FULL_MIN_S = 420  # a full check shorter than this is no stage-scale cost (1.8.0, owner decision; was 120 s)
+FULL_MIN_S = 420  # a full check shorter than this is no stage-scale cost (1.8.0; was 120 s)
 FRESH_S = 6 * 3600  # `aieff ingest` of older checks starts no job
 STALE_LOCK_EXTRA_S = 600
 NOTICE_TTL_S = 24 * 3600
@@ -67,7 +67,7 @@ Preserve test coverage. Label a possible improvement as an estimate and name the
 
 Return English Markdown in at most 60 lines. Open with one or two sentences answering the question.
 Follow with a table of up to five ideas with the columns Change, Evidence, Estimated gain, Coverage and assumptions,
-Decision owner, First measurement. Finish with one line listing material uncertainties.
+Decision owner, First measurement. Finish with one line "Not verified: ..." listing material uncertainties.
 """
 
 _BG_OPENING = ("You are the AIEFFICIENCY Advisor, started in the background after a long check.\n"
@@ -78,7 +78,21 @@ _BG_TOOLS = "Read files with Read, Grep and Glob."
 LEAD_PROMPT = PROMPT.replace(_BG_OPENING, (
     "You are the AIEFFICIENCY Advisor, started by the lead agent of a session after AIEFFICIENCY asked for a review\n"
     "of its long checks. Work without questions: the lead records your final message as it is.")).replace(
-    _BG_TOOLS, "Only read: edit no file, run no test or check, commit nothing. Use your client's read tools.")
+    _BG_TOOLS, "Only read: edit no file, run no test or check, commit nothing. Use your client's read tools.") + """
+You are a fresh advisor for this one request, with no history of earlier requests: an advisor kept across requests \
+rereads all of them each time. The earlier answers of this series are in the speed report, its advisor section, and \
+their files are next to it (`advisor_<request>.md`); read them there.
+
+Earlier proposals of this series, with what the lead marked (done, measured, not done):
+{earlier}
+
+A proposal of yours that repeats one still not done gets the mark "repeat, not done since <time>" in its row, with the \
+time above, and why it matters now. A proposal the lead cannot carry out (the machine slot, an AIEFFICIENCY change, a \
+gate) goes in one line "to the owner or the maintainer: ...", not as a table row. Extra commands for this request: \
+`{aieff} report --compare <N> <M>` (per-test difference of two checks) and `{aieff} slot`; the receipt fields \
+`machine_load` and `lock.waited_s` are measured facts.
+"""
+STATUS = {"done": "done", "measured": "measured", "not-done": "not done"}
 CASE_RE = re.compile(r"[0-9a-f]{16}")
 ANSWER_MAX = 200_000
 
@@ -141,7 +155,7 @@ def _off() -> bool:
 def maybe_start(con, run_id: int, cfg) -> bool:
     """Start the background job for a finished check that qualifies; never fails the caller. Inside the `aieff run`
     runner the job is deferred: the runner's kill-on-close job forbids breakaway, so a child started there ended with
-    the runner a moment later (review 1.7.6, finding 1); the next hook of any session starts it (start_pending)."""
+    the runner a moment later; the next hook of any session starts it (start_pending)."""
     if _off() or not cfg.speed_report or cfg.error or not qualifies(con, run_id, cfg):
         return False
     from . import procwin
@@ -310,8 +324,8 @@ def _ledger(entry: dict) -> None:
 
 def _due(a: dict, st: dict) -> str | None:
     """Why the advisor should look now, or None: a red check or a slowdown (speed.slowdown, [speed] slowdown_factor)
-    it has not seen. A green series of normal length gets no advisor run (1.8.0, owner decision 04.12: "only when there
-    is a problem"; before, a new session's first long check was enough, and #2446 was analysed for no reason)."""
+    it has not seen. A green series of normal length gets no advisor run (1.8.0: only when there is a problem; before,
+    a new session's first long check was enough, and a normal green check was analysed for no reason)."""
     from .speed import _f, _m
 
     seen = set(st.get("agent_runs") or []) | set(st.get("declined_runs") or [])
@@ -335,7 +349,7 @@ def red_grace_s() -> float:
 
 def _red_wait(a: dict, st: dict, now: float | None = None) -> float:
     """Seconds to wait before an unseen, unmarked red check counts: `aieff mark expected-red N` often comes a minute
-    after the check ends, and the job starts at once (1.8.0, owner: an intended red gets no advisor run)."""
+    after the check ends, and the job starts at once (1.8.0: an intended red gets no advisor run)."""
     seen = set(st.get("agent_runs") or []) | set(st.get("declined_runs") or [])
     ends =[float(x.get("t_end") or 0) for x in a.get("red") or [] if x["id"] not in seen and not x.get("expected_red")]
     if not ends:
@@ -419,7 +433,7 @@ def run_agent(prompt: str, cwd: Path, cfg, own_job=None) -> dict:
 
 
 def first_point(text: str) -> str:
-    """The advisor's first sentence of substance: not a heading, a table row or a rule. On 04.12 the first line was
+    """The advisor's first sentence of substance: not a heading, a table row or a rule. Sometimes the first line was
     a heading such as "### Answer" before its first sentence."""
     for line in text.splitlines():
         raw = line.strip()
@@ -436,7 +450,7 @@ def _notice(session: str, case: str, path: Path, text: str) -> None:
     top = first_point(text)
     d = _dir() / "notices"
     d.mkdir(parents=True, exist_ok=True)
-    _write(d / f"{_key(session)}_{case}.json",  # one per repository of the session (review 1.7.6, finding 10)
+    _write(d / f"{_key(session)}_{case}.json",  # one per repository of the session
            json.dumps({"t": time.time(), "path": str(path), "top": top}, ensure_ascii=False))
 
 
@@ -453,11 +467,15 @@ def _request_line(data: dict) -> str:
     from .messages import aieff
 
     return (f"[AIEFFICIENCY] Your long checks need a read-only speed review ({str(data.get('reason'))[:300]}). "
-            f"Start a read-only subagent of your own client and give it the task in {data.get('request')} as it is; "
-            "choose its model and reasoning effort for this case yourself. Then record its final message with "
-            f"`{aieff()} advisor-record --case {data.get('case')} --answer <file with the message> --model <model> "
-            "--effort <effort>` (the values you actually set, `unknown` when the client does not show them), or "
-            f"`--declined \"<why>\"` instead of `--answer` when you will not run it. The speed report: {data.get('path')}.")
+            "Start a read-only subagent of your own client (its `aiefficiency-advisor` where installed) and give it "
+            f"the task in {data.get('request')} as it is: a new `aiefficiency-advisor` for this request, never continue "
+            "an earlier one (the task carries the history). Choose its model and reasoning effort for this case "
+            "yourself. If you already reviewed this red check with an advisor, record that answer for this request "
+            "instead of starting a second one. Record its final message verbatim with "
+            f"`{aieff()} advisor-record --case {data.get('case')} --file <file with the message> --model <model> "
+            "--effort <effort> --tokens <input,cache_read,cache_write,output> --duration <seconds>` (the values your "
+            "client shows; `unknown` model or effort and no --tokens when it does not), or "
+            f"`--declined \"<why>\"` instead of `--file` when you will not run it. The speed report: {data.get('path')}.")
 
 
 def take_notice(session: str) -> str | None:
@@ -490,9 +508,9 @@ def take_notice(session: str) -> str | None:
 
 def _reserve(scope: str, case: str, runs: list[int], cfg, rid: str | None = None) -> str | None:
     """Count this advisor run against the repository's limits before it starts, under a repository lock, so two
-    sessions of one repository cannot both pass the check and a killed job still counts (review 1.7.6, finding 4).
-    Limits: [speed] daily_agent_runs in 24 h, and [speed] min_gap_minutes since the previous run (1.7.9, owner
-    by default). Return None when reserved, otherwise explain why the job was skipped. A check skipped
+    sessions of one repository cannot both pass the check and a killed job still counts.
+    Limits: [speed] daily_agent_runs in 24 h, and [speed] min_gap_minutes since the previous run (1.7.9).
+    Return None when reserved, otherwise explain why the job was skipped. A check skipped
     for the gap stays unseen by the advisor (agent_runs), so the next run after the gap covers it."""
     lock = _dir() / "cases" / f"repo_{_key(scope)}.lock"
     for _ in range(50):
@@ -549,7 +567,7 @@ def job(run_id: int, own_job=None) -> int:
             agent_done = False
             min_wall_s = cfg.speed_minutes * 60
             def evaluate():
-                # The newest long check of the case: a quick targeted check after it is no base (review 1.7.6, 2).
+                # The newest long check of the case: a quick targeted check after it is no base.
                 recent = con.execute(
                     "SELECT r.id, r.duration_ms, m.wall_s FROM runs r JOIN run_meta m ON m.run_id=r.id WHERE " +
                     ("m.repo=?" if meta["repo"] else "r.project=?") + " AND r.session IS ? "
@@ -557,7 +575,8 @@ def job(run_id: int, own_job=None) -> int:
                     (meta["repo"] or row["project"], row["session"])).fetchall()
                 newest = next((r["id"] for r in recent if speed._wall(r, r) >= min_wall_s), run_id)
                 a = speed.analyse(con, newest, min_wall_s, slowdown_factor=cfg.speed_slowdown_factor,
-                                  full_loose=_full_loose(cfg))
+                                  full_loose=_full_loose(cfg), busy_share=cfg.speed_busy_load_pct / 100,
+                                  full_cmd=str((cfg.checks or {}).get("full") or "") or None)
                 st = _load(cases / f"{key}.json")
                 st.pop("agent_skipped", None)
                 due = _due(a, st) if a.get("runs") else None
@@ -643,12 +662,17 @@ def _ask_lead(a: dict, st: dict, due: str, cfg, scope: str, key: str, cases: Pat
             _write(path, speed.render_markdown(a, st.get("title") or "", st.get("agent"), _agent_note(st)))
             return
         pending = {"rid": rid, "t": time.time(), "scope": scope}
-    case = cases / f"{key}.case.json"
-    request = cases / f"{key}.request.md"
+    # One pair of files per request: with one pair per case, the second request overwrote the first one's facts.
+    case = cases / f"{pending['rid']}.case.json"
+    request = cases / f"{pending['rid']}.request.md"
     _write(case, json.dumps(a, ensure_ascii=False, indent=1))
+    from .messages import aieff
+
     _write(request, LEAD_PROMPT.format(main=main, ids=", ".join(f"#{i}" for i in ids), newest=ids[-1], case=case,
-                                       report=path, reason=due))
-    pending.update(runs=ids, reason=due, request=str(request), client=str(row["client"] or "unknown"))
+                                       report=path, aieff=aieff(), reason=due,
+                                       earlier=earlier_table(st.get("proposals"))))
+    pending.update(runs=ids, reason=due, request=str(request), case_file=str(case),
+                   client=str(row["client"] or "unknown"))
     st["agent_pending"] = pending
     _write(path, speed.render_markdown(a, st.get("title") or "", st.get("agent"), _agent_note(st)))
     if resend:
@@ -658,11 +682,132 @@ def _ask_lead(a: dict, st: dict, due: str, cfg, scope: str, key: str, cases: Pat
 FIELD_RE = re.compile(r"[A-Za-z0-9_.:/ +-]{1,80}")
 
 
+COLUMNS = 6  # Change, Evidence, Estimated gain, Coverage and assumptions, Decision owner, First measurement
+
+
+def _cells(line: str) -> list[str]:
+    return [c.strip() for c in line.strip().strip("|").split("|")]
+
+
+def form_problems(text: str) -> list[str]:
+    """How an answer departs from the form the task asks for (an answer was once recorded as a retold list under a
+    top-level heading). Only a warning: the answer is recorded as it is."""
+    lines = [x.strip() for x in text.strip().splitlines()]
+    problems = []
+    first = next((x for x in lines if x), "")
+    if not first or first.startswith(("#", "|", "-", "*", "```", ">")) and not first.startswith("**"):
+        problems.append("the first line is not the answer in one or two sentences (it is a heading, list, table "
+                        "or empty)")
+    rows = [x for x in lines if x.startswith("|")]
+    if not any(len(_cells(x)) == COLUMNS and not set(x) <= set("|-: ") for x in rows):
+        problems.append(f"no six-column table of proposals ({COLUMNS} columns: Change ... First measurement)")
+    if not any(re.sub(r"[*_]", "", x).startswith("Not verified") for x in lines):
+        problems.append('no line "Not verified: ..."')
+    return problems
+
+
+# Markdown emphasis only: `*`, backticks, and `_` that opens or closes a word. An underscore inside a name or path
+# (`tests/test_calc.py`, `pkg/__init__.py`) is kept.
+_EMPHASIS = re.compile(r"[*`]|(?<![\w/.\\-])_+(?=\w)|(?<=\w)_+(?![\w/.\\-])")
+
+
+def _plain(cell: str) -> str:
+    return re.sub(r"\s+", " ", _EMPHASIS.sub("", cell)).strip()[:200]
+
+
+def proposals_of(text: str) -> list[str]:
+    """The ideas (first column) of the answer's proposal table."""
+    ideas, inside = [], False
+    for line in text.splitlines():
+        line = line.strip()
+        if not line.startswith("|"):
+            inside = False
+            continue
+        cells = _cells(line)
+        if set(line) <= set("|-: "):
+            continue
+        if not inside:
+            inside = True  # the header row
+            continue
+        if cells and _plain(cells[0]):
+            ideas.append(_plain(cells[0]))
+    return ideas
+
+
+def _merge_proposals(st: dict, text: str, now: float, rid) -> None:
+    """Add the answer's ideas to the series' proposals; a repeated idea keeps its number, first time and status."""
+    props = [p for p in st.get("proposals") or [] if isinstance(p, dict)]
+    known = {p.get("idea", "").lower(): p for p in props}
+    for idea in proposals_of(text):
+        if (p := known.get(idea.lower())) is not None:
+            p["repeats"] = int(p.get("repeats") or 0) + 1
+            p["last_t"] = now
+            continue
+        p = {"n": max([int(x.get("n") or 0) for x in props] or [0]) + 1, "idea": idea, "t": now, "rid": rid,
+             "status": "not-done"}
+        props.append(p)
+        known[idea.lower()] = p
+    st["proposals"] = props
+
+
+def earlier_table(props) -> str:
+    props = [p for p in props or [] if isinstance(p, dict)]
+    if not props:
+        return "none yet (this is the series' first answer)."
+    out = ["| # | Proposed | Idea | Status |", "|---|---|---|---|"]
+    for p in props:
+        status = STATUS.get(str(p.get("status")), str(p.get("status")))
+        if p.get("status_t"):
+            status += f" ({time.strftime('%d.%m %H:%M', time.localtime(float(p['status_t'])))})"
+        if p.get("repeats"):
+            status += f"; proposed again {p['repeats']} time{'' if p['repeats'] == 1 else 's'}"
+        out.append(f"| {p.get('n')} | {time.strftime('%d.%m %H:%M', time.localtime(float(p.get('t') or 0)))} | "
+                   f"{str(p.get('idea')).replace('|', '/')} | {status} |")
+    return "\n".join(out)
+
+
+def mark_proposal(case: str, n: int, status: str) -> tuple[int, str]:
+    """`aieff advisor-record --case C --proposal N --status done|measured|not-done`: what became of an earlier
+    proposal; the next task lists it with that status."""
+    if not CASE_RE.fullmatch(case or ""):
+        return 2, "--case must be the 16-character case id from the notice"
+    if status not in STATUS:
+        return 2, f"--status is one of {', '.join(STATUS)}"
+    cases = _dir() / "cases"
+    lock = cases / f"{case}.lock"
+    for _ in range(50):
+        if _acquire(lock, 0):
+            break
+        time.sleep(0.1)
+    else:
+        return 3, "the speed job of this case is refreshing the report; mark again in a minute"
+    try:
+        st_path = cases / f"{case}.json"
+        st = _load(st_path)
+        p = next((x for x in st.get("proposals") or [] if isinstance(x, dict) and x.get("n") == n), None)
+        if p is None:
+            return 2, f"case {case} has no proposal {n}"
+        p.update(status=status, status_t=time.time())
+        _write(st_path, json.dumps(st, ensure_ascii=False))
+        return 0, f"proposal {n} ({p.get('idea')}): {STATUS[status]}"
+    finally:
+        lock.unlink(missing_ok=True)
+
+
+def _answer_file(st: dict, rid) -> Path:
+    name = f"advisor_{re.sub(r'[^0-9A-Za-z_-]', '_', str(rid or 'unknown'))}.md"
+    return (Path(st["report"]).parent if st.get("report") else _dir() / "answers") / name
+
+
 def record(case: str, *, answer: str | None = None, declined: str | None = None, model: str = "unknown",
-           effort: str = "unknown", client: str | None = None) -> tuple[int, str]:
+           effort: str = "unknown", client: str | None = None, tokens: dict | None = None,
+           duration_s: float | None = None) -> tuple[int, str]:
     """`aieff advisor-record` (1.8.4): the lead puts its Advisor's final message into the report, with the model and
     effort it says it set (the client does not confirm them to AIEFFICIENCY), or declines the request. A declined
-    request does not count against the repository's limits, and its checks are not asked about again."""
+    request does not count against the repository's limits, and its checks are not asked about again. Since 1.8.7 the
+    entry also has the tokens by kind and the run time the lead's client shows (without tokens the ledger entry says
+    the cost is unknown); the answer is kept verbatim in `advisor_<rid>.md` next to the report, and its ideas join
+    the series' proposals."""
     from . import speed
 
     if not CASE_RE.fullmatch(case or ""):
@@ -671,7 +816,7 @@ def record(case: str, *, answer: str | None = None, declined: str | None = None,
         if not FIELD_RE.fullmatch(value or ""):
             return 2, f"{name} must be a short plain name"
     if (answer is None) == (declined is None):
-        return 2, "give either --answer or --declined"
+        return 2, "give either --file or --declined"
     text = (answer or "").strip()
     if answer is not None and not text:
         return 2, "the answer is empty"
@@ -692,7 +837,8 @@ def record(case: str, *, answer: str | None = None, declined: str | None = None,
         if not isinstance(pending, dict):
             return 2, f"no Advisor request is waiting for case {case}"
         try:
-            a = json.loads((cases / f"{case}.case.json").read_text(encoding="utf-8"))
+            facts = Path(pending.get("case_file") or cases / f"{case}.case.json")
+            a = json.loads(facts.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return 2, f"the measured facts of case {case} are missing; the next long check asks again"
         now = time.time()
@@ -706,10 +852,16 @@ def record(case: str, *, answer: str | None = None, declined: str | None = None,
             _ledger({**common, "phase": "declined", "why": why})
         else:
             by = {"client": client or pending.get("client") or "unknown", "model": model, "effort": effort}
+            kept = _answer_file(st, pending.get("rid"))
+            _write(kept, answer or "")
             st.update(agent=text, agent_runs=pending.get("runs") or [], agent_t=now, agent_reason=pending.get("reason"),
-                      agent_tokens=None, agent_error=None, agent_by=by)
+                      agent_tokens=tokens, agent_duration_s=duration_s, agent_file=str(kept), agent_error=None,
+                      agent_by=by)
             st.pop("agent_declined", None)
-            _ledger({**common, "phase": "end", "source": "lead", "ok": True, **by, "reported_by": "lead"})
+            _merge_proposals(st, text, now, pending.get("rid"))
+            cost = {"tokens": tokens} if tokens else {"tokens": None, "cost": "unknown"}
+            _ledger({**common, "phase": "end", "source": "lead", "ok": True, **by, "reported_by": "lead", **cost,
+                     "duration_s": duration_s, "file": str(kept)})
         path = Path(st.get("report") or "")
         if st.get("report"):
             _write(path, speed.render_markdown(a, st.get("title") or "", st.get("agent"), _agent_note(st)))
@@ -717,6 +869,15 @@ def record(case: str, *, answer: str | None = None, declined: str | None = None,
         return 0, ("declined; " if declined is not None else "recorded; ") + f"the speed report: {path}"
     finally:
         lock.unlink(missing_ok=True)
+
+
+def case_state(con, run_id: int) -> dict:
+    """The advisor state of the series run_id belongs to (its repository and session), so that `aieff report --speed
+    --run N` shows the recorded answer as the background report does; {} when the run has no series."""
+    row, meta = _row_meta(con, run_id)
+    if row is None or meta is None or not row["session"]:
+        return {}
+    return _load(_dir() / "cases" / f"{_key(str(meta['repo'] or row['project']), row['session'])}.json")
 
 
 def _agent_note(st: dict) -> str:
@@ -730,6 +891,21 @@ def _agent_note(st: dict) -> str:
                f"{by.get('effort')}, as reported by the lead)")
         parts.append(f"{who} at {when} for checks #{runs}."
                      + (f" Triggered by {st['agent_reason']}." if st.get("agent_reason") else ""))
+        if by is not None:  # recorded by the lead: its client's numbers, or the cost is unknown
+            tok = st.get("agent_tokens") if isinstance(st.get("agent_tokens"), dict) else None
+            cost = ("Advisor tokens by kind (as reported by the lead): " + ", ".join(
+                f"{label} {tok.get(k)}" for k, label in (("input", "input"), ("cache_read", "cache read"),
+                                                          ("cache_write", "cache write"), ("output", "output")))
+                    if tok else "Advisor tokens were not recorded: the cost is unknown")
+            if st.get("agent_duration_s") is not None:
+                cost += f"; run time {int(float(st['agent_duration_s']))} s"
+            parts.append(cost + "." + (f" Verbatim answer: {st['agent_file']}." if st.get("agent_file") else ""))
+    props = [p for p in st.get("proposals") or [] if isinstance(p, dict)]
+    if props:
+        parts.append("Proposals of this series: " + "; ".join(
+            f"{p.get('n')} — {str(p.get('idea'))[:80]} ({STATUS.get(str(p.get('status')), p.get('status'))})"
+            for p in props[-10:]) + " (mark an outcome with `aieff advisor-record --case <case> --proposal N --status "
+            "done|measured|not-done`).")
     pending = st.get("agent_pending") if isinstance(st.get("agent_pending"), dict) else None
     if pending:
         when = time.strftime("%d.%m %H:%M", time.localtime(float(pending.get("t") or 0)))

@@ -1,4 +1,4 @@
-"""Regression tests for the findings of the independent review (26.11.2026)."""
+"""Regression tests for the findings of the independent review."""
 
 import json
 import os
@@ -191,7 +191,7 @@ def test_heredoc_text_is_not_a_check():
 
 
 def test_codex_code_mode_plain_output_is_reused(project):
-    """Codex 0.166 code mode (live check 27.11): tool_response is the plain output, no exit code."""
+    """Codex 0.166 code mode: tool_response is the plain output, no exit code."""
     out = ("test_a (t.T.test_a) ... ok\n\n" + "-" * 70 + "\nRan 6 tests in 20.002s\n\nOK\n")
     cmd = "python -m unittest discover -s tests -v"
     declare_inputs(project, cmd)

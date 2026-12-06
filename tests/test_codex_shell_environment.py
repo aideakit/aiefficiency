@@ -1,4 +1,4 @@
-"""Release 1.5.5: the Codex shell's environment in Codex hook inputs (Codex Desktop live probe on 1.5.2, 02.12, step 4).
+"""Release 1.5.5: the Codex shell's environment in Codex hook inputs.
 Codex runs each shell command with LANG, LC_CTYPE and LC_ALL = C.UTF-8 (and NO_COLOR, TERM=dumb, PAGER=cat ...), while
 its hook process has none of them: the hook receipt named an environment the command never had, and `aieff result` in
 the Codex shell answered "environment variables LANG, LC_ALL". Each test failed on 1.5.4 (6efaa21) except the controls."""
@@ -54,7 +54,7 @@ def test_control_codex_repeats_are_still_held_and_the_hook_environment_is_restor
 
 def test_a_claude_receipt_does_not_hold_a_codex_repeat(git_project, hook_process):
     """The intended cost: Codex runs the repeat with LANG/LC_ALL = C.UTF-8, which the Claude run did not have (git
-    and other MSYS programs pick their message language by it). 0 of 24 recorded holds on 02.12 were cross-client."""
+    and other MSYS programs pick their message language by it). 0 of 24 recorded holds were cross-client."""
     Agent(git_project).run(CMD, stdout=PASS, duration_ms=20000)
     assert not denied(Agent(git_project, client="codex").pre(CMD)[0])
 

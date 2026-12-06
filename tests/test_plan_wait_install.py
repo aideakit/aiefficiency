@@ -402,7 +402,7 @@ def test_runtime_info_from_the_release_compares_with_the_repo_source(tmp_path):
 
 
 def test_cli_explains_a_state_database_it_cannot_open(tmp_path, monkeypatch, capsys):
-    """Codex workspace-write sandbox: the state folder is outside the writable roots (acceptance 27.11)."""
+    """Codex workspace-write sandbox: the state folder is outside the writable roots."""
     import sqlite3
 
     from aiefficiency import cli, store

@@ -1,13 +1,12 @@
-"""Review 02.12.2026, V-5: the Git snapshot trusted the index where the working file differs from what it certifies.
+"""The Git snapshot trusted the index where the working file differs from what it certifies.
 
-The F-10 fast path (1.5.1) counts a tracked file that `git status` reports clean by (mode, size, mtime, index blob id).
+The fast path (1.5.1) counts a tracked file that `git status` reports clean by (mode, size, mtime, index blob id).
 Four cases kept that value although the bytes a test reads changed, or gave two values for one tree:
-1. a same-size edit that keeps the old mtime (Copy-Item, robocopy, tar, cp -p) - Claude R3;
-2. index entries flagged assume-unchanged or skip-worktree, which git status never compares - Codex P0.1;
-3. different raw bytes that give one blob after CRLF -> LF or a clean filter - Codex P0.3;
-4. a file over 8 MB counted by its raw hash inside the racy window and by its blob id after it - Claude R7, Codex P3.1.
-Reproducers: Temp/review-1-5-x_02122026_094854_claude and Temp/review-1-5-x_02122026_094856_codex. Every test below
-except the controls was red on 1.6.6 (f08868d).
+1. a same-size edit that keeps the old mtime (Copy-Item, robocopy, tar, cp -p);
+2. index entries flagged assume-unchanged or skip-worktree, which git status never compares;
+3. different raw bytes that give one blob after CRLF -> LF or a clean filter;
+4. a file over 8 MB counted by its raw hash inside the racy window and by its blob id after it.
+Every test below except the controls was red on 1.6.6.
 
 CHANGE_WINDOW_NS = 0 lets a file changed a moment ago take the fast path, so a test exercises the fast path itself and
 not the read of a recently changed file."""
@@ -86,7 +85,7 @@ def fast_path(monkeypatch):
     monkeypatch.setattr(fingerprint, "CHANGE_WINDOW_NS", 0, raising=False)
 
 
-# Case 1 (Claude R3).
+# Case 1.
 def test_same_size_edit_with_kept_mtime_changes_the_snapshot(tmp_path, monkeypatch, fast_path):
     root = _repo(tmp_path / "r", {"data.txt": b"AAAA\n", "mod.py": b"X = 1\n"})
     _age(root, "data.txt", "mod.py")
@@ -131,7 +130,7 @@ def test_unchanged_files_keep_their_value_on_the_fast_path(tmp_path, monkeypatch
 def test_a_recently_changed_file_is_read_even_with_an_old_mtime(tmp_path, monkeypatch):
     """The change time of a file changed within CHANGE_WINDOW_NS may still equal the time of a later write (file
     system clocks tick in milliseconds), so the file is read, whatever its mtime says. The window is widened here:
-    under a parallel full run (-n 8, 04.12 #2217) the setup's git calls after `os.utime` took longer than the real
+    under a parallel full run the setup's git calls after `os.utime` took longer than the real
     2 s, the file left the window before the snapshot, and the test failed although the code was right."""
     monkeypatch.setattr(fingerprint, "CHANGE_WINDOW_NS", 120 * SEC)
     root = _repo(tmp_path / "r", {"data.txt": b"AAAA\n", "old.py": b"X = 1\n"})
@@ -159,7 +158,7 @@ def test_windows_change_time_readers_agree(tmp_path):
     assert read(str(tmp_path)) is None and read(str(tmp_path / "missing")) is None
 
 
-# Case 2 (Codex P0.1).
+# Case 2.
 @pytest.mark.parametrize("flag", ["--assume-unchanged", "--skip-worktree"])
 def test_flagged_index_entry_is_read(tmp_path, monkeypatch, fast_path, flag):
     root = _repo(tmp_path / "r", {"data.txt": b"A\n", "mod.py": b"X = 1\n"})
@@ -192,7 +191,7 @@ def test_skip_worktree_entry_missing_from_disk_is_covered(tmp_path, fast_path):
     assert _value(root) != before
 
 
-# Case 3 (Codex P0.3).
+# Case 3.
 def test_racy_crlf_rewrite_to_the_same_blob_changes_the_snapshot(tmp_path):
     root = _repo(tmp_path / "r", {".gitattributes": b"data.txt text eol=lf\n", "data.txt": b"A\r\nB\n"})
     before = _value(root)  # data.txt is inside Git's racy window and is read
@@ -216,7 +215,7 @@ def test_clean_filter_rewrite_to_the_same_blob_changes_the_snapshot(tmp_path, fa
     assert _value(root) != before
 
 
-# Case 4 (Claude R7, Codex P3.1).
+# Case 4.
 def _index_later(root, seconds=15):
     index = root / ".git" / "index"
     st = index.stat()

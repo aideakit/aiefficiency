@@ -1,4 +1,4 @@
-"""aieff report --never-run: tests that no recorded check of the repository executed (OPEN_ITEMS, audit 02.12 §8.1)."""
+"""aieff report --never-run: tests that no recorded check of the repository executed."""
 
 import json
 import os

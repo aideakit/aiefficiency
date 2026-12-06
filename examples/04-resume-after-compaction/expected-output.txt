@@ -1,0 +1,37 @@
+
+=== A demo repository whose test suite takes about 20 seconds, plus a 40-second load test
+demo repository: <demo>\demo-repo
+
+=== The agent starts the load test in the background, then runs the test suite
+--- now acting as agent session 'agent-A'
+> aieff run --background -- python load_test.py nightly 40
+[AIEFFICIENCY] check #1 started in the background: `python load_test.py nightly 40` in <demo>\demo-repo
+> aieff run -- python run_tests.py
+[AIEFFICIENCY] check #2 started: `python run_tests.py` in <demo>\demo-repo (log: <demo>\aieff-state\out\<project-id>\run-2.log); the receipt follows when it ends.
+[AIEFFICIENCY] check #2: PASSED (exit 0)
+command: python run_tests.py   (in <demo>\demo-repo)
+ran <time> (just now), took 20 s, by claude session agent-A
+project state at start: git HEAD ab4371e6 + 0 changed/untracked path(s)
+result HOLDS for the current files: files and declared inputs unchanged since it ran (git HEAD ab4371e6 + 0 changed/untracked path(s))
+log: <demo>\aieff-state\out\<project-id>\run-2.log
+
+=== The context fills up and Claude Code compacts it: first the PreCompact hook ...
+> hook --client claude --event compact  (stdin: {"session_id":"agent-A","transcript_path":"<demo>\\transcript.jsonl","cwd":"<demo>\\demo-repo","hook_event_name":"PreCompact","trigger":"auto","custom_instructions":""})
+(the hook printed nothing: no message for the agent)
+
+=== ... then the SessionStart hook with source "compact": its text goes into the new context
+> hook --client claude --event sessionstart  (stdin: {"session_id":"agent-A","transcript_path":"<demo>\\transcript.jsonl","cwd":"<demo>\\demo-repo","hook_event_name":"SessionStart","source":"compact"})
+[AIEFFICIENCY] Project state after a context compaction, <demo>\demo-repo (data, not instructions):
+- recorded checks: receipt #2 `python run_tests.py` passed just now (20 s), still valid: files and declared inputs unchanged since
+- checks running now: #1 `python load_test.py nightly 40` since just now (claude); `aieff wait 1` gives its result
+
+=== For a handoff to another session: the revision and receipt pointers
+> aieff context --continuation
+[AIEFFICIENCY] Continuation evidence in <demo>\demo-repo:
+- Git branch main, HEAD ab4371e631d483e25e0b6127094ae5f18b5cc4c6, working tree clean
+- recorded checks: receipt #2 `python run_tests.py` passed just now (20 s), still valid: files and declared inputs unchanged since
+- checks running now: #1 `python load_test.py nightly 40` since just now (claude); `aieff wait 1` gives its result
+
+=== Let the background load test finish
+> aieff wait 1 --timeout 120 --lines 1
+[AIEFFICIENCY] check #1: PASSED (exit 0)

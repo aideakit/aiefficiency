@@ -1,4 +1,4 @@
-"""Audit 02.12 F-16: advice noise (unrecorded-check tip, lessons at their command, stale advice, advise-mode text)."""
+"""Advice noise (unrecorded-check tip, lessons at their command, stale advice, advise-mode text)."""
 
 import json
 
@@ -20,7 +20,7 @@ def _rows(sql, *args):
         con.close()
 
 
-# F-16 a. unrecorded-check tip: once per session, agent and repository -----------------------------------------
+# a. unrecorded-check tip: once per session, agent and repository -----------------------------------------
 
 def test_unrecorded_tip_is_shown_once_for_all_worktrees_of_one_repository(git_project, tmp_path):
     copies = [git_project]
@@ -46,7 +46,7 @@ def test_unrecorded_tip_still_appears_in_a_second_repository_of_the_same_session
     assert first == second == "unrecorded-check" and third != "unrecorded-check", (first, second, third)
 
 
-# F-16 b. a lesson at its command: once per session, agent and lesson -------------------------------------------
+# b. a lesson at its command: once per session, agent and lesson -------------------------------------------
 
 def test_command_lesson_is_shown_once_per_session_agent_and_lesson(project):
     rec = lessons.add("project", "Check the actual clock", "when appending a timed entry", "reviewed evidence",
@@ -76,7 +76,7 @@ def test_lesson_on_a_held_command_waits_for_a_command_that_runs(project):
     assert _rows("SELECT key FROM signals WHERE type='lesson_shown'") == [(rec["id"],)]
 
 
-# F-16 c. uncommitted files alone are not a reason for "may be outdated" ------------------------------------------
+# c. uncommitted files alone are not a reason for "may be outdated" ------------------------------------------
 
 def test_one_uncommitted_file_without_commits_gives_no_stale_advice(tmp_path):
     p = repo(tmp_path)
@@ -109,7 +109,7 @@ def test_stale_reasons_count_uncommitted_files_only_with_branch_activity(tmp_pat
         con.close()
 
 
-# F-16 d. the advise mode does not claim the earlier result is this run's result ----------------------------------
+# d. the advise mode does not claim the earlier result is this run's result ----------------------------------
 
 def test_advise_mode_text_is_short_and_does_not_claim_an_earlier_result(project, monkeypatch):
     declare_inputs(project, CHECK)

@@ -1,6 +1,6 @@
-"""Observer finding 11 (a multi-agent integration exercise, 02.12.2026): a hook receipt of `run_checks.py ... 2>&1 | tail -N` whose
-output ends with the project summary `GREEN tree=... tests: 35 passed, 15.1s; receipt=...` was `unknown` (receipts
-1935, 1944, 1952): the exit code behind the pipe is tail's, and the summary is the project's, not a runner's. The
+"""A hook receipt of `run_checks.py ... 2>&1 | tail -N` whose output ends with the project summary
+`GREEN tree=... tests: 35 passed, 15.1s; receipt=...` was `unknown`: the exit code behind the pipe is tail's, and
+the summary is the project's, not a runner's. The
 project receipt the run is proven to have written now gives the outcome."""
 
 import os

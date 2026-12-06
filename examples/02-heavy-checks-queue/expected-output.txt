@@ -1,0 +1,83 @@
+
+=== A demo repository with a stand-in load test (load_test.py <name> <seconds>)
+demo repository: <demo>\demo-repo
+[slot]
+side_holder_min = 1
+
+=== Agent A starts a 60-second load test and declares it expects about 1 minute
+--- now acting as agent session 'agent-A'
+> aieff run --background --heavy --expect 1 -- python load_test.py checkout 60
+[AIEFFICIENCY] check #1 started in the background: `python load_test.py checkout 60` in <demo>\demo-repo
+
+=== Agents B and C start their own heavy checks at the same time
+--- now acting as agent session 'agent-B'
+> aieff run --background --heavy -- python load_test.py search 10
+[AIEFFICIENCY] check #2 started in the background: `python load_test.py search 10` in <demo>\demo-repo
+--- now acting as agent session 'agent-C'
+> aieff run --background --heavy -- python load_test.py reports 10
+[AIEFFICIENCY] check #3 started in the background: `python load_test.py reports 10` in <demo>\demo-repo
+
+=== Who holds the machine slot and who waits
+> aieff slot
+[AIEFFICIENCY] machine slot (<demo>\machine-slot.lock): held by aieff run #1 (heavy), pid <pid>, in <demo>\demo-repo, since <time>; running 8 s of ~1.0 min expected, ends ~<time> (in 52 s); waiting: 2, in serving order
+  1. pid <pid>: aieff run #2 (heavy) in <demo>\demo-repo, waiting 4 s, expected run unknown
+  2. pid <pid>: aieff run #3 (heavy) in <demo>\demo-repo, waiting 4 s, expected run unknown
+
+=== B's receipt reads QUEUED while it waits
+> aieff result 2 --lines 0
+[AIEFFICIENCY] check #2: QUEUED (not started yet: it waits for the machine slot); exit code 3 means no result yet, not a failure
+command: python load_test.py search 10   (in <demo>\demo-repo)
+started <time> (just now) by claude session agent-B, running 4.7 s
+The check has not started: it waits for the machine slot (heavy checks run one at a time on this computer; light checks are not held). place 1 of 2 in the queue; slot held by aieff run #1 (heavy), pid <pid>, in <demo>\demo-repo, since <time>; running 8 s of ~1.0 min expected, ends ~<time> (in 52 s).
+project state at start: git HEAD 328bfdfc + 0 changed/untracked path(s); no unique input declaration for this command and working directory
+log: <demo>\aieff-state\out\<project-id>\run-2.log
+
+=== Agent D runs a short heavy check it expects to take 30 seconds: it does not wait behind A, B and C
+--- now acting as agent session 'agent-D'
+> aieff run --heavy --expect 0.5 -- python load_test.py smoke 10
+[AIEFFICIENCY] check #4 started: `python load_test.py smoke 10` in <demo>\demo-repo (log: <demo>\aieff-state\out\<project-id>\run-4.log); the receipt follows when it ends.
+[AIEFFICIENCY] check #4 starts on the machine slot's side lane beside aieff run #1 (heavy), pid <pid>, in <demo>\demo-repo, since <time> (expected ~30 s; one side job at a time).
+[AIEFFICIENCY] check #4: PASSED (exit 0)
+command: python load_test.py smoke 10   (in <demo>\demo-repo)
+ran <time> (just now), took 10 s, by claude session agent-D
+project state at start: git HEAD 328bfdfc + 0 changed/untracked path(s); no unique input declaration for this command and working directory
+result validity unknown: complete command inputs were unavailable (git HEAD 328bfdfc + 0 changed/untracked path(s); no unique input declaration for this command and working directory)
+note: machine slot: ran on the side lane beside aieff run #1 (heavy), pid <pid>, in <demo>\demo-repo, since <time> (a short check beside a long holder; one side job at a time)
+log: <demo>\aieff-state\out\<project-id>\run-4.log
+last lines:
+load test 'smoke' finished after 10 s, no errors
+
+=== Wait for A, B and C, then list the receipts
+> aieff wait 1 2 3 --timeout 240 --lines 1
+[AIEFFICIENCY] check #1: PASSED (exit 0)
+command: python load_test.py checkout 60   (in <demo>\demo-repo)
+ran <time> (just now), took 60 s, by claude session agent-A in the background
+project state at start: git HEAD 328bfdfc + 0 changed/untracked path(s); no unique input declaration for this command and working directory
+result validity unknown: complete command inputs were unavailable (git HEAD 328bfdfc + 0 changed/untracked path(s); no unique input declaration for this command and working directory)
+log: <demo>\aieff-state\out\<project-id>\run-1.log
+last lines:
+load test 'checkout' finished after 60 s, no errors
+[AIEFFICIENCY] check #2: PASSED (exit 0)
+command: python load_test.py search 10   (in <demo>\demo-repo)
+ran <time> (just now), took 10 s, by claude session agent-B in the background
+project state at start: git HEAD 328bfdfc + 0 changed/untracked path(s); no unique input declaration for this command and working directory
+result validity unknown: complete command inputs were unavailable (git HEAD 328bfdfc + 0 changed/untracked path(s); no unique input declaration for this command and working directory)
+note: machine slot: waited 58 s before start behind aieff run #1 (heavy), pid <pid>, in <demo>\demo-repo, since <time>
+log: <demo>\aieff-state\out\<project-id>\run-2.log
+last lines:
+load test 'search' finished after 10 s, no errors
+[AIEFFICIENCY] check #3: PASSED (exit 0)
+command: python load_test.py reports 10   (in <demo>\demo-repo)
+ran <time> (just now), took 10 s, by claude session agent-C in the background
+project state at start: git HEAD 328bfdfc + 0 changed/untracked path(s); no unique input declaration for this command and working directory
+result validity unknown: complete command inputs were unavailable (git HEAD 328bfdfc + 0 changed/untracked path(s); no unique input declaration for this command and working directory)
+note: machine slot: waited 1.1 min before start behind aieff run #2 (heavy), pid <pid>, in <demo>\demo-repo, since <time>
+log: <demo>\aieff-state\out\<project-id>\run-3.log
+last lines:
+load test 'reports' finished after 10 s, no errors
+> aieff result --list
+[AIEFFICIENCY] recorded checks for <demo>\demo-repo (newest first; 'holds' = valid for the current files):
+#4     <time> pass                unknown            10 s  claude python load_test.py smoke 10
+#3     <time> pass                unknown            10 s  claude python load_test.py reports 10
+#2     <time> pass                unknown            10 s  claude python load_test.py search 10
+#1     <time> pass                unknown            60 s  claude python load_test.py checkout 60

@@ -1,8 +1,8 @@
-"""1.6.6, observer case 03.12.2026 (a multi-agent integration exercise): the time a run_checks call stood in the machine-lock queue
-was invisible (run #1839 waited 25.7 min for 2.9 min of tests), and full runs that were started and then stopped
-(#1874, #1886, #1906, #1914, #1921, #2031) stayed `running` in the database and showed nowhere. Now a finished
+"""1.6.6: the time a run_checks call stood in the machine-lock queue
+was invisible, and full runs that were started and then stopped
+stayed `running` in the database and showed nowhere. Now a finished
 `aieff run` names its queue time, and `aieff report --summary` gives minutes in the queue per mode and the stopped
-runs as separate lines. The receipt's own `lock.waited_s` (the project runner from 03.12.2026) wins over launch-to-start."""
+runs as separate lines. The receipt's own `lock.waited_s` wins over launch-to-start."""
 
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ def _record(**lock):
     ({"waited_s": -1}, (None, None, None)),
     ({"waited_s": "12"}, (None, None, None)),
     ({"waited_s": True}, (None, None, None)),
-    ({"machine": "x.lock"}, (None, None, None)),   # receipts before 03.12.2026
+    ({"machine": "x.lock"}, (None, None, None)),   # older receipts, without lock timing
 ])
 def test_the_receipt_lock_record_is_read_strictly(lock, expected):
     record = _record(**lock)

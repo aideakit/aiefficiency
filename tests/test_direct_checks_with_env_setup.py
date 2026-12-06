@@ -1,4 +1,4 @@
-"""Checks run directly with environment setup (27.11.2026): the hooks did not record them.
+"""Checks run directly with environment setup: the hooks did not record them.
 
 Of about 20 check runs in that session (main agent and three subagents) only 4 were recorded: every other command
 carried a setup step (`$env:NAME='...'`, `NAME=...`, `export NAME=...`, `mkdir -p "$W"`) that the classifier took
@@ -52,7 +52,7 @@ def test_contains_check_names_the_check_part():
     assert classify.contains_check(FINAL_MIXED).startswith("node --test validation/package.test.cjs")
     assert classify.contains_check("git status; rg foo") == ""
     assert classify.contains_check('aieff run -- node --test a.test.cjs; rg x') == ""
-    # aieff through a variable (seen live 27.11 16:39): its own receipt, no hook record and no note
+    # aieff through a variable: its own receipt, no hook record and no note
     via_var = 'P=python; A="$P -I -B C:/Tools/AIEFFICIENCY/runtime/aieff.py"; $A run -- "$P" -m unittest discover -s tests | head -2'
     assert classify.contains_check(via_var) == "" and not classify.is_verification(via_var)
 

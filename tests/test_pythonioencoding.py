@@ -1,6 +1,6 @@
-"""Release 1.5.4: PYTHONIOENCODING by what it does (review 1.5.2, Codex P0.1, against V-1 of review 1.5.x).
+"""Release 1.5.4: PYTHONIOENCODING by what it does.
 1.5.2 left the variable out, since the Claude Code PowerShell tool sets utf-8:surrogateescape and the hook process does
-not; then `aieff result` and the hook disagreed (V-1). Left out, `ascii` (a child process cannot print non-ASCII) was
+not; then `aieff result` and the hook disagreed. Left out, `ascii` (a child process cannot print non-ASCII) was
 held on a utf-8 receipt. Each test failed on 1.5.3 (179e231) except the marked controls."""
 
 import pytest
@@ -48,7 +48,7 @@ def test_a_stdio_encoding_that_changes_output_is_not_held(git_project, monkeypat
 
 
 def test_control_the_powershell_tool_value_keeps_the_receipt(git_project, monkeypatch):
-    """Control (V-1): the value the Claude Code PowerShell tool adds is the default of UTF-8 mode."""
+    """Control: the value the Claude Code PowerShell tool adds is the default of UTF-8 mode."""
     monkeypatch.setenv("PYTHONUTF8", "1")
     monkeypatch.delenv("PYTHONIOENCODING", raising=False)
     Agent(git_project).run(CMD, stdout=PASS, duration_ms=20000)

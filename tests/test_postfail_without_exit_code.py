@@ -1,7 +1,6 @@
-"""Audit 02.12.2026 F-20: a PostToolUseFailure without an "Exit code N" header has no exit code.
+"""A PostToolUseFailure without an "Exit code N" header has no exit code.
 
-Claude reports a nonzero exit as PostToolUseFailure with an error text that starts with "Exit code N" (Bash and
-PowerShell alike: 3 147 such shell errors in the local transcripts, read-only scan of 02.12.2026). Every other shell
+Claude reports a nonzero exit as PostToolUseFailure with an error text that starts with "Exit code N". Every other shell
 error text seen there is about a call that did not run or did not finish: a denial, an input validation error, an
 interrupted call, or the older tool-timeout text. Such an event must not become a FAIL with an invented exit 1.
 """
@@ -61,7 +60,7 @@ def test_timed_out_call_is_not_recorded_as_a_failure(isolated_state, project):
 
 
 def test_partial_failure_text_without_exit_header_is_incomplete_not_fail(isolated_state, project):
-    """The edge stream A left open: a cut-off run whose partial output already shows "1 failed" (lead, 1.4.6)."""
+    """An edge case: a cut-off run whose partial output already shows "1 failed" (lead, 1.4.6)."""
     row = _receipt(project, "Command timed out after 2m 0.0s\nFAILED tests/test_a.py::test_x\n1 failed, 3 passed in 119.0s")
     con = store.connect()
     try:

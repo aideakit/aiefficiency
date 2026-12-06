@@ -47,6 +47,13 @@
     model = "sonnet"
     effort = "medium"
     timeout_minutes = 20
+    [slot]                    # the machine slot's queue (machine_slot.py); medians are of the last
+                              # green runs of the same command in this project, counted only from min_runs of them
+    light_full_s = 60         # the declared full check with a median under this and no xdist workers skips the slot
+    max_wait_min = 20         # a ticket waiting longer is served before later tickets of any mode (0: never)
+    side_max_s = 120          # side lane: one check expected up to this (median, else `aieff run --expect`) may start
+    side_holder_min = 30      # beside a holder expected to run at least this long (0 in either: no side lane)
+    min_runs = 3
     [checks]                  # project policy for `aieff plan` (see plan.py) and the built-in inputs; its own keys go
                               # before its [[checks.rule]] and [[checks.inputs]] tables, or TOML gives them to the rule
     full = "uv run pytest -q"
@@ -55,7 +62,7 @@
                               # none ran on these files (signals.targeted_first); false: no such advice
     default_inputs = true     # a direct call of a known runner (python -m pytest|unittest, pytest, uv run pytest,
                               # cargo test, npm test, node --test) without a declaration below counts as declared with
-                              # the project files, its environment signature and the runner's variables (audit F-01);
+                              # the project files, its environment signature and the runner's variables;
                               # false: only declared commands are held. Any [[checks.inputs]] entry also turns it off.
     [[checks.rule]]
     paths = ["src/api/**"]
@@ -89,7 +96,7 @@ class CheckInputs:
     cwd: str
     files: tuple[str, ...]
     env: tuple[str, ...]
-    optional_env: tuple[str, ...] = ()  # hashed with their value or as absent (the built-in declaration of F-01)
+    optional_env: tuple[str, ...] = ()  # hashed with their value or as absent
     runner: str = ""  # the known runner of a built-in declaration (route a); "" for a declared one
 
 
@@ -159,17 +166,47 @@ class ProjectConfig:
         self.speed_daily = 2
         self.speed_min_gap_minutes = 60.0
         self.speed_slowdown_factor = 1.3
+        self.speed_busy_load_pct = 50.0  # a check that started with this share of the logical CPUs busy ran under load
         self.speed_report_dir = "Artifacts/AIEFFICIENCY"
         self.speed_model = "sonnet"
         self.speed_effort = "medium"
         self.speed_timeout_minutes = 20.0
         self.speed_error = ""  # a wrong [speed] value: the speed report and its advisor are off, nothing else
+        # [slot]: a wrong value keeps all the defaults
+        self.slot_light_full_s = 60.0
+        self.slot_max_wait_min = 20.0
+        self.slot_side_max_s = 120.0
+        self.slot_side_holder_min = 30.0
+        self.slot_min_runs = 3
+        self.slot_error = ""
         self.error = ""
+
+
+def _slot(cfg: ProjectConfig, sl) -> None:
+    """[slot]. A wrong value keeps the defaults and is named in cfg.slot_error; the project's other features stay on."""
+    defaults = ProjectConfig()
+    try:
+        if not isinstance(sl, dict):
+            raise TypeError("must be a table")
+        values = {}
+        for key, attr, top in (("light_full_s", "slot_light_full_s", 3600), ("max_wait_min", "slot_max_wait_min", 1440),
+                               ("side_max_s", "slot_side_max_s", 3600),
+                               ("side_holder_min", "slot_side_holder_min", 1440), ("min_runs", "slot_min_runs", 50)):
+            value = sl.get(key, getattr(defaults, attr))
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not 0 <= value <= top:
+                raise ValueError(f"{key} must be a number from 0 to {top}")
+            values[attr] = value
+        if values["slot_min_runs"] < 1 or values["slot_min_runs"] != int(values["slot_min_runs"]):
+            raise ValueError("min_runs must be a whole number from 1 to 50")
+        for attr, value in values.items():
+            setattr(cfg, attr, int(value) if attr == "slot_min_runs" else float(value))
+    except (TypeError, ValueError) as exc:
+        cfg.slot_error = f"{PROJECT_CONFIG}: [slot] {str(exc)[:200]}"
 
 
 def _speed(cfg: ProjectConfig, sp) -> None:
     """[speed] (1.7.6). A wrong value turns off only the speed report and its advisor (cfg.speed_error), not the
-    project's other features as cfg.error would (review 1.7.6, finding 11)."""
+    project's other features as cfg.error would."""
     defaults = ProjectConfig()
     try:
         if not isinstance(sp, dict):
@@ -184,6 +221,7 @@ def _speed(cfg: ProjectConfig, sp) -> None:
         cfg.speed_min_gap_minutes = float(sp.get("min_gap_minutes", defaults.speed_min_gap_minutes))
         cfg.speed_slowdown_factor = float(sp.get("slowdown_factor", defaults.speed_slowdown_factor))
         cfg.speed_timeout_minutes = float(sp.get("timeout_minutes", defaults.speed_timeout_minutes))
+        cfg.speed_busy_load_pct = float(sp.get("busy_load_pct", defaults.speed_busy_load_pct))
         for key, attr in (("report_dir", "speed_report_dir"), ("model", "speed_model"), ("effort", "speed_effort")):
             value = sp.get(key, getattr(defaults, attr))
             if (not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9_./ -]{1,120}", value) or ".." in value
@@ -191,9 +229,10 @@ def _speed(cfg: ProjectConfig, sp) -> None:
                 raise ValueError(f"{key} must be a short plain string")
             setattr(cfg, attr, value)
         if not (0 < cfg.speed_minutes < 1e6 and 0 <= cfg.speed_daily <= 50 and 0 < cfg.speed_timeout_minutes <= 240
-                and 0 <= cfg.speed_min_gap_minutes <= 1440 and 1.05 <= cfg.speed_slowdown_factor <= 10):
-            raise ValueError("minutes, daily_agent_runs (0-50), timeout_minutes (up to 240), min_gap_minutes (0-1440) "
-                             "or slowdown_factor (1.05-10) out of range")
+                and 0 <= cfg.speed_min_gap_minutes <= 1440 and 1.05 <= cfg.speed_slowdown_factor <= 10
+                and 1 <= cfg.speed_busy_load_pct <= 100):
+            raise ValueError("minutes, daily_agent_runs (0-50), timeout_minutes (up to 240), min_gap_minutes (0-1440), "
+                             "slowdown_factor (1.05-10) or busy_load_pct (1-100) out of range")
         cfg.speed_advisor = sp.get("advisor", defaults.speed_advisor)
         if cfg.speed_advisor not in ("lead", "background"):
             raise ValueError('advisor must be "lead" or "background"')
@@ -275,7 +314,8 @@ def load(root: str) -> ProjectConfig:
                 raise TypeError("durations_notice must be true or false")
             cfg.durations_notice = durations_notice
             _speed(cfg, data.get("speed", {}))
-        except Exception as exc:  # noqa: BLE001 - any malformed value is a configuration error (audit F-19)
+            _slot(cfg, data.get("slot", {}))
+        except Exception as exc:  # noqa: BLE001 - any malformed value is a configuration error
             # A wrong shape (`verify = "x"`, `gate = 5`) raised AttributeError, `max_age_minutes = inf` OverflowError:
             # uncaught, every hook event logged an error and the project was silently off. cfg.error turns off reuse.
             detail = "wrong value type" if isinstance(exc, AttributeError) else str(exc) or type(exc).__name__

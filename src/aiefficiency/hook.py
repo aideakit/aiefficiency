@@ -93,7 +93,7 @@ def _log_error(exc: BaseException) -> None:
         with open(os.path.join(d, "errors.log"), "a", encoding="utf-8") as f:
             f.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {type(exc).__name__} at {where}: {str(exc)[:200]}"
                     f" (hook {_ACTIVE.get('event') or '?'}, {_elapsed()} after start)\n")
-    except Exception:  # noqa: BLE001, S110 - logging must never raise out of a fail-open hook (audit F-25: str(exc) can raise)
+    except Exception:  # noqa: BLE001, S110 - logging must never raise out of a fail-open hook (str(exc) can raise)
         pass
 
 
@@ -153,8 +153,7 @@ def _shape(value, depth: int = 0):
 
 
 def _record_shape(payload: dict, client: str, cli_event: str) -> None:
-    """AIEFF_DEBUG_PAYLOAD=1: append the payload's shape to <state>/payload-shapes.jsonl, at most 1 MB (audit F-14:
-    which fields Codex sends after a command is not known, and raw events are never stored)."""
+    """AIEFF_DEBUG_PAYLOAD=1: append the payload's shape to <state>/payload-shapes.jsonl, at most 1 MB."""
     try:
         path = os.path.join(state_dir_str(), "payload-shapes.jsonl")
         if os.path.exists(path) and os.path.getsize(path) > 1_000_000:
@@ -200,7 +199,7 @@ def _run(client: str, cli_event: str, raw: str) -> tuple[dict | None, str]:
     plan = aieff_run = None
     lesson = None
     project_check_cwd = ""
-    worklog = None
+    worklog = sleep = None
     if ev.kind == "pre" and ev.tool == "shell" and "python" in ev.command.casefold():
         from . import detectors  # 1.6.6: Python waiting on an empty standard input until the tool timeout
 
@@ -220,9 +219,13 @@ def _run(client: str, cli_event: str, raw: str) -> tuple[dict | None, str]:
                     con.close()
             return render(decision, ev), decision.action
     if ev.kind == "pre" and ev.tool == "shell":
-        if "worklog" in ev.command.casefold():  # the only cost of this advice for any other command (audit 8.1)
+        if "worklog" in ev.command.casefold():  # the only cost of this advice for any other command
             from . import detectors
             worklog = detectors.worklog_clock_note(ev.command)
+        lowered = ev.command.casefold()
+        if "sleep" in lowered or "timeout" in lowered or "ping" in lowered:  # the one level-2 hint that is on
+            from . import sleep_hint
+            sleep = sleep_hint.note(ev, state_dir_str())
         if not _plain_git_inspection(ev):
             from . import detectors
             plan = detectors.plan_pre_shell(ev)
@@ -231,11 +234,12 @@ def _run(client: str, cli_event: str, raw: str) -> tuple[dict | None, str]:
                 if aieff_run is None:
                     project_check_cwd = detectors.unrecorded_project_check_cwd(ev)
             # A lesson on the early path below is always shown, so it is recorded at once; on the full path the
-            # decision may hold or drop the command, so it is recorded only when it joins the answer (audit F-16).
+            # decision may hold or drop the command, so it is recorded only when it joins the answer.
             early = plan is None and aieff_run is None and not project_check_cwd
             lesson = detectors.pre_shell_lesson(ev, (plan.root, plan.kind) if plan else None, record=early)
         if plan is None and aieff_run is None and not project_check_cwd:
-            action = "worklog-clock" if worklog else "lesson" if lesson else "not-verification"
+            action = ("worklog-clock" if worklog else "sleep-wait" if sleep else "lesson" if lesson
+                      else "not-verification")
             if worklog or os.environ.get("AIEFF_MEASURE_EARLY") == "1":
                 from . import store
                 con = store.connect()
@@ -246,8 +250,9 @@ def _run(client: str, cli_event: str, raw: str) -> tuple[dict | None, str]:
                         _timing(con, ev, t0, action)
                 finally:
                     con.close()
-            if worklog or lesson:
-                text = "\n".join(filter(None, (worklog[0] if worklog else None, lesson.text if lesson else None)))
+            if worklog or sleep or lesson:
+                text = "\n".join(filter(None, (worklog[0] if worklog else None, sleep,
+                                                lesson.text if lesson else None)))
                 return render(detectors.Decision(context=text, action=action), ev), action
             return None, "not-verification"
     from sqlite3 import Error as SQLiteError
@@ -275,6 +280,8 @@ def _run(client: str, cli_event: str, raw: str) -> tuple[dict | None, str]:
         if worklog and decision.action != "duplicate" and not decision.deny_reason:
             decision.context = "\n".join(filter(None, (decision.context, worklog[0])))
             detectors.record_worklog_clock(con, ev, worklog)
+        if sleep and decision.action != "duplicate" and not decision.deny_reason:
+            decision.context = "\n".join(filter(None, (decision.context, sleep)))
         if (ev.kind in ("post", "postfail") and decision.action != "duplicate"
                 and (note := _speed_hook(ev.session, ev.agent))):  # 1.7.6: the lead's speed report is ready
             decision.context = "\n".join(filter(None, (decision.context, note)))

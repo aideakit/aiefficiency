@@ -85,6 +85,22 @@ def cmd_toggle(a, off: bool) -> int:
 
 def cmd_report(a) -> int:
     from . import report
+    if a.compare is not None and len(a.compare) > 1:  # `--compare N M`: two checks, per test
+        from . import run_compare, store
+
+        if len(a.compare) != 2 or not all(x.isdigit() for x in a.compare) or a.session is not None or a.current \
+                or a.client is not None or a.losses or a.never_run or a.repository or a.project_receipts \
+                or a.summary or a.durations or a.speed or a.run is not None:
+            raise ValueError("--compare N M takes two check numbers and only --top and --json")
+        con = store.connect_readonly()
+        try:
+            rep = run_compare.build(con, int(a.compare[0]), int(a.compare[1]))
+        finally:
+            con.close()
+        _print(report.as_json(rep) if a.json else run_compare.render(rep, a.top))
+        return 0
+    if a.compare is not None:
+        a.compare = a.compare[0]
     if a.losses:
         from . import losses, period_summary, store
 
@@ -169,7 +185,7 @@ def cmd_report(a) -> int:
         _print(report.as_json(rep) if a.json else session_report.render(rep))
         return 0
     if a.speed:
-        from . import config, speed, store
+        from . import config, speed, speed_agent, store
 
         if a.run is None or a.durations:
             raise ValueError("--speed takes --run N (a finished check of the series) and --json")
@@ -177,14 +193,18 @@ def cmd_report(a) -> int:
         try:
             row = con.execute("SELECT root, cwd FROM runs WHERE id=?", (a.run,)).fetchone()
             cfg = config.load(row["root"] or row["cwd"]) if row is not None else config.ProjectConfig()
-            d = speed.analyse(con, a.run, cfg.speed_minutes * 60)
+            full = str((cfg.checks or {}).get("full") or "")
+            d = speed.analyse(con, a.run, cfg.speed_minutes * 60, slowdown_factor=cfg.speed_slowdown_factor,
+                              full_loose=speed_agent._full_loose(cfg), busy_share=cfg.speed_busy_load_pct / 100,
+                              full_cmd=full or None)
+            st = speed_agent.case_state(con, a.run)  # the recorded advisor answer of the series, as in the report file
         finally:
             con.close()
         if a.json:
             _print(json.dumps({**d, "config_error": cfg.speed_error or None}, ensure_ascii=False, indent=2))
         else:
             warn = f"[AIEFFICIENCY] {cfg.speed_error}: the background report and advisor are off.\n" if cfg.speed_error else ""
-            _print(warn + speed.render_markdown(d))
+            _print(warn + speed.render_markdown(d, agent=st.get("agent"), agent_note=speed_agent._agent_note(st)))
         return 0
     if a.durations:
         from . import fingerprint, store
@@ -215,6 +235,27 @@ def cmd_speed_job(a) -> int:
 def cmd_advisor_record(a) -> int:
     from . import speed_agent
 
+    if a.proposal is not None or a.status is not None:
+        if a.proposal is None or a.status is None or a.tokens is not None or a.duration is not None:
+            print("aieff advisor-record: --proposal and --status go together and alone", file=sys.stderr)
+            return 2
+        code, text = speed_agent.mark_proposal(a.case, a.proposal, a.status)
+        print(f"aieff advisor-record: {text}", file=sys.stderr if code else sys.stdout)
+        return code
+    if a.answer is None and a.declined is None:
+        print("aieff advisor-record: give --file, --declined or --proposal with --status", file=sys.stderr)
+        return 2
+    tokens = None
+    if a.tokens is not None:
+        parts = [x.strip() for x in a.tokens.split(",")]
+        if len(parts) != 4 or not all(x.isdigit() for x in parts):
+            print("aieff advisor-record: --tokens takes four whole numbers: input,cache_read,cache_write,output",
+                  file=sys.stderr)
+            return 2
+        tokens = dict(zip(("input", "cache_read", "cache_write", "output"), map(int, parts), strict=True))
+    if a.duration is not None and not (0 <= a.duration < 7 * 86400):
+        print("aieff advisor-record: --duration takes the run time in seconds", file=sys.stderr)
+        return 2
     answer = None
     if a.answer is not None:
         try:
@@ -227,7 +268,10 @@ def cmd_advisor_record(a) -> int:
             print(f"aieff advisor-record: cannot read the answer: {exc}", file=sys.stderr)
             return 2
     code, text = speed_agent.record(a.case, answer=answer, declined=a.declined, model=a.model, effort=a.effort,
-                                    client=a.client)
+                                    client=a.client, tokens=tokens, duration_s=a.duration)
+    if code == 0 and answer is not None:
+        for problem in speed_agent.form_problems(answer):
+            print(f"aieff advisor-record: warning: {problem}", file=sys.stderr)
     print(f"aieff advisor-record: {text}", file=sys.stderr if code else sys.stdout)
     return code
 
@@ -317,6 +361,13 @@ def cmd_backup(a) -> int:
     return 0 if res.get("ok") else 1
 
 
+def _expect_minutes(text: str) -> float:
+    value = float(text)
+    if not 0 < value <= 24 * 60:
+        raise argparse.ArgumentTypeError("--expect takes minutes, more than 0 and up to 1440")
+    return value
+
+
 def cmd_slot(a) -> int:
     from . import machine_slot
 
@@ -325,10 +376,12 @@ def cmd_slot(a) -> int:
         print(json.dumps(st, ensure_ascii=False, indent=2))
         return 0
     _print(f"[AIEFFICIENCY] machine slot ({st['lock']}): "
-           + (f"held by {machine_slot.describe(st['holder'])}" if st["holder"] else "free")
-           + (f"; waiting: {len(st['waiters'])}" if st["waiters"] else ""))
+           + (f"held by {machine_slot.holder_text(st['holder'])}" if st["holder"] else "free")
+           + (f"; waiting: {len(st['waiters'])}, in serving order" if st["waiters"] else ""))
+    if st.get("side"):
+        _print(f"  side lane: {machine_slot.holder_text(st['side'])}")
     for i, w in enumerate(st["waiters"], 1):
-        _print(f"  {i}. {machine_slot.describe(w)}")
+        _print(f"  {i}. {machine_slot.waiter_text(w)}")
     return 0
 
 
@@ -486,9 +539,11 @@ def cmd_run(a) -> int:
     if not argv:
         raise ValueError("give the check after --, e.g. aieff run -- uv run pytest -q")
     spec = checkrun.RunSpec(argv, a.cwd or os.getcwd(), shell=a.shell, label=a.label or "", scope=a.scope or "",
-                            timeout_s=a.timeout or 0.0, background=a.background, live=a.live, heavy=a.heavy)
+                            timeout_s=a.timeout or 0.0, background=a.background, live=a.live, heavy=a.heavy,
+                            expect_s=(a.expect or 0.0) * 60, inputs=tuple(a.input or ()),
+                            progress_file=a.progress_file or "")
     # A busy state database before the check starts is answered with one line and exit 2, never a traceback with
-    # exit 1 that an agent reads as a failed check (audit F-12). After the start, receipt writes keep their retries.
+    # exit 1 that an agent reads as a failed check. After the start, receipt writes keep their retries.
     started = False
     try:
         con = store.connect()
@@ -528,7 +583,7 @@ def cmd_run(a) -> int:
             _print(f"[AIEFFICIENCY] check #{rid} passed on these files, but docs changed since "
                    f"({', '.join(docs[:5]) or 'not listed'}); a check may read them, so it runs again.")
         # Look again under the write lock and insert in the same transaction: two agents that both found nothing
-        # running a moment ago start one run, not two (Codex review of 1.2.8, item 8). The lock is held only for
+        # running a moment ago start one run, not two. The lock is held only for
         # this lookup and the insert, not for the fingerprint above (hooks wait at most 2 s for the database).
         store.write_within(con, "BEGIN IMMEDIATE")
         locked = time.perf_counter()
@@ -575,13 +630,13 @@ def cmd_run(a) -> int:
                 d["signals"] = automatic_lines(con, run_id, allow_suppression=not a.force)
             except sqlite3.Error:
                 pass  # Keep the full receipt when optional suppression has no state.
-        _print(checkrun.render(d))
+        _print(checkrun.render(d, own_run=True))
         if d["outcome"] == "interrupted":
             if d["how"] == checkrun.INPUTS_CHANGED:
                 return checkrun.EXIT["other"]
             return 124 if d["how"] == "timeout" else 130
         if d["outcome"] == "fail" and not d["exit_code"]:
-            # FAILED by the output while the shell line exited 0 (its last part): never report success (audit A4).
+            # FAILED by the output while the shell line exited 0 (its last part): never report success.
             return checkrun.EXIT["fail"]
         if d["outcome"] == "unknown" and not d["exit_code"]:
             return checkrun.EXIT["other"]
@@ -733,9 +788,13 @@ def cmd_wait(a) -> int:
                     row = con.execute("SELECT * FROM runs WHERE id=?", (d["id"],)).fetchone()
                     # The usual-duration hint counts from the receipt's start, which includes a wait for the slot.
                     hint = "" if d["wait_reason"] == "machine_slot" else checkrun.wait_hint(con, row)
-                    _print(f"[AIEFFICIENCY] check #{d['id']} still running after waiting {elapsed_ms / 1000:.0f} s "
-                           f"(started {checkrun._ago(d['started'])}; `{d['command'][:120]}`). "
-                           + checkrun.wait_reason_text(d["wait_reason"], d.get("machine_slot", "")) + " "
+                    progress = checkrun.progress_text(d.get("progress"))
+                    _print(f"[AIEFFICIENCY] check #{d['id']}: {d['state']} after waiting {elapsed_ms / 1000:.0f} s "
+                           "(exit code 124 = the wait timed out, not a failure; "
+                           f"started {checkrun._ago(d['started'])}; `{d['command'][:120]}`). "
+                           + checkrun.wait_reason_text(d["wait_reason"], d.get("machine_slot", ""),
+                                                       progress=bool(progress)) + " "
+                           + (progress + ". " if progress else "")
                            + (hint + " " if hint else
                               (f"Wait again with `--timeout {checkrun.DESKTOP_WAIT_CAP_S}`. "
                                if checkrun.in_claude_desktop()
@@ -831,8 +890,8 @@ def cmd_rules(a) -> int:
 
 
 def _rules_block_step() -> dict:
-    """The rules block installed in the clients' global files is the current source (audit F-06: 1.4.5 passed doctor
-    with a stale block). A client file without our block is not checked; no block at all is a failure."""
+    """The rules block installed in the clients' global files is the current source. A client file without our
+    block is not checked; no block at all is a failure."""
     from . import install
 
     info = install.status()
@@ -990,7 +1049,9 @@ def main(argv: list[str]) -> int:
                                              "(with --losses: one or more session IDs, comma-separated)")
     selection.add_argument("--current", action="store_true", help="analyze the current client session when its identity is available")
     s.add_argument("--client", choices=("claude", "codex"), help="client of --session")
-    s.add_argument("--compare", help="show a second session from the same client and project alongside the first")
+    s.add_argument("--compare", nargs="+", metavar="ID",
+                   help="one value: show a second session from the same client and project alongside the first; "
+                        "two check numbers N M: new, vanished and changed tests of M against N, per file (read only)")
     s.set_defaults(fn=cmd_report)
 
     s = sub.add_parser("context", help="show current project context or find a confirmed lesson")
@@ -1021,12 +1082,19 @@ def main(argv: list[str]) -> int:
     s = sub.add_parser("advisor-record", help="put the final message of the Advisor subagent you started (after an "
                                               "AIEFFICIENCY request notice) into the speed report, or decline it")
     s.add_argument("--case", required=True, help="the case id from the notice")
-    g = s.add_mutually_exclusive_group(required=True)
-    g.add_argument("--answer", help="file with the Advisor's final message ('-': standard input)")
-    g.add_argument("--declined", help="why you will not run the Advisor for this request")
-    s.add_argument("--model", default="unknown", help="the model you set for the Advisor (default: unknown)")
+    g = s.add_mutually_exclusive_group()
+    g.add_argument("--file", "--answer", dest="answer",
+                   help="file with the advisor's final message, recorded verbatim ('-': standard input)")
+    g.add_argument("--declined", help="why you will not run the advisor for this request")
+    g.add_argument("--proposal", type=int, help="with --status: number of an earlier proposal of this series")
+    s.add_argument("--status", choices=("done", "measured", "not-done"),
+                   help="with --proposal: what became of that proposal")
+    s.add_argument("--model", default="unknown", help="the model you set for the advisor (default: unknown)")
     s.add_argument("--effort", default="unknown", help="the reasoning effort you set (default: unknown)")
     s.add_argument("--client", help="codex or claude (default: the client that ran the check)")
+    s.add_argument("--tokens", help="the advisor's tokens by kind as your client shows them: "
+                                    "input,cache_read,cache_write,output (four whole numbers)")
+    s.add_argument("--duration", type=float, help="the advisor's run time in seconds")
     s.set_defaults(fn=cmd_advisor_record)
 
     s = sub.add_parser("ingest", help="read per-test results (junit, project receipt) of finished checks again")
@@ -1053,6 +1121,16 @@ def main(argv: list[str]) -> int:
     s.add_argument("--heavy", action="store_true",
                    help="a load-sensitive or machine-wide heavy check (load test, benchmark, big suite): wait for the "
                         "machine slot first; full checks and parallel pytest runs take it automatically")
+    s.add_argument("--expect", type=_expect_minutes, metavar="MIN",
+                   help="expected run time in minutes, used when the command has no green history: shown to the "
+                        "slot's queue and, when short ([slot] side_max_s), makes the check eligible for the side lane")
+    s.add_argument("--input", action="append", metavar="PATH",
+                   help="a file or folder the check reads that the project snapshot does not cover (an ignored "
+                        "Artifacts/ or Temp/ folder, a stand outside the project); repeatable. Its content is hashed "
+                        "(SHA-256) into the receipt, so reuse and validity are known without taking the whole folder in")
+    s.add_argument("--progress-file", metavar="PATH",
+                   help="a file the check writes progress to; `aieff result` and `aieff wait` show its last line "
+                        "and its age while the check runs")
     s.add_argument("--attach", type=int, help=argparse.SUPPRESS)
     s.add_argument("command", nargs=argparse.REMAINDER, help="-- then the command and its arguments")
     s.set_defaults(fn=cmd_run)
@@ -1139,7 +1217,7 @@ def main(argv: list[str]) -> int:
         if a.cmd in ("result", "wait", "cancel", "mark") and isinstance(exc, sqlite3.OperationalError):
             from .store import is_busy
 
-            if is_busy(exc):  # one line instead of a traceback with exit 1 (audit F-12)
+            if is_busy(exc):  # one line instead of a traceback with exit 1
                 print("error: state database busy, nothing was changed; try again in a few seconds", file=sys.stderr)
                 return 2
         if a.cmd == "result" and code in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB):

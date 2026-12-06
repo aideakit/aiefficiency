@@ -1,4 +1,4 @@
-"""Finding 6 of the audit of 1.2.6 (28.11.2026): an output window (`| tail -8`) swallowed the rest of the
+"""An output window (`| tail -8`) swallowed the rest of the
 line after it (`&& ruff check src`), so the compound command got the key of the tests alone. After a plain
 `uv run pytest -q` PASS the hook held `uv run pytest -q 2>&1 | tail -8 && ruff check src` as an equivalent command:
 ruff never ran and the agent read PASSED. Each test failed on the code before the fix, except the controls."""

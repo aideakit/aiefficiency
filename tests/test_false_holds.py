@@ -1,10 +1,10 @@
-"""Audit 02.12.2026, F-17: false holds that become reachable once holds work without a declaration (F-01).
+"""False holds that become reachable once holds work without a declaration.
 
-B1 (probe review-receipts p1 d2): `run_checks --root <plain copy under the ignored Temp/>` took the fingerprint of the
+- `run_checks --root <plain copy under the ignored Temp/>` took the fingerprint of the
 main checkout, so after the copy was broken `aieff run` answered "not run again: check #N PASSED".
-A2 (probe review-hotpath p01 C): a tracked test fixture named like a journal (`tests/data/sample.log`) was left out of
+- a tracked test fixture named like a journal (`tests/data/sample.log`) was left out of
 the fingerprint, so its edit kept the hold.
-A3 (probe review-hotpath p05 c): the same text with a backslash got one identity in PowerShell and in Git Bash, though
+- the same text with a backslash got one identity in PowerShell and in Git Bash, though
 Git Bash turns `tests\\unit` into `testsunit`.
 Each test failed on the code before the fix, except the marked controls."""
 

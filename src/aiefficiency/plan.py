@@ -119,7 +119,7 @@ def _change_set(root, kind, base, con, project):
         complete = True
         if base and _git(root, "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}") is None:
             # Said, not swallowed: before 1.2.9 an unknown revision gave the uncommitted files labelled as changes
-            # since it (Codex review of 1.2.8, item 11).
+            # since it.
             ref = f"uncommitted changes only: --base {base} is not a known revision here, commits are not counted"
             base = None
             complete = False
@@ -150,7 +150,7 @@ def _change_set(root, kind, base, con, project):
                 continue
             if len(files) > 2000:
                 break
-        if len(files) > 2000:  # stop the whole walk, not only this folder (audit A7)
+        if len(files) > 2000:  # stop the whole walk, not only this folder
             break
     return sorted(files), "files modified after the newest recorded check (" + time.strftime(
         "%Y-%m-%d %H:%M", time.localtime(since)) + "; no git, deleted files unknown)", False

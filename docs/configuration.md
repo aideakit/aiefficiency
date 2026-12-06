@@ -63,6 +63,13 @@ model = "sonnet"
 effort = "medium"
 timeout_minutes = 20.0
 
+[slot]                         # the machine slot's queue; medians are of the same command's passing runs here
+light_full_s = 60              # the declared full check with a median under this and no xdist workers skips the slot
+min_runs = 3                   # ...counted only from at least this many runs
+max_wait_min = 20              # a request waiting longer is served before later requests of any kind (0: never)
+side_max_s = 120               # side lane: one check expected up to this may start beside a holder
+side_holder_min = 30           # ...expected to run at least this long, in minutes (0 in either: no side lane)
+
 [checks]                       # project policy for `aieff plan`; keys go before [[checks.rule]] and [[checks.inputs]]
 full = ""                      # the complete check, e.g. "uv run pytest -q"
 full_when = []                 # changed paths that call for the complete check, e.g. ["pyproject.toml", "src/core/**"]
@@ -126,6 +133,8 @@ env = ["FIXTURE_MODE"]            # names of non-secret environment variables th
 
 The snapshot compares files at the start and at the end of a run. A file that changed and returned to the same bytes in between is not noticed.
 
+For a single run, `aieff run --input <path> -- <command>` adds a file or folder outside the snapshot (an ignored data folder, a fixture outside the project). Its content is hashed with SHA-256 into the receipt, so a later reuse needs the same content. Untracked build output inside the project (`bin`, `obj`, `dist`, `node_modules`, `target`, `out`) is compared by file metadata only and does not use up the scan budget.
+
 ### Changes while a check runs
 
 Since 1.8.3 a receipt whose project files changed during the run names the changed paths (up to five, then a count; a moved Git HEAD or branch first), so an agent can tell its own document edit from someone else's code change. Exclusions are the same as for the snapshot.
@@ -144,7 +153,7 @@ The local speed job runs after a qualifying completed check with a recorded sess
 
 With `agent = true` (the default since 1.8.5), a report can trigger the Advisor. It runs only for an unexpected failed check it has not reviewed or a qualifying slowdown, subject to the gap and rolling limit.
 
-With `advisor = "lead"` (the default since 1.8.4), AIEFFICIENCY starts no model itself. It writes a task file with the measured facts, marks the report as waiting, and shows the lead of the session that ran the check one request line on its next shell or wait call. The lead starts a read-only subagent of its own client (Codex or Claude Code) with a model and effort it chooses, then records the final message with `aieff advisor-record` (see [setup](setup.md#the-advisor)). The model and effort are kept as reported by the lead. The request counts against the limits; a declined one gives its count back. While a request waits, later long checks of the session refresh its task without a second count, and the line is repeated only for a new reason.
+With `advisor = "lead"` (the default since 1.8.4), AIEFFICIENCY starts no model itself. It writes a task file with the measured facts, marks the report as waiting, and shows the lead of the session that ran the check one request line on its next shell or wait call. The lead starts a new read-only `aiefficiency-advisor` subagent of its own client (Codex or Claude Code; see [agents](../agents/README.md)) with a model and effort it chooses, then records the final message verbatim with `aieff advisor-record` (see [setup](setup.md#the-advisor)). The model, effort, token counts by kind and duration are kept as reported by the lead. Each request gets a fresh advisor; its task file lists the earlier proposals of the series with their status (done, measured, not done), and their answers stay in the report folder as `advisor_<request>.md`. The request counts against the limits; a declined one gives its count back. While a request waits, later long checks of the session refresh its task without a second count, and the line is repeated only for a new reason.
 
 With `advisor = "background"`, AIEFFICIENCY runs the Advisor itself through an authenticated Claude Code CLI with `model` and `effort`. The model receives the report context and may read local source through the Claude Code read tools. Set `agent = false` to keep the reports local. Set `report = false` to stop automatic speed reports. `aieff report --speed --run <id>` still reads recorded data on request.
 
@@ -169,6 +178,7 @@ The slowdown comparison uses 3–10 comparable passing checks from the preceding
 | `AIEFF_RUN_CHECKS_OWNS_SLOT=1` | let a compatible `run_checks` wrapper acquire the shared slot itself |
 | `AIEFF_SPEED_AGENT=0` | turn off background speed jobs for this process and its children |
 | `AIEFF_BACKUP=0` | turn off automatic daily database backups |
+| `AIEFF_SLEEP_HINT=0` | turn off the reminder about long foreground `sleep` calls |
 | `AIEFF_TOOLS_ROOT` | optional folder of external helper tools: `agent\test-verdict-cli.cjs` for a stricter test verdict and `ChangeCheck\cli.cjs` for `aieff plan` in Node projects. These tools are not part of this repository; without the variable the built-in logic is used. |
 | `CLAUDE_CONFIG_DIR`, `CODEX_HOME` | where `install`, `uninstall` and `status` look for the clients' settings |
 

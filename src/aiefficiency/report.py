@@ -102,7 +102,7 @@ _STOPPED = ("incomplete", "interrupted", "lost")
 
 
 def _start_advice(con, where: str, args: list) -> dict:
-    """Pre-start advice shown (signal start_advice, audit F-24) and what became of the run it was shown before: linked
+    """Pre-start advice shown and what became of the run it was shown before: linked
     by the run id, or for the hook before `aieff run` by the tool call that started the receipt."""
     out = {"shown": 0, "kinds": {}, "run_finished": 0, "run_stopped": 0, "run_running": 0, "run_unlinked": 0}
     for r in con.execute(

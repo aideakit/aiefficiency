@@ -102,7 +102,7 @@ def test_summary_unions_clipped_intervals_and_keeps_project_lock_evidence_separa
         ("full", "8"), ("changed", "8"), ("tests", "off"), ("other", "unknown"),
     }
     # 1.6.6: the one linked --tests attempt was launched at 12 s and its runner started at 40 s: 28 s in the queue
-    # out of 118 s from launch to the end (observer case 03.12.2026). No receipt records lock.waited_s here.
+    # out of 118 s from launch to the end. No receipt records lock.waited_s here.
     assert result["project_lock_wait"] == {
         "wait_s": 28.0, "runs_with_held_notice": 1, "runs_with_queue_notice": 1, "observed_holder_pids": [491],
         "stopped": [],

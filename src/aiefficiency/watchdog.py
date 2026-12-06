@@ -1,4 +1,4 @@
-"""Observe-only watchdog of AI-agent processes (F-33): Claude Code, Codex and the processes they start.
+"""Observe-only watchdog of AI-agent processes: Claude Code, Codex and the processes they start.
 
 One scan reads the process list (Toolhelp), measures every process it may open twice over a short interval
 (CPU time, I/O operation count, working set, private bytes), finds agent processes and their descendants
@@ -6,7 +6,7 @@ along *verified* parent edges, and compares the result with earlier scans of the
 It reports facts and anomalies with their evidence; it never stops, suspends,
 restarts or signals a process, makes no network or model calls and does not store command lines.
 
-Design follows the F-33 research done during development (its data is not part of this repository):
+Design follows the research done during development (its data is not part of this repository):
 - identity is (pid, exact creation FILETIME); a reused PID starts with an empty history;
 - a parent edge counts only when the parent was born no later than the child (otherwise the PPID now names
   another process: the real parent has ended), the same check as the external `observe_direct_children`;
@@ -55,7 +55,7 @@ ReceiptLookup = Callable[[int, int], dict]
 
 @dataclass
 class Rules:
-    """Thresholds. Values marked (research) come from the F-33 protocol grid; the rest are documented
+    """Thresholds. Values marked (research) come from the research protocol grid; the rest are documented
     defaults without calibration data."""
 
     high_cores: float = 0.90          # (research) load is "high" above 0.90 of one logical core in an interval

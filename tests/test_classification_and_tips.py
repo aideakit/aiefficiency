@@ -71,7 +71,7 @@ def test_real_python_check_without_input_declaration_keeps_history_only(git_proj
 def test_simple_output_window_stays_recordable(project):
     agent = Agent(project)
     for window in ("tail -10", "Select-Object -Last 10"):
-        # A new state for each window: on the same files the second window is a held repeat (1.4.8, audit F-01/F-02).
+        # A new state for each window: on the same files the second window is a held repeat.
         (project / "mod.py").write_text(f"X = {window!r}\n", encoding="utf-8")
         command = f"python -m pytest -q 2>&1 | {window}"
         pre, post = agent.run(command, stdout="1 passed in 0.21s")

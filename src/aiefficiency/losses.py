@@ -283,7 +283,7 @@ def _scan(path: Path, agent: _Agent, since: float, until: float, cov: Counter, u
                 cov["claude_unparsed_lines"] += 1
                 continue
             # A forked or cleared session (`derived-from` via fork/clear) carries copies of its parent's records and
-            # subagent transcripts under the same uuid (a multi-agent session, 03.12: 758 of 793 records): count each record once.
+            # subagent transcripts under the same uuid: count each record once.
             uid = record.get("uuid")
             if isinstance(uid, str) and uid:
                 if uid in seen:
@@ -310,8 +310,8 @@ def _scan(path: Path, agent: _Agent, since: float, until: float, cov: Counter, u
             message = record.get("message") if isinstance(record.get("message"), dict) else {}
             attachment = record.get("attachment") if isinstance(record.get("attachment"), dict) else None
             if kind == "attachment" and attachment and attachment.get("type") == "diagnostics":
-                # Language-server findings Claude Code inserts into the agent's context after file edits (a multi-agent session,
-                # 03.12: Pyright findings on executors' worktree edits reached the lead, ~40 KB in 35 min).
+                # Language-server findings Claude Code inserts into the agent's context after file edits (a multi-agent
+                # session: Pyright findings on executors' worktree edits reached the lead, ~40 KB in 35 min).
                 files = [f for f in attachment.get("files") or [] if isinstance(f, dict)]
                 paths = {_norm_path(_uri_path(str(f.get("uri") or f.get("path") or "")), agent.cwd) for f in files}
                 agent.diagnostics.append((t, len(json.dumps(attachment, ensure_ascii=False).encode("utf-8")),
@@ -667,7 +667,7 @@ def _start_queue(links: dict, starts: list[tuple], since: float, until: float, c
                  root: str | None = None) -> list[dict]:
     """A Codex run an agent launched (`codex exec`, a Codex wrapper script) waited from the launch to the Codex
     session's first hook (AIEFFICIENCY SessionStart in the database), matched by the launch's folder (-Worktree, -C,
-    --cd) and time, one session per launch. the project runner 02.12: a machine-wide review mutex and a wait for other `codex
+    --cd) and time, one session per launch. Case: a machine-wide review mutex and a wait for other `codex
     exec` processes stood between them, and the review script printed 0 s for it."""
     used, out = set(), []
     for launch in sorted(links["codex_launches"], key=lambda item: item["t"]):

@@ -1,4 +1,4 @@
-"""Observer case 03.12.2026 (a multi-agent integration exercise): `aieff run -- python scripts/run_checks.py --full --root <worktree>`
+"""`aieff run -- python scripts/run_checks.py --full --root <worktree>`
 always said "result validity unknown" (the wrapper has no input declaration for the project's own runner) and never
 pointed at the receipt the runner wrote itself. A finished run now names the project receipt it is proven to have
 written; the validity line is unchanged."""
@@ -60,7 +60,7 @@ def test_a_run_names_the_project_receipt_it_is_proven_to_have_written(check_work
         assert note.startswith(expected) and note.endswith(".json"), note
         assert "Artifacts" in note and "full_" + "a" * 40 in note
         assert "project receipt of this run" in text
-        # a multi-agent test series lead, 04.12.2026 (#2374, #2388, #2398, #2425): "result validity unknown" beside a confirmed GREEN
+        # "result validity unknown" beside a confirmed GREEN
         # or RED read as if the run's own result were unknown. Only reuse for the current files is unverified.
         assert "result validity unknown" not in text, text
         assert "result confirmed by the project receipt of this run (note below); whether it holds for the current " \

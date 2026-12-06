@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="400" viewBox="0 0 960 400" font-family="Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">Machine-slot queue replay: total and longest wait by queue rule</title>
+<desc id="d">Simulation on 33 recorded heavy jobs of 6 Dec 2026. Total wait summed over all jobs and agents: Before 1.8.6: full checks first 942 min, longest 122 min; Plain first-come, first-served 885 min, longest 95 min; 1.8.6, durations from history only 764 min, longest 95 min; 1.8.6, agents declare durations 374 min, longest 69 min.</desc>
+<text x="24.0" y="34.0" font-size="18" font-weight="700" fill="#1f2328" text-anchor="start">Machine-slot queue replay: wait by queue rule</text>
+<text x="24.0" y="56.0" font-size="12.5" font-weight="400" fill="#57606a" text-anchor="start">33 heavy jobs from two projects, 03:30-11:00 on 6 Dec 2026, 325 min of work; one slot, recorded arrival times and run times.</text>
+<text x="24.0" y="74.0" font-size="12.5" font-weight="400" fill="#57606a" text-anchor="start">The total is summed over jobs that waited in parallel for different agents: it is not one person&#x27;s time.</text>
+<rect x="851.0" y="18.0" width="85.0" height="22.0" rx="11" fill="#bc4c00" fill-opacity="0.14" stroke="#bc4c00" stroke-width="1.5"/>
+<text x="893.5" y="33.5" font-size="11.5" font-weight="700" fill="#bc4c00" text-anchor="middle">SIMULATION</text>
+<text x="300.0" y="106.0" font-size="12.5" font-weight="600" fill="#1f2328" text-anchor="start">Total wait of all jobs (min, summed)</text>
+<text x="690.0" y="106.0" font-size="12.5" font-weight="600" fill="#1f2328" text-anchor="start">Longest wait of one job (min)</text>
+<line x1="300.0" y1="118.0" x2="300.0" y2="302.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="300.0" y="318.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">0</text>
+<line x1="368.0" y1="118.0" x2="368.0" y2="302.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="368.0" y="318.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">200</text>
+<line x1="436.0" y1="118.0" x2="436.0" y2="302.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="436.0" y="318.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">400</text>
+<line x1="504.0" y1="118.0" x2="504.0" y2="302.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="504.0" y="318.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">600</text>
+<line x1="572.0" y1="118.0" x2="572.0" y2="302.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="572.0" y="318.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">800</text>
+<line x1="640.0" y1="118.0" x2="640.0" y2="302.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="640.0" y="318.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">1,000</text>
+<line x1="300.0" y1="302.0" x2="640.0" y2="302.0" stroke="#57606a" stroke-width="1.0"/>
+<text x="640.0" y="334.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="end">minutes</text>
+<line x1="690.0" y1="118.0" x2="690.0" y2="302.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="690.0" y="318.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">0</text>
+<line x1="724.3" y1="118.0" x2="724.3" y2="302.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="724.3" y="318.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">20</text>
+<line x1="758.6" y1="118.0" x2="758.6" y2="302.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="758.6" y="318.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">40</text>
+<line x1="792.9" y1="118.0" x2="792.9" y2="302.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="792.9" y="318.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">60</text>
+<line x1="827.1" y1="118.0" x2="827.1" y2="302.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="827.1" y="318.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">80</text>
+<line x1="861.4" y1="118.0" x2="861.4" y2="302.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="861.4" y="318.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">100</text>
+<line x1="895.7" y1="118.0" x2="895.7" y2="302.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="895.7" y="318.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">120</text>
+<line x1="930.0" y1="118.0" x2="930.0" y2="302.0" stroke="#d0d7de" stroke-width="1.0"/>
+<text x="930.0" y="318.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="middle">140</text>
+<line x1="690.0" y1="302.0" x2="930.0" y2="302.0" stroke="#57606a" stroke-width="1.0"/>
+<text x="930.0" y="334.0" font-size="11.5" font-weight="400" fill="#57606a" text-anchor="end">minutes</text>
+<text x="24.0" y="145.5" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">Before 1.8.6: full checks first</text>
+<rect x="300.0" y="130.0" width="320.3" height="22.0" rx="2" fill="#bc4c00" fill-opacity="0.55"/>
+<text x="626.3" y="145.5" font-size="12.5" font-weight="600" fill="#1f2328" text-anchor="start">942</text>
+<rect x="690.0" y="130.0" width="208.6" height="22.0" rx="2" fill="#bc4c00" fill-opacity="0.55"/>
+<text x="904.6" y="145.5" font-size="12.5" font-weight="600" fill="#1f2328" text-anchor="start">122</text>
+<text x="24.0" y="191.5" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">Plain first-come, first-served</text>
+<rect x="300.0" y="176.0" width="300.9" height="22.0" rx="2" fill="#bc4c00" fill-opacity="0.55"/>
+<text x="606.9" y="191.5" font-size="12.5" font-weight="600" fill="#1f2328" text-anchor="start">885</text>
+<rect x="690.0" y="176.0" width="162.7" height="22.0" rx="2" fill="#bc4c00" fill-opacity="0.55"/>
+<text x="858.7" y="191.5" font-size="12.5" font-weight="600" fill="#1f2328" text-anchor="start">95</text>
+<text x="24.0" y="237.5" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start">1.8.6, durations from history only</text>
+<rect x="300.0" y="222.0" width="259.6" height="22.0" rx="2" fill="#bc4c00" fill-opacity="0.55"/>
+<text x="565.6" y="237.5" font-size="12.5" font-weight="600" fill="#1f2328" text-anchor="start">764</text>
+<rect x="690.0" y="222.0" width="162.7" height="22.0" rx="2" fill="#bc4c00" fill-opacity="0.55"/>
+<text x="858.7" y="237.5" font-size="12.5" font-weight="600" fill="#1f2328" text-anchor="start">95</text>
+<text x="24.0" y="283.5" font-size="13" font-weight="700" fill="#1f2328" text-anchor="start">1.8.6, agents declare durations</text>
+<rect x="300.0" y="268.0" width="127.2" height="22.0" rx="2" fill="#bc4c00" fill-opacity="1.0"/>
+<text x="433.2" y="283.5" font-size="12.5" font-weight="600" fill="#1f2328" text-anchor="start">374</text>
+<rect x="690.0" y="268.0" width="119.0" height="22.0" rx="2" fill="#bc4c00" fill-opacity="1.0"/>
+<text x="815.0" y="283.5" font-size="12.5" font-weight="600" fill="#1f2328" text-anchor="start">69</text>
+<text x="24.0" y="368.0" font-size="12.5" font-weight="400" fill="#57606a" text-anchor="start">1.8.6 lets one job of up to 2 min run beside a holder of 30 min or more, but only when both durations are known; the best row assumes every agent declares them.</text>
+<text x="24.0" y="386.0" font-size="12.5" font-weight="400" fill="#57606a" text-anchor="start">Not modelled: the slowdown a side job causes to the holder. Model check, 30 completed jobs under the old rule: 776 min modelled, 764 min recorded.</text>
+</svg>

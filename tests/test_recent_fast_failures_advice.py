@@ -1,4 +1,4 @@
-"""Stream L (audit 02.12, section 8.1 "Advice before a long run"): fast tests that failed full runs in the last
+"""Stream L: fast tests that failed full runs in the last
 24 h are named before a selective run too (--tests, --changed), at most once per session and failure set."""
 
 from datetime import UTC, datetime
