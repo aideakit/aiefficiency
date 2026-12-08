@@ -7,7 +7,9 @@ AIEFFICIENCY is one Python package (`src/aiefficiency`, standard library only) u
 - **Local verification and analytics.** Hooks, receipt matching and speed calculations use deterministic rules over local inputs. AIEFFICIENCY itself calls no model. The Advisor (on by default, `[speed] agent = false` turns it off) is a read-only subagent the session's lead starts in its own client; only `[speed] advisor = "background"` makes AIEFFICIENCY start Claude Code.
 - **Fail open.** Any error inside a hook is logged and the hook exits silently with code 0. A guard armed before the payload is read ends any hook call after 6 s. The agent's command is never rewritten or wrapped.
 - **Only proven outcomes.** A run counts as passed only when the runner's summary or the command's own exit code proves it. Everything else is failed, not proven, interrupted or lost.
-- **A stored result is never passed off as a new run.** A held repeat says when and by whom the result was produced and asks the agent to report it that way.
+- **A stored result is never passed off as a new run.** A reused receipt, the advice on a repeat and a held repeat say when and by whom the result was produced; a held repeat also asks the agent to report it that way.
+- **Advise by default, hold only on request.** Since 1.8.9 the hook only advises on a repeated shell check; it holds one only in a project with `[gate] hold = true`. In the author's measurements holds saved 8.7 minutes in ten days, all in test copies, and each held call costs the agent an extra model turn, so the default no longer stops the agent.
+- **No network in hooks.** Hooks make no network calls. The only automatic network access is the optional release check of the Update Manager: a detached process started from `SessionStart` at most once every 24 hours sends one HTTPS `GET` to GitHub Releases, with no project data. `aieff update check` makes the same request on demand, and `aieff update` downloads a release only on an explicit command.
 - **Hooks run a deployed release.** The repository sources can be edited, or even broken, without affecting running sessions until `deploy`.
 - **Minimal global footprint.** Hook entries in the clients' settings and one managed block in their global instruction files, generated from one source. AIEFFICIENCY never writes Codex trust state and never edits a project's own rules except on an explicit `aieff rules connect`.
 - **Hooks are kept only where data shows a net gain.** For example, hooks after file reads were dropped because identical re-reads were 8 of 8,690 in three weeks of the author's transcripts, while each hook call would have cost about 75 ms.
@@ -24,23 +26,24 @@ AIEFFICIENCY is one Python package (`src/aiefficiency`, standard library only) u
 | Hook launcher `runtime/aieff_hook.py` | The only path written into client settings. It reads `runtime/current`, puts the active release on `sys.path` and runs it. Its text never changes, so Codex approvals survive updates. |
 | CLI launchers `runtime/aieff.py`, `aieff.exe`, `aieff.cmd`, `aieff` | The same for the command line, in forms that work in PowerShell, cmd and Git Bash. `aieff.exe` passes the original command line through unchanged ([Windows launchers](usage.md#windows-launchers)). |
 | Releases `runtime/releases/<version>-<time>-<hash>/` | Copies of the package published by `deploy`. `runtime/current` names the active and the previous release with the state folder each one uses; `rollback` swaps them. A release with a newer database schema gets its own copy of the state, so the previous release can still run on the old one. |
-| State `state/` | `aieff.sqlite3` (WAL mode, short busy timeout), check logs, project lessons, backups, error logs. |
+| State `state/` | `aieff.sqlite3` (WAL mode, short busy timeout), check logs, project lessons, backups, error logs, and `update-state.json`, the shared cache of the release check. |
 | Global lessons `knowledge/lessons.jsonl` | Lessons confirmed for all projects. |
 | Managed rules block `rules/agent_rules_block.md` | Written into `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` by `install`. |
 
-The database records only what AIEFFICIENCY itself observes: verification runs and receipts (`runs`), signals, repeat streaks, per-context counters, per-test results (`tests`, `run_meta`) and hook timings (`perf`). Rows older than the retention period (30 days) are removed by a cleanup that runs at most once a day from `SessionStart`, or by `aieff gc`. Per-test rows of passing tests are kept for 2 days (7 days for slow ones); failures and skips for 30 days; all rows of a test that ever failed are kept.
+The database records only what AIEFFICIENCY itself observes: verification runs and receipts (`runs`), signals, repeat streaks, per-context counters, per-test results (`tests`, `run_meta`), hook and CLI timings (`measurements`; the older `perf` table is still read but no longer written) and, since schema 10 (1.8.9), one row per heavy `aieff run` that decided about the machine slot (`slot_runs`: arrival, start, wait, lane, outcome or bypass reason). Rows older than the retention period (30 days) are removed by a cleanup that runs at most once a day from `SessionStart`, or by `aieff gc`. Per-test rows of passing tests are kept for 2 days (7 days for slow ones); failures and skips for 30 days; all rows of a test that ever failed are kept.
 
 ## What happens on a shell command
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="diagrams/smart-verification-dark.svg">
-  <img alt="Decision flow for a check command: if it is not a check, it runs as usual. If an equal check is running, the agent is pointed to that receipt. If a passing receipt with the same command, folder, inputs and environment still holds, is fresh and took at least 15 seconds, the first repeat is held and the receipt ID returned. Otherwise the check runs and a receipt is recorded; files changing during the run make the receipt name them and it is never reused. Use --force for external state." src="diagrams/smart-verification-light.svg" width="900">
+  <img alt="Decision flow for a check command: if it is not a check, it runs as usual. If an equal check is running, aieff run waits for it (a shell command runs, or is held with [gate] hold = true). If a passing receipt with the same command, folder, inputs and environment still holds, is fresh and took at least 15 seconds, aieff run returns it and the hook gives advice about it; only with [gate] hold = true is the first repeat held. Otherwise the check runs and a receipt is recorded; files changing during the run make the receipt name them and it is never reused. Use --force for external state." src="diagrams/smart-verification-light.svg" width="900">
 </picture>
 
+0. **Screen the text** (`screen.py`, since 1.8.9). A two-stage text screen decides whether a shell event needs the full path. Stage 1 looks for words and word pairs of checks and hook triggers; stage 2 refines those hits with the exact command rules. An ordinary command leaves the hook here, without opening the database or Git; anything the screen cannot read takes the full path. One ordinary call in 50 is timed and recorded.
 1. **Normalise the event** (`events.py`). Claude Code and Codex payloads become one `Event`: client, session, agent, tool kind (shell, wait, read, edit), phase (pre, post, post-failure, session start, compaction, subagent start), command, working folder, output. For Codex, the environment that Codex imposes on every shell command is applied while the event is processed, so the receipt describes the environment the command really ran in.
 2. **Classify the command** (`classify.py`). Is it a verification command? The key drops output windows (`| tail -n N`, `| Select-Object -Last N`, `2>&1`) in their own shell, verbosity flags and known output-only options, and keeps everything else. A check mixed with other steps, a redirected check and a command with `cd` in the middle are not keyed.
 3. **Find the scope** (`roots.py`, `fingerprint.py`). The project root, then a bounded snapshot: with git, HEAD plus the changed, untracked and relevant ignored files (sizes, times and blob ids, so an unchanged file is not read); without git, a folder walk of at most 20,000 files and 1.5 s. The environment signature covers the program, its virtual environment or `node_modules`, sources linked from outside the project and the variables that runner reads.
-4. **Decide** (`detectors.py`). Hold, advise or stay silent. The hold is a `PreToolUse` denial whose reason the model reads; advice is `additionalContext`.
+4. **Decide** (`detectors.py`). Advise, hold (a repeated check only with `[gate] hold = true`; a Python call waiting on an empty standard input always, once) or stay silent. Advice is `additionalContext`; a hold is a `PreToolUse` denial whose reason the model reads.
 5. **Record** (`detectors.py`, `verdict.py`, `results.py`, `signals.py`). After the command: the outcome (only when proven), the snapshot before and after, the output tail and a masked log; per-test results from JUnit or the project's runner receipt; signals for long checks.
 
 `aieff run` (`checkrun.py`) follows the same rules but writes the receipt itself, without a client event: it starts the command in a Windows Job Object with kill-on-close, writes a masked log, judges the outcome, compares the snapshot before and after, and stores the receipt. That is why background checks and checks started from either client are visible to every agent.
@@ -74,9 +77,11 @@ Hooks never start a model. The lead agent starts the Advisor or the Maintainer a
 |---|---|
 | `hook.py` | Hook entry point for both clients; fail-open, 6 s deadline, import-light hot path. |
 | `_record.py`, `_lazy.py` | Keep the hot path import-light: a frozen record class without `dataclasses`, and a module name that is imported on first use. |
+| `screen.py` | The two-stage text screen that lets ordinary shell commands leave the hook without the database or Git. |
+| `stdin_python.py` | Recognises a Python call that would wait until the tool's timeout for a program on an empty standard input on Windows. |
 | `events.py` | Normalises Claude Code and Codex hook payloads into one `Event`. |
 | `classify.py` | Recognises verification commands and builds their keys. |
-| `detectors.py` | Per event: hold a repeat, add advice, or stay silent. |
+| `detectors.py` | Per event: add advice, hold a repeat (with `[gate] hold = true`), or stay silent. |
 | `fingerprint.py` | Bounded snapshots of the working tree and the environment signature of a check. |
 | `roots.py` | Finds the project root of a working folder. |
 | `config.py` | Reads `.aiefficiency.toml`. |
@@ -104,6 +109,8 @@ Hooks never start a model. The lead agent starts the Advisor or the Maintainer a
 | `report.py`, `session_report.py`, `repository_report.py`, `period_summary.py`, `never_run.py` | Read-only reports over the same data. |
 | `attribution.py` | Which client, session and subagent an event or receipt belongs to; `unknown` when it cannot be proven. |
 | `watchdog.py` | Observe-only watchdog of agent processes (Windows). |
+| `value_report.py` | `aieff report --value`: a read-only value summary of recorded hook cost, savings, unknown outcomes, slot runs, errors and context size. |
+| `update_manager.py` | `aieff update` and the release check: the 24-hour background check, the shared cache, the session-start notice, and a verified install with backup and automatic rollback. |
 | `install.py` | Install, check and remove hooks and the rules block; deploy and roll back releases. |
 | `runtime_launch.py`, `runtime_state.py` | Release selection for the launchers; separate state copies for releases with different database schemas. |
 | `paths.py` | Locations of the program, the runtime and the state. |
@@ -116,7 +123,7 @@ These decisions were made from the author's transcripts, A/B rounds and live pro
 - **Exact repeats are rare, waiting is not.** In three weeks of transcripts (540 Claude Code sessions, 147 Codex sessions, 118 thousand tool calls), exact repeats of a check with no edit in between were 5 of 3,976 runs, and 0 across sessions. The main repeated waste was waiting: 31 series of identical waits in Codex. This moved the focus from holds alone to receipts and single waits.
 - **The outcome comes from the summary line, not the exit code.** Agents almost always append `| tail -n N` or `; echo EXIT=$?`, so the exit code the client sees is that of `tail` or `echo`. Trusting it would record false passes; two such false records were observed before the rule was changed.
 - **Output windows are the same check.** In the first A/B round, a developer and a reviewer wrote the same check as `| tail -n 15` and `| tail -20`, and nothing was held. The key now strips such windows (at most four, in their own shell; stripping more was quadratic on long command lines).
-- **A 15-second threshold.** A held call costs the agent an extra model turn (5–8 s plus re-reading context), so short checks are cheaper to repeat.
+- **A 15-second threshold.** A held call costs the agent an extra model turn (5–8 s plus re-reading context), so short checks are cheaper to repeat. The same threshold also limits advice and `aieff run` reuse.
 - **One Claude Code handler per event, without `if` filters.** A live probe showed that Claude Code runs every matching `if` handler as its own process, and all of them for a command it cannot split. With 16 keyword handlers the hook ran 2.3 times per shell command on average (3,918 launches for 1,681 commands in one day); one handler runs exactly once.
 - **The session card shows only what an agent cannot cheaply learn.** The first card included git state and the last log entry; a comparison showed no saved step or second, because agents read them anyway. The default card now holds only the project-rules gap and checks that still hold.
 - **Documents count, logs do not.** A changed document cancels reuse even for a check that does not read documents: an extra run is cheaper than trusting a stale result.

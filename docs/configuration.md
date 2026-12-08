@@ -18,9 +18,12 @@ extra = []                     # substrings that also mark a verification comman
 ignore = []                    # substrings never treated as verification, e.g. ["pytest -m slow"]
 
 [gate]
-rerun = true                   # false: advice only, never hold a repeated check
+rerun = true                   # false: no reuse at all; the hook only advises and `aieff run` always runs the command
+hold = false                   # true: the hook also holds (denies) the first repeat of a shell check that has a reusable
+                               # earlier run or a running same check (needs rerun = true); false (default since 1.8.9):
+                               # the hook adds advice about the earlier run and lets the command run
 max_age_minutes = 360          # how old a passing result may be to be offered instead of a rerun
-min_seconds = 15               # hold only runs that took at least this long (a held call costs a model turn)
+min_seconds = 15               # reuse only runs that took at least this long (a held call costs a model turn)
 
 [fingerprint]
 ignore = ["*.md", "*.markdown", "*.rst", "*.log"]   # changes here do not count as a new state; [] counts everything
@@ -88,7 +91,7 @@ env = []
 
 ### Documents, logs and output folders
 
-`[fingerprint] ignore` lists files whose changes do not make a new project state. Documents still matter: when a document other than a log (`WORKLOG*.md`, `*.log`) changed after a passing run, the hook does not hold the repeat (it only gives advice naming the changed files), and `aieff run` does not return the earlier receipt. Set `ignore = []` to count logs too.
+`[fingerprint] ignore` lists files whose changes do not make a new project state. Documents still matter: when a document other than an agent journal (`WORKLOG*.md`, `night_decisions*.md`, `*journal*.md`, `handoff*.md`, untracked `*.log`; a `*.log` tracked by Git counts as a document) changed after a passing run, the project state differs, so the hook neither advises nor holds and `aieff run` runs the check again. A changed journal does not: a held repeat names the changed journals and says to run again if the check reads them. Set `ignore = []` to count logs too.
 
 An entry ending with a slash, such as `"_build_output/"`, removes that whole folder from the snapshot. Use it for folders a check writes into.
 
@@ -114,7 +117,7 @@ run = "npm test -- {files}"
 
 ### Declaring the inputs of a check
 
-Since 1.5.0 a direct call of a known runner (`python -m pytest`, `python -m unittest`, `pytest`, `uv run pytest`, `cargo test`, `npm test`, `node --test`) is reused without any declaration: its inputs are the project snapshot, its environment signature and a fixed list of variables that runner reads. Set `[checks] default_inputs = false` to hold only declared commands.
+Since 1.5.0 a direct call of a known runner (`python -m pytest`, `python -m unittest`, `pytest`, `uv run pytest`, `cargo test`, `npm test`, `node --test`) is reused without any declaration: its inputs are the project snapshot, its environment signature and a fixed list of variables that runner reads. Set `[checks] default_inputs = false` to reuse only declared commands.
 
 When a check reads more than that, declare its inputs completely. Any `[[checks.inputs]]` entry also turns off the built-in reuse for the project.
 
@@ -164,7 +167,7 @@ The slowdown comparison uses 3–10 comparable passing checks from the preceding
 | Variable | Effect |
 |---|---|
 | `AIEFF_DISABLE=1` | hooks do nothing in this client launch |
-| `AIEFF_MODE=advise` | advice only: repeats are never held, the Codex wait rule is off |
+| `AIEFF_MODE=advise` | advice only: repeated checks are never held, `aieff run` never returns an earlier receipt or joins a running one, the Codex wait rule is off (the one-time hold of a Python call waiting on empty input stays) |
 | `AIEFF_MODE=off` | everything off, card and lessons included |
 | `AIEFF_HOME` | the AIEFFICIENCY folder; set by the launchers, override only for a second, separate installation |
 | `AIEFF_STATE_DIR` | another state folder (database, logs, backups) |
@@ -179,6 +182,7 @@ The slowdown comparison uses 3–10 comparable passing checks from the preceding
 | `AIEFF_SPEED_AGENT=0` | turn off background speed jobs for this process and its children |
 | `AIEFF_BACKUP=0` | turn off automatic daily database backups |
 | `AIEFF_SLEEP_HINT=0` | turn off the reminder about long foreground `sleep` calls |
+| `AIEFF_UPDATE_DISABLE=1` | turn off the automatic 24-hour check for new releases and the session-start notice about them, for this environment; a manual `aieff update check` still works. `aieff update disable` does the same for the whole installation |
 | `AIEFF_TOOLS_ROOT` | optional folder of external helper tools: `agent\test-verdict-cli.cjs` for a stricter test verdict and `ChangeCheck\cli.cjs` for `aieff plan` in Node projects. These tools are not part of this repository; without the variable the built-in logic is used. |
 | `CLAUDE_CONFIG_DIR`, `CODEX_HOME` | where `install`, `uninstall` and `status` look for the clients' settings |
 

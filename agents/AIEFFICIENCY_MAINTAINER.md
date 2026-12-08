@@ -32,7 +32,7 @@ You work only when an agent or the user calls you. Hooks never start agents or m
 2. **Classify by evidence** into one of:
    - an AIEFFICIENCY defect (the code does something its documentation says it does not);
    - configuration (not installed, rules block stale, Codex hook not approved, sandbox without the state folder in its writable roots, project settings);
-   - normal policy behavior (a repeat held on unchanged files, a run below `[gate] min_seconds`, an unrecognized command not held, external state that needs `--force`);
+   - normal policy behavior (a repeat advised on unchanged files, or held there with `[gate] hold = true`, a run below `[gate] min_seconds`, an unrecognized command not held, external state that needs `--force`);
    - a defect of the working project (its own tests or build fail).
 3. **Choose the smallest action.** For a project-specific rule use a scoped `aieff lesson`. Prefer code fixes to new instructions. Reuse existing mechanisms. Verify the changed behavior, and for a detector change include a quiet case where it must not fire.
    - **Class, not case.** Name the defect class (the mechanism, for example "a character the parser mishandles") and list neighbouring cases of that mechanism. Fix the class and test one neighbour besides the reported case. Report each neighbour you leave unfixed.

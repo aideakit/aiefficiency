@@ -1,8 +1,8 @@
 # AIEFFICIENCY
 
-**AI agents should spend their time solving problems, not repeating work that has already been done.**
+**See what your AI agents' checks did, which results still hold for the current files, and keep heavy test runs from fighting over one machine.**
 
-AIEFFICIENCY is a set of local hooks and a command-line tool for Claude Code and Codex. It records every check your agents run as a receipt, lets other agents and later sessions reuse a result that still holds, makes heavy test runs take turns on one machine, and shows where check time goes.
+AIEFFICIENCY is a set of local hooks and a command-line tool for Claude Code and Codex. It records the checks your agents run as receipts that say what ran, on which files and with what outcome; lets other agents and later sessions read a receipt, or reuse it through `aieff run` while its inputs are unchanged; makes heavy test runs take turns on one machine; and reports where check time goes. It promises no time savings: the measured costs and gains, including where it did not help, are under [Performance and benchmarks](#performance-and-benchmarks).
 
 Version 1.9.1 · Windows · Python 3.11+ · standard library only · optional 24h GitHub Releases check, no telemetry · [MIT license](LICENSE)
 
@@ -10,12 +10,12 @@ Version 1.9.1 · Windows · Python 3.11+ · standard library only · optional 24
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/overview-dark.svg">
-  <img alt="An AI agent runs a check. The AIEFFICIENCY hooks either reuse an earlier result whose receipt still holds, or let the check run and record a receipt that other agents and sessions read. The project card comes back at session start; long checks get a speed report and, when needed, an advisor." src="docs/diagrams/overview-light.svg" width="960">
+  <img alt="An AI agent runs a check. Through aieff run, an earlier result whose receipt still holds is reused; a plain shell repeat gets advice about the earlier run and runs (the hook holds it only when a project sets [gate] hold = true). Otherwise the check runs and records a receipt that other agents and sessions read. The project card comes back at session start; long checks get a speed report and, when needed, an advisor." src="docs/diagrams/overview-light.svg" width="960">
 </picture>
 
 ## The problem
 
-Coding agents repeat work, and every repeat costs real minutes:
+Coding agents often cannot see what other agents already checked, and a repeated or contended suite can cost minutes:
 
 - A developer agent runs the 15-minute test suite and it passes. A reviewer agent opens the same branch ten minutes later and runs the same suite again on the same files.
 - Two agents in two projects start their full suites at the same moment. Both compete for the same CPU cores, and both take twice as long.
@@ -28,25 +28,25 @@ Coding agents repeat work, and every repeat costs real minutes:
 AIEFFICIENCY sits between the agent and the shell. It never edits code and never calls a model on its own.
 
 - Every check that goes through it gets a **receipt**: the command, the files and environment it ran on, the outcome and the log.
-- When an agent repeats a check whose receipt still holds, the hook returns the earlier result instead of a second run. A changed file, a changed environment or a deliberate second run always starts a fresh check.
-- Heavy checks queue for a **machine slot**, so two full suites do not slow each other down.
+- When an agent repeats a check through `aieff run` and the receipt still holds, it gets the earlier result instead of a second run. When it types the same check as a plain shell command, the hook by default only adds advice saying when, by whom and with what outcome it already ran, and lets the command run; a project can have the hook hold such a repeat with `[gate] hold = true`. A changed file, a changed environment or a deliberate second run (`aieff run --force`) always starts a fresh check.
+- Heavy checks run through `aieff run` queue for a **machine slot**, so two such full suites do not slow each other down.
 - After long checks it builds a **speed report**: failed and flaky runs, slowdowns, the slowest tests. When a report shows a real loss, it asks the lead agent to start a read-only **Advisor**.
 
 ## With and without AIEFFICIENCY
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/before-after-dark.svg">
-  <img alt="Without AIEFFICIENCY: agent B reruns the same suite on the same files; two heavy suites compete for the CPU; after one failure the whole suite is rerun. With AIEFFICIENCY: agent B gets agent A's receipt with no second run; the two heavy suites queue for the machine slot; only the failed tests are rerun first. Illustrative, not measured." src="docs/diagrams/before-after-light.svg" width="960">
+  <img alt="Without AIEFFICIENCY: agent B reruns the same suite on the same files; two heavy suites compete for the CPU; after one failure the whole suite is rerun. With AIEFFICIENCY: agent B asks aieff run and gets agent A's receipt with no second run; the two heavy suites queue for the machine slot; only the failed tests are rerun first. Illustrative, not measured." src="docs/diagrams/before-after-light.svg" width="960">
 </picture>
 
 | Situation | Without | With |
 |---|---|---|
 | A second agent wants the same passing check | Runs it again | Gets the earlier receipt; `--force` runs it anyway |
-| Two heavy suites start together | Both slow down | One runs, the other waits in a visible queue (`aieff slot`) |
+| Two heavy suites start together through `aieff run` | Both slow down | One runs, the other waits in a visible queue (`aieff slot`) |
 | A check is already running | A second copy starts | `aieff run` waits for the running one |
 | Files change while a check runs | The result looks valid | The receipt is marked `STALE` |
 | A context is compacted | Earlier checks are forgotten | A short card names the checks that still apply |
-| A test fails now and then | Each failure looks new | The speed report proves the test flaky and counts its cost |
+| A test fails now and then | Each failure looks new | The speed report shows the test failing and passing on the same code and counts the time those failures cost |
 
 The picture is illustrative. Measured numbers, including where AIEFFICIENCY did not help, are under [Performance and benchmarks](#performance-and-benchmarks).
 
@@ -56,30 +56,31 @@ The picture is illustrative. Measured numbers, including where AIEFFICIENCY did 
 
 | Feature | What it does | How it runs |
 |---|---|---|
-| Smart verification reuse | Holds the first repeat of a check that passed in the last 6 hours, took 15 s or more and ran on the same command, folder, files and environment; returns the earlier receipt instead | Automatic |
+| Smart verification reuse | For a check that passed in the last 6 hours, took 15 s or more and ran on the same command, folder, files and environment: `aieff run` returns the earlier receipt; the same command typed in the shell gets advice about that run (held only with `[gate] hold = true`) | Advice automatic; reuse through `aieff run` |
 | Shared verification receipts | `aieff run` records each check; `aieff result` and `aieff wait` let any agent or session read it, or wait for a running one instead of starting a copy | Automatic for checks run through `aieff run`; the installed rules tell agents to use it |
 | Machine resource coordination | One heavy check runs at a time; a light full check (median under 60 s) skips the queue; a short job may run beside a long one; a job waiting 20 min is served first | Automatic for `aieff run` checks; `aieff slot` shows the queue |
 | Intelligent check scheduling | `aieff plan` lists targeted tests for the changed files with a reason for each, says when the full suite is due and which files no test covers | On request |
 | Project change detection | Compares git state, file contents and environment before, during and after a check; build output folders by metadata; a check's own writes are ignored | Automatic |
 | Verification result validation | Reads the runner's own summary and JUnit results, not only the exit code; names the state in words (`PASSED`, `FAILED`, `STALE`, `RUNNING`, `QUEUED`, ...) | Automatic |
 | Performance analysis | Speed report after long checks: red runs, flaky tests, slowdowns under load, slowest tests, a worker replay; `aieff report --compare N M` | Automatic after long checks; reports on request |
+| Value summary | `aieff report --value [--days N]` sums what is already recorded: hook cost by layer, estimated savings, checks with an unknown outcome, machine-slot runs, error rates and the size of the context AIEFFICIENCY adds | On request |
 | Time-loss detection | `aieff report --losses` reads local client transcripts and lists waits, repeats and other lost time | On request |
 | Advisor | A read-only agent that studies a series of long checks and returns up to five ranked, measured proposals | Lead agent |
 | Maintainer | An agent that takes one confirmed AIEFFICIENCY defect, reproduces it and fixes it with a test in your clone | Lead agent ([profiles](agents/README.md) are copied once by hand) |
 | Session continuity | At session start and after a compaction, a short card brings back the checks that still apply and the ones still running | Automatic |
 | Project lessons | Confirmed lessons (`aieff lesson add`) are shown to agents at session start | Shown automatically; added on request |
-| Local storage | One SQLite database and plain log files in the install folder; nothing leaves the machine | Automatic |
+| Local storage | One SQLite database and plain log files in the install folder; no project data leaves the machine | Automatic |
 | Safe installation, updates, rollback | `aieff update` checks official GitHub Releases (at most once per 24 h, async) and installs verified updates after explicit user confirmation; `install --dry-run` shows every change; each edited file is backed up first; `deploy` and `rollback` switch releases; `uninstall` removes only AIEFFICIENCY's entries | Async check on session start; install on explicit user command |
 
 ## How it works
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/smart-verification-dark.svg">
-  <img alt="A check command reaches the hook. If a passing receipt for the same inputs still holds, the repeat is held and the earlier result returned. If the same check is running, the agent is pointed to that receipt. Otherwise the check runs, is recorded, and its receipt stops being reusable when files or environment change or it grows too old." src="docs/diagrams/smart-verification-light.svg" width="960">
+  <img alt="A check command reaches the hook. If a passing receipt for the same inputs still holds, aieff run returns it and the hook adds advice about it; the hook holds the repeat only when a project sets [gate] hold = true. If the same check is running, aieff run waits for it. Otherwise the check runs, is recorded, and its receipt stops being reusable when files or environment change or it grows too old." src="docs/diagrams/smart-verification-light.svg" width="960">
 </picture>
 
 1. `install` adds hooks to Claude Code and Codex and a short rules block to their `CLAUDE.md` and `AGENTS.md`.
-2. Before each shell command, a hook checks whether the command is a check that already has a valid receipt. After it, the hook records the outcome. Ordinary commands pass through untouched. A hook that fails for its own reasons exits silently and never blocks the agent.
+2. Before each shell command, a hook checks whether the command is a check that already has a valid receipt and, if so, tells the agent when and with what outcome it ran; by default it does not stop the command. After it, the hook records the outcome. Ordinary commands are recognised from their text and pass through without opening Git, and without the database except for a timing sample of one call in 50. A hook that fails for its own reasons exits silently and never blocks the agent.
 3. Checks run through `aieff run` get a full receipt with the exact exit code, the runner's summary and the files they ran on. Heavy ones take the machine slot.
 4. Long checks get a speed report. When it shows an unexpected failure or a real slowdown, the lead agent sees one request line and decides whether to start the Advisor.
 
@@ -92,11 +93,12 @@ More: [architecture](docs/architecture.md), [Advisor workflow](docs/diagrams/adv
 
 ## Performance and benchmarks
 
-All figures come from one Windows 11 machine with several Claude Code and Codex agents working at once, between 26 November and 6 December 2026. Each is labelled measured, simulation or estimate. Sums of waiting cover all agents on the machine, not the time one person waited.
+All figures come from one Windows 11 machine where several Claude Code and Codex agents worked at once, between 26 November and 8 December 2026; the hook benches ran on the same machine with release copies side by side, at rest unless noted. Each figure is labelled measured, simulation or estimate. Sums of waiting cover all agents on the machine, not the time one person waited.
 
 | What | Result | Kind |
 |---|---|---|
-| Hook cost of one ordinary shell command | 158 ms (call before + call after, medians, n = 20) | Measured |
+| Hook cost of one ordinary shell command, release 1.8.9 | 87 ms, against 169 ms for 1.8.8 in the same bench (call before + call after, medians, n = 20, 8 Dec); 94 ms with eight CPU-bound processes running | Measured |
+| Same, release 1.8.7, in an earlier bench with other commands (6 Dec) | 158 ms; not comparable with the 8 Dec bench | Measured |
 | Time spent inside hooks in 9.8 days | at least 199.8 min in 100,780 calls | Measured |
 | Check time saved by held repeats in the same days | 8.7 min, all in test and demo copies; none in real projects | Estimate |
 | Machine-slot queue, 33 heavy jobs of one day | total wait 942 → 374 min, longest wait 122 → 69 min | Simulation |
@@ -108,7 +110,7 @@ All figures come from one Windows 11 machine with several Claude Code and Codex 
   <img alt="Simulation on 33 recorded heavy jobs of 6 Dec 2026. Total wait summed over all jobs: rule before 1.8.6 942 min, plain first-come first-served 885 min, 1.8.6 with durations from history only 764 min, 1.8.6 with declared durations 374 min. Longest wait of one job: 122, 95, 95 and 69 min." src="docs/benchmarks/queue-replay-light.svg" width="960">
 </picture>
 
-The honest reading: on that machine the hooks cost more time than held repeats saved, because agents in real work mostly asked for fresh runs. The value so far came from the queue, the receipts and the reports, and the queue gain is a replay, not yet measured in use. Full tables, charts, raw anonymised data and the method are in [docs/benchmarks](docs/benchmarks/README.md).
+The honest reading: on that machine the hooks cost more time than held repeats saved, because agents in real work mostly asked for fresh runs. The value so far came from the queue, the receipts and the reports, and the queue gain is a replay, not yet measured in use. That is why, since 1.8.9, the hook only advises on a repeat by default and ordinary commands take a faster path through the hook. Full tables, charts, raw anonymised data and the method are in [docs/benchmarks](docs/benchmarks/README.md).
 
 ## Quick start
 
@@ -176,7 +178,7 @@ See [SECURITY.md](SECURITY.md) for what is read and written and how to report a 
 - Tested on Windows only. Linux and macOS are not verified.
 - Hooks are installed for Claude Code and Codex only.
 - A result is reused only when AIEFFICIENCY can see that nothing changed. Databases, network services and some environment changes are invisible to it: use `aieff run --force` for checks that depend on them.
-- It does little for suites under 15 seconds: repeating them is cheaper than holding them.
+- It does little for suites under 15 seconds: runs shorter than `[gate] min_seconds` (15 s) are never reused or held, because a held call costs the agent an extra model turn.
 - The machine slot coordinates only checks that go through `aieff run`. A direct shell run bypasses it.
-- Each hook call starts a Python process, about 70 to 90 ms per call on the test machine. With few repeated checks, that cost is larger than the saving.
+- Each hook call starts a Python process. Since 1.8.9 a call around an ordinary command takes about 43 to 49 ms on the test machine (idle or loaded), and one around a check about 270 to 410 ms. With few repeated checks, that cost is larger than the saving.
 - Savings from fixing flaky tests or following Advisor proposals are not measured.

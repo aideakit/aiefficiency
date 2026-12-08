@@ -8,8 +8,8 @@ digraph "Without and with AIEFFICIENCY" {
 
   subgraph cluster_with {
     label="With AIEFFICIENCY"; labeljust=l; style="rounded,dashed"; color="@BLUE@"; margin=14;
-    a1 [label="Agent A runs the full suite\nreceipt recorded", color="@BLUE@", penwidth=2];
-    a2 [label="Agent B gets the receipt\nno second run", color="@GREEN@", penwidth=2];
+    a1 [label="Agent A runs the full suite\nwith aieff run, receipt recorded", color="@BLUE@", penwidth=2];
+    a2 [label="Agent B asks aieff run\ngets the receipt, no second run", color="@GREEN@", penwidth=2];
     a3 [label="Two agents request\nheavy suites"];
     a4 [label="They queue for the machine slot\nand run one after another", color="@ORANGE@", penwidth=2];
     a5 [label="One test fails"];

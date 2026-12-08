@@ -6,6 +6,8 @@ Versions use `x.y.n` with `n` from 0 to 9.
 
 This release follows 1.8.8 on GitHub and includes the fast-path optimizations and value summary of 1.8.9–1.9.0 plus the new Update Manager.
 
+**Behavior change for 1.8.8 users:** the hook no longer holds a repeated shell check by default. It adds advice about the earlier passing run (when, by whom, how long, outcome) and lets the command run; a shell repeat of a check that is still running is no longer stopped either. To keep the 1.8.8 hold, set `[gate] hold = true` in `.aiefficiency.toml`. `aieff run` reuses and joins receipts as before.
+
 **Update Manager (1.9.1)**
 
 - **Automatic public release checks:** checks official GitHub Releases (`aideakit/aiefficiency`) asynchronously at most once every 24 hours per installation via a detached background process triggered on `SessionStart`. Never blocks ordinary hooks or runs synchronous network calls in hooks; uses one shared local cache (`state/update-state.json`) across Claude Code, Codex, projects, and subagents, with file locking to prevent concurrent duplicate requests and full offline / rate-limit handling.

@@ -23,12 +23,12 @@ The hooks are global: they work in every project and folder, with or without git
 
 | Event | Matcher | Timeout | What the hook does |
 |---|---|---|---|
-| `PreToolUse` | `Bash\|PowerShell` | 15 s | Decides whether the command is a check and whether an equal check already passed on the same files and environment. Holds the first such repeat (`permissionDecision: deny` with the earlier result); otherwise may add one line of advice. |
+| `PreToolUse` | `Bash\|PowerShell` | 15 s | Decides whether the command is a check and whether an equal check already passed on the same files and environment. By default adds one line of advice about the earlier run (when, by whom, how long, outcome) and lets the command run; with `[gate] hold = true` in a project it holds the first such repeat (`permissionDecision: deny` with the earlier result). Always holds once a Python call that would wait for a program on an empty standard input until the tool timeout; the same call again runs. Ordinary commands are recognised from their text and exit without opening Git, and without the database except for a timing sample of one call in 50. |
 | `PreToolUse` | `Agent\|Task` | 10 s | Before a subagent starts: if its brief names a check that already has a receipt, tells the lead agent the receipt number and outcome. Never denies. |
 | `PostToolUse` | `Bash\|PowerShell` | 15 s | Records the outcome of a check, reads per-test results, adds post-check signals (shared cause, flaky test). |
 | `PostToolUseFailure` | `Bash\|PowerShell` | 15 s | The same for a command that exited with a non-zero code. |
-| `SessionStart` | (all) | 10 s | The session-start card and confirmed lessons; also runs after context compaction and on resume. Runs the daily database cleanup. |
-| `PreCompact` | (all) | 10 s | Starts a new context count: repeated-output streaks start over after compaction, because the agent no longer has the earlier output. |
+| `SessionStart` | (all) | 10 s | The session-start card and confirmed lessons; also runs after context compaction and on resume. Runs the daily database cleanup. Since 1.9.1 also starts the background release check at most once every 24 hours and shows the user a notice once per new release (see below). |
+| `PreCompact` | (all) | 10 s | Starts a new context count after compaction, because the agent no longer has the earlier output. |
 | `SubagentStart` | (all) | 10 s | Tells a subagent which checks hold for the current files and which are running now, plus applicable lessons. |
 
 Each group has exactly one handler and no `if` filter, so every shell command starts the hook once before and once after it. (Claude Code runs every matching `if` handler as its own process, and all of them for a command it cannot split, such as one with `$(...)` or a `for` loop; earlier versions with keyword filters launched the hook 2.3 times per command on average.) Hooks after `Read` and `Edit` are not installed: in three weeks of the author's transcripts, identical re-reads were 8 of 8,690.
@@ -123,7 +123,7 @@ Codex does not run a new or changed hook until you approve it. AIEFFICIENCY neve
 
 `trust_entry: true` only means an approval record exists; it does not prove the record matches the current hook definition. If Codex shows "Hooks need review" again, approve again. Until the hooks are approved, Codex works as before, only without AIEFFICIENCY.
 
-To confirm the hooks work, run a check of at least 15 s twice in a new Codex session without changing anything (for example `python -m unittest discover -s tests -v` with a `yield_time_ms` of at least 60000). The second run should be held with an `[AIEFFICIENCY]` message carrying the first result; asking for it a third time runs it. `aieff report` then shows the held repeat.
+To confirm the hooks work, run a check of at least 15 s twice in a new Codex session without changing anything (for example `python -m unittest discover -s tests -v` with a `yield_time_ms` of at least 60000). The second run should carry an `[AIEFFICIENCY]` message about the first run (when, how long, outcome). In a project with `[gate] hold = true` the second run is held instead, and asking for it a third time runs it. `aieff report` then shows the advice or the held repeat.
 
 ## Codex sandbox
 
@@ -146,7 +146,7 @@ From inside the sandbox a Codex agent cannot open a runner process started outsi
 - A hard deadline of 6 s ends any hook call, whatever it is doing. The database runs in WAL mode with autocommit, so an interrupted write leaves no partial commit.
 - If the launcher itself cannot start a release, the hook also exits silently and leaves at most one line a minute in `state\launcher-errors.log`; `aieff status` shows the last lines.
 - Command text and output are masked for common secret forms (tokens, keys, passwords, credentials in URLs) before they are stored.
-- Cost: one launch before and one after each shell command. On the author's machine the time inside the hook was about 71 ms after a command, plus Python start-up (about 25 ms on an idle machine, 130–170 ms under full CPU load); the whole launch was 200–250 ms before and about 290 ms after a command. A check command in a git project adds 30–50 ms for the project snapshot. Release 1.5.6 made the hook after an ordinary command 25–29 ms faster and the hook before it 14 ms faster than 1.5.5 by not importing modules those calls never use (paired bench, see the changelog). `aieff report` shows the measured cost on your machine.
+- Cost: one launch before and one after each shell command. Since 1.8.9 a two-stage text screen lets an ordinary command leave the hook without opening the database, Git or heavy modules; its cost is sampled, one call in 50. In a paired bench on the author's machine (8 Dec 2026, n = 20, medians) the launch around an ordinary command took 42.5 ms before and 44.9 ms after it, 87 ms together against 169 ms in 1.8.8; with eight CPU-bound processes running, 48.6 and 45.8 ms. A check command still takes the full path: about 270 ms before and 360 ms after it on the idle machine, including the project snapshot. `aieff report` and `aieff report --value` show the measured cost on your machine.
 
 ## Diagnostics
 
@@ -156,6 +156,7 @@ From inside the sandbox a Codex agent cannot open a runner process started outsi
 | `python -I -B bin\aieff.py doctor` | a self-test of the hook process on simulated events in a temporary folder; your data is not touched |
 | `aieff report` | the last 7 days: checks, held repeats, accepted and repeated holds, estimated time saved, hook cost |
 | `aieff report --project <folder> --days 30 --json` | the same for one project and period, as JSON |
+| `aieff report --value [--days 14]` | hook cost by layer, estimated savings, checks with an unknown outcome, machine-slot runs, error rates, size of the rules block and the card |
 
 Set `AIEFF_DEBUG_PAYLOAD=1` in a client's environment to append the shape of each hook payload (keys and types, no values) to `state\payload-shapes.jsonl`, up to 1 MB. This helps when a client update changes its event format.
 
@@ -165,7 +166,9 @@ Set `AIEFF_DEBUG_PAYLOAD=1` in a client's environment to append the shape of eac
 |---|---|
 | Everything, for all sessions, without editing settings | `aieff disable` (creates `state\DISABLED`); `aieff enable` to resume |
 | One client launch | `AIEFF_DISABLE=1` in that client's environment |
-| Advice only, never hold a repeat | `AIEFF_MODE=advise`, or `[gate] rerun = false` in a project |
+| Let the hook hold a repeated check (off by default since 1.8.9) | `[gate] hold = true` in a project |
+| No reuse at all: advice only, and `aieff run` always runs | `AIEFF_MODE=advise`, or `[gate] rerun = false` in a project |
+| Automatic update checks | `aieff update disable`, or `AIEFF_UPDATE_DISABLE=1` |
 | Everything, through the environment | `AIEFF_MODE=off` |
 | One project | `enabled = false` in its `.aiefficiency.toml` (also hides lessons) |
 | Only the session-start card | `[startup] state_card = false` |

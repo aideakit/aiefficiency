@@ -6,8 +6,9 @@ digraph "AIEFFICIENCY overview" {
   edge  [color="@EDGE@", fontname="Segoe UI", fontsize=13, fontcolor="@TEXT@", penwidth=1.3, arrowsize=0.8];
 
   agent   [label="AI agent\nClaude Code or Codex"];
-  hooks   [label="AIEFFICIENCY hooks", color="@BLUE@", penwidth=2];
-  reuse   [label="Reuse the earlier result\nreceipt ID, no rerun", color="@GREEN@", penwidth=2];
+  hooks   [label="AIEFFICIENCY\nhooks and aieff run", color="@BLUE@", penwidth=2];
+  reuse   [label="aieff run reuses the earlier result\nreceipt ID, no rerun", color="@GREEN@", penwidth=2];
+  advice  [label="Plain shell repeat: advice\nabout the earlier run, the check runs\n(held only with [gate] hold = true)", color="@ORANGE@", penwidth=2];
   run     [label="Check runs as usual"];
   receipt [label="Receipt recorded\nresult, inputs, log", color="@BLUE@", penwidth=2];
   others  [label="Other agents and sessions\nread the same receipt", color="@GREEN@", penwidth=2];
@@ -15,11 +16,13 @@ digraph "AIEFFICIENCY overview" {
   speed   [label="Speed report and advisor\nafter long checks", color="@ORANGE@", penwidth=2];
 
   agent -> hooks [label="runs a check"];
-  hooks -> reuse [label="same inputs,\nreceipt still holds"];
+  hooks -> reuse [label="same inputs,\nthrough aieff run"];
+  hooks -> advice [label="same inputs,\nshell command"];
+  advice -> run;
   hooks -> run [label="no valid receipt"];
   run -> receipt;
   receipt -> others;
   receipt -> speed [label="long check"];
   hooks -> card [label="session start", style=dashed];
-  { rank=same; reuse; run; }
+  { rank=same; reuse; advice; run; }
 }

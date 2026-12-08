@@ -1,4 +1,4 @@
-// How a check command is held, pointed to a running receipt, or run and recorded.
+// How a check command is reused or advised (held only with [gate] hold = true), joined to a running receipt, or run and recorded.
 digraph "Smart verification" {
   graph [rankdir=TB, bgcolor="transparent", fontname="Segoe UI", fontcolor="@TEXT@", pad=0.25, nodesep=0.45, ranksep=0.45];
   node  [shape=box, style="rounded,filled", fontname="Segoe UI", fontsize=14, fontcolor="@TEXT@", color="@EDGE@",
@@ -10,10 +10,10 @@ digraph "Smart verification" {
   normal  [label="Runs normally"];
   snap    [label="Snapshot the inputs\nGit file IDs, declared files,\nrunner environment variables", color="@BLUE@", penwidth=2];
   passed  [label="Passed before\non these inputs?", shape=diamond, style=filled, margin="0.05,0.05"];
-  hold    [label="Held: the agent gets\nthe receipt ID and result", color="@GREEN@", penwidth=2];
-  fresh   [label="Fresh result needed?\nrepeat the command, or\naieff run --force\n(database, network, service)", color="@ORANGE@", penwidth=2];
+  hold    [label="aieff run: returns the receipt\nshell command: advice about it,\nthe command runs\n([gate] hold = true: held instead)", color="@GREEN@", penwidth=2];
+  fresh   [label="Fresh result needed?\naieff run --force, or after\na hold the same command again\n(database, network, service)", color="@ORANGE@", penwidth=2];
   running [label="Same check\nrunning now?", shape=diamond, style=filled, margin="0.05,0.05"];
-  wait    [label="Pointed to the\nrunning receipt", color="@ORANGE@", penwidth=2];
+  wait    [label="aieff run waits for\nthe running receipt\n(shell command: runs;\nheld with [gate] hold = true)", color="@ORANGE@", penwidth=2];
   run     [label="Run and record a receipt", color="@BLUE@", penwidth=2];
   changed [label="Inputs changed\nduring the run?", shape=diamond, style=filled, margin="0.05,0.05"];
   named   [label="Receipt names the changed files;\nnot reusable", color="@RED@", penwidth=2];
@@ -25,7 +25,7 @@ digraph "Smart verification" {
   snap -> passed;
   passed -> hold [label="yes\n(defaults: within 6 h,\nran 15 s or longer)"];
   passed -> running [label="no"];
-  hold -> fresh [style=dashed, label="still want a run"];
+  hold -> fresh [style=dashed, label="still want\na fresh result"];
   fresh -> run [style=dashed];
   running -> wait [label="yes"];
   running -> run [label="no"];

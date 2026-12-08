@@ -65,7 +65,7 @@ paths = ["src/api/**", "tests/api/**"]
 run = "python -m pytest -q tests/api --junitxml=.check-results/api.xml"
 
 [gate]
-rerun = false
+hold = false
 
 [fingerprint]
 ignore = ["*.md", "*.markdown", "*.rst", "*.log", ".check-results/"]
@@ -75,7 +75,7 @@ report = true
 agent = true
 ```
 
-`[checks] full` identifies your complete check. `full_when` tells `aieff plan` when to suggest it. Each `[[checks.rule]]` maps changed paths to a focused check. With `[gate] rerun = false` you can observe the advice while repeated commands continue to run. Change it to `true` to let a hook hold the first eligible repeat of a matching passing check.
+`[checks] full` identifies your complete check. `full_when` tells `aieff plan` when to suggest it. Each `[[checks.rule]]` maps changed paths to a focused check. With `[gate] hold = false` (the default since 1.8.9; written out here only to show the key) a repeated shell command gets advice about the earlier run and still runs, while `aieff run` returns a receipt that still holds. Change it to `true` to let the hook hold the first eligible repeat of a matching passing check. `[gate] rerun = false` turns reuse off altogether, `aieff run` included.
 
 The `[fingerprint] ignore` list preserves the default exclusions and adds `.check-results/`. AIEFFICIENCY can recognize a newly created Git-ignored report as output from the check. The directory exclusion also keeps later overwrites of these reports from invalidating a receipt. Keep check inputs, such as data and fixture files, outside this directory.
 

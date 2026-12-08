@@ -79,7 +79,7 @@ options:
                         the slot's queue and, when short ([slot] side_max_s), makes the check eligible for
                         the side lane
   --input PATH          a file or folder the check reads that the project snapshot does not cover (an
-                        ignored Artifacts/ or Temp/ folder, a stand outside the project); repeatable. Its
+                        ignored Artifacts/ or Temp/ folder, a fixture outside the project); repeatable. Its
                         content is hashed (SHA-256) into the receipt, so reuse and validity are known
                         without taking the whole folder in
   --progress-file PATH  a file the check writes progress to; `aieff result` and `aieff wait` show its last
@@ -157,7 +157,7 @@ options:
 ```text
 usage: aieff report [-h] [--days DAYS] [--project PROJECT] [--json] [--repository] [--project-receipts]
                     [--summary] [--from FROM_DATE] [--to TO_DATE] [--durations] [--run RUN] [--speed]
-                    [--never-run] [--losses] [--top TOP] [--session SESSION | --current]
+                    [--never-run] [--value] [--losses] [--top TOP] [--session SESSION | --current]
                     [--client {claude,codex}] [--compare ID [ID ...]]
 
 options:
@@ -179,6 +179,9 @@ options:
                         workers, what-ifs, noise
   --never-run           tests no check in the worktrees of this Git repository executed in --days (only
                         skipped), grouped by the JUnit skip reason, platform skips apart
+  --value               value summary from already-recorded data: hook cost layers, per-1000-cmd estimate,
+                        savings, unknown outcomes, slot_runs, reliability/10k, rules & card sizes, split
+                        into work projects, AIEFFICIENCY itself and test or demo copies (default --days 14)
   --losses              where the agents of this project lost time (read-only, from transcripts, receipts
                         and the database): proven losses apart from possible ones; --session ID[,ID] narrows
                         to those sessions and the sessions they started; window --days (default 1) or
@@ -351,7 +354,7 @@ options:
 
 ```text
 usage: aieff install [-h] [--client {claude,codex,all}] [--no-rules] [--dry-run] [--codex-wait]
-                     [--no-codex-wait]
+                     [--no-codex-wait] [--rules-only]
 
 options:
   -h, --help            show this help message and exit
@@ -360,6 +363,8 @@ options:
   --dry-run
   --codex-wait          add the Codex wait_agent hook (a new hook: approve it once in Codex /hooks)
   --no-codex-wait       remove the Codex wait_agent hook (default: keep what is installed)
+  --rules-only          update only existing managed rules blocks in client files (never touches hooks or
+                        runtime)
 ```
 
 ### aieff uninstall

@@ -16,7 +16,7 @@ digraph "AIEFFICIENCY architecture" {
 
   subgraph cluster_runtime {
     label="Deployed runtime (Python standard library)"; labeljust=r; labelloc=b; style="rounded,dashed"; color="@BLUE@"; margin=14;
-    cli     [label="aieff CLI\nrun · result · wait · slot · report", color="@BLUE@", penwidth=2];
+    cli     [label="aieff CLI\nrun · result · wait · slot · report · update", color="@BLUE@", penwidth=2];
     h_pre   [label="PreToolUse\nshell command, agent launch¹", color="@BLUE@", penwidth=2];
     h_post  [label="PostToolUse\nPostToolUseFailure¹", color="@BLUE@", penwidth=2];
     h_start [label="SessionStart · PreCompact\nSubagentStart¹", color="@BLUE@", penwidth=2];
@@ -28,7 +28,7 @@ digraph "AIEFFICIENCY architecture" {
     db      [label="Local SQLite state\nreceipts, signals, test results", shape=cylinder, style=filled, color="@BLUE@", penwidth=2];
   }
 
-  note [label="¹ Claude Code only. Codex hooks: PreToolUse, PostToolUse, SessionStart, PreCompact.\nHooks never start agents: the lead starts the advisor and the maintainer.",
+  note [label="¹ Claude Code only. Codex hooks: PreToolUse, PostToolUse, SessionStart, PreCompact.\nShell hooks pass a text screen first: an ordinary command leaves before Git or the database is opened (1 call in 50 is timed).\nHooks never start agents: the lead starts the advisor and the maintainer.",
         shape=plaintext, style="", fontsize=13];
 
   agent -> cli [label="shell: aieff …"];

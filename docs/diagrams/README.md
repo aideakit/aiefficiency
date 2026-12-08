@@ -7,10 +7,10 @@ outside party.
 
 | Diagram | What it shows |
 |---|---|
-| `overview` | An agent runs a check. The hooks either reuse an earlier result that still holds or let the check run and record a receipt that other agents can read. Also shows the project card at session start and the speed report after long checks. |
+| `overview` | An agent runs a check. `aieff run` reuses an earlier result that still holds; a plain shell repeat gets advice about it (held only with `[gate] hold = true`); otherwise the check runs and records a receipt that other agents can read. Also shows the project card at session start and the speed report after long checks. |
 | `before-after` | Three situations with and without AIEFFICIENCY: a repeated full suite, two heavy suites at once, and a red run. Illustrative only, with no measurements. |
 | `architecture` | Hook entry points for Claude Code and Codex, the `aieff` CLI, the core modules, local SQLite state, and the two specialised agents that the lead starts. |
-| `smart-verification` | How a check command is held, pointed to a running receipt, or run and recorded, and when a receipt stops being reusable. |
+| `smart-verification` | How a check command is reused or advised (held only with `[gate] hold = true`), joined to a running receipt, or run and recorded, and when a receipt stops being reusable. |
 | `machine-scheduling` | The machine slot: which checks take it, the light full-check bypass, queue order and aging, the side lane for short checks, and `aieff slot`. |
 | `advisor-workflow` | After a long check: the speed report, the request for a read-only advisor, and how its answer is recorded and acted on. |
 | `maintainer-workflow` | How the maintainer agent handles one confirmed case, from reproduction and classification to a tested fix handed back for merge. |

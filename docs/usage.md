@@ -70,14 +70,14 @@ Exit codes of `aieff result` and `aieff wait`: 0 passed (and not known to be sta
 
 ### When an earlier receipt is reused
 
-`aieff run` returns the earlier receipt without running the command again, and the hook holds a repeat of the same command, when all of these are true:
+`aieff run` returns the earlier receipt without running the command again when all of these are true. For the same command typed as a plain shell command, the hook by default adds advice saying when, by whom and with what outcome that check ran, and lets the command run; it holds the repeat instead only in a project with `[gate] hold = true`.
 
 - it is the same check (see below) in the same folder;
 - the project snapshot is the same: git HEAD plus the state of changed, untracked and relevant ignored files, or a bounded folder scan without git;
 - the environment signature is the same;
-- the earlier run passed and took at least `[gate] min_seconds` (15 s; a held call costs the agent an extra model turn, so shorter checks are cheaper to repeat);
+- the earlier run passed and took at least `[gate] min_seconds` (15 s; shorter checks are cheap to repeat, and a held call would cost the agent an extra model turn);
 - it is not older than `[gate] max_age_minutes` (360);
-- no document other than a log changed since (a changed `README.md` cancels reuse even for a check that does not read it; changes of `WORKLOG*.md` and `*.log` do not).
+- no document other than a log changed since (a changed `README.md` cancels reuse even for a check that does not read it; changes of agent journals do not: `WORKLOG*.md`, `night_decisions*.md`, `*journal*.md`, `handoff*.md`, and untracked `*.log`).
 
 When the same check is already running, `aieff run` does not start a second copy; it waits for the running one. A fresher applicable failure always requires a new run.
 
@@ -91,7 +91,7 @@ When the same check is already running, `aieff run` does not start a second copy
 
 | | `aieff run --force -- <command>` | The same raw command again |
 |---|---|---|
-| When it runs | At once, for any agent, even while the same check runs. | The first call is held (one model turn, no run). The next identical call by the same agent within 30 minutes runs, and that agent is not held again on this state. Another agent or session is held again. |
+| When it runs | At once, for any agent, even while the same check runs. | At once, with advice about the earlier run. With `[gate] hold = true`: the first call is held (one model turn, no run); the next identical call by the same agent within 30 minutes runs, and that agent is not held again on this state; another agent or session is held again. |
 | Result | A new receipt with its own outcome and log; it replaces the old one for everyone. | A hook record; in Codex the outcome comes only from the runner's final line. |
 | Use it for | A flaky test, or changes the snapshot cannot see: environment variables, network, a database, an external service, packages outside `.venv` and `node_modules`. | Short commands, or a client without `aieff`. |
 
@@ -109,7 +109,7 @@ The `.venv` and `node_modules` folders are not part of the project snapshot. Ins
 
 Lock files (`uv.lock`, `package-lock.json`) are part of the ordinary snapshot. `.env`, `.env.local`, `.env.test` and `.env.development` in the project root are included even when git ignores them.
 
-When a check depends on things neither the snapshot nor the signature sees, a project can declare its inputs completely; see [configuration.md](configuration.md#declaring-the-inputs-of-a-check). To switch the built-in reuse off and hold only declared commands, set `[checks] default_inputs = false`.
+When a check depends on things neither the snapshot nor the signature sees, a project can declare its inputs completely; see [configuration.md](configuration.md#declaring-the-inputs-of-a-check). To switch the built-in reuse off and reuse only declared commands, set `[checks] default_inputs = false`.
 
 ### Process trees and logs
 
@@ -211,6 +211,7 @@ aieff context --query "<words or lesson id>" [--role main|subagent]           # 
 | Command | What it shows |
 |---|---|
 | `aieff report [--days 7] [--project <folder>] [--json]` | checks, held repeats, accepted and repeated holds, estimated time saved, hook cost |
+| `aieff report --value [--days 14]` | value summary from recorded data: hook cost by layer and per 1,000 commands, estimated savings, checks with an unknown outcome, machine-slot runs, errors per 10,000 calls, size of the rules block and the card |
 | `aieff report --repository` | activity across all worktrees of one git repository |
 | `aieff report --summary [--from <date>] [--to <date>]` | compact repository totals over a period |
 | `aieff report --session <id> --client claude\|codex [--compare <id>]` | one session: tool calls, receipts, waits, repeated failures and alternating checks, with attribution marked `unknown` where it cannot be proven |
