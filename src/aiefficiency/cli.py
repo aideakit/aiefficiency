@@ -1148,9 +1148,9 @@ def main(argv: list[str]) -> int:
                    help="tests no check in the worktrees of this Git repository executed in --days (only skipped), "
                         "grouped by the JUnit skip reason, platform skips apart")
     s.add_argument("--value", action="store_true",
-                   help="value summary from already-recorded data (Plan v3 2.1): hook cost layers, per-1000-cmd "
+                   help="value summary from already-recorded data: hook cost layers, per-1000-cmd "
                         "estimate, savings, unknown outcomes, slot_runs, reliability/10k, rules & card sizes, "
-                        "split by work projects / AIEFFICIENCY / stands (default --days 14)")
+                        "split into work projects, AIEFFICIENCY itself and test or demo copies (default --days 14)")
     s.add_argument("--losses", action="store_true",
                    help="where the agents of this project lost time (read-only, from transcripts, receipts and the "
                         "database): proven losses apart from possible ones; --session ID[,ID] narrows to those "
@@ -1238,7 +1238,7 @@ def main(argv: list[str]) -> int:
                         "slot's queue and, when short ([slot] side_max_s), makes the check eligible for the side lane")
     s.add_argument("--input", action="append", metavar="PATH",
                    help="a file or folder the check reads that the project snapshot does not cover (an ignored "
-                        "Artifacts/ or Temp/ folder, a stand outside the project); repeatable. Its content is hashed "
+                        "Artifacts/ or Temp/ folder, a fixture outside the project); repeatable. Its content is hashed "
                         "(SHA-256) into the receipt, so reuse and validity are known without taking the whole folder in")
     s.add_argument("--progress-file", metavar="PATH",
                    help="a file the check writes progress to; `aieff result` and `aieff wait` show its last line "
@@ -1296,7 +1296,7 @@ def main(argv: list[str]) -> int:
     s.add_argument("action", nargs="?", choices=["install", "check", "status", "later", "skip", "disable", "enable"],
                    default="install")
     s.add_argument("version", nargs="?", help="version to skip (with `update skip`)")
-    s.add_argument("--days", type=int, default=7, help="days to snooze reminders (with `update later`)")
+    s.add_argument("--days", type=int, default=7, help="days to snooze reminders (with `update later`, default 7)")
     s.add_argument("--yes", action="store_true", help="confirm update installation (only after explicit user approval)")
     s.add_argument("--dry-run", action="store_true", help="preview update without modifying files")
     s.add_argument("--sha256", help="expected SHA-256 digest of the release archive")

@@ -12,7 +12,7 @@ significant one let through would be lost.
   (e.g. `aieff result`, `python -c ...`, `git diff tests/test_x.py`, `sleep 1`). Still zero DB, zero Git, zero
   detectors/lessons/store imports; raises ordinary-command cut rate to ~85-92 % with zero misses on the 14-day corpus.
 
-Rules (plan v3, stage 1.1):
+Rules:
 1. Stage 1 words/pairs + Stage 2 exact check/trigger refinement.
 2. Text that cannot be read as text: -EncodedCommand and its short forms, base64 decoding, long base64 blobs, NUL.
 3. `verify` in an .aiefficiency.toml on the root search path (raw text, no TOML parse) of the folder the command runs

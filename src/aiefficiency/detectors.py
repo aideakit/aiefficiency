@@ -1172,7 +1172,7 @@ def on_post_read(con, ev: Event) -> Decision:
 
 def _record_context_injected(con, ev: Event, scope, action: str, context: str | None,
                              state_chars: int, lessons_chars: int) -> None:
-    """Plan v3 stage 2.4: record injected context size once per session/subagent start (never per command)."""
+    """Record injected context size once per session/subagent start (never per command)."""
     if con is None:
         return
     try:

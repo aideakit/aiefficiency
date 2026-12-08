@@ -1,9 +1,9 @@
-"""Value summary report (`aieff report --value --days N`, Plan v3 stage 2.1).
+"""Value summary report (`aieff report --value --days N`).
 
 Aggregates only already-recorded local data (read-only SQLite, errors.log, launcher-errors.log,
 rules/agent_rules_block.md). No new services, background collectors, or databases.
-Separates measured in-process hook timings, sampled fast-path exits, and stand process-start
-estimates, and splits real work projects from AIEFFICIENCY self-work and stands/demos (D3).
+Separates measured in-process hook timings, sampled fast-path exits, and estimated process starts,
+and splits real work projects from AIEFFICIENCY self-work and test or demo copies ("stands").
 """
 
 from __future__ import annotations
@@ -19,10 +19,10 @@ from pathlib import Path
 from . import events, install, paths
 from .screen import sample_weight
 
-# Plan v3 §2.1 & §5: stand Python startup before hook._run (Evidence/release_1.8.9/mechanism_cost_189.json:
-# whole pythonw stage-1 exit ~40.5 ms minus in-hook ~2.5 ms) and extra model turn per held repeat (~10 s).
+# Python startup before hook._run, measured on the author's bench for 1.8.9 (whole pythonw stage-1 exit ~40.5 ms
+# minus in-hook ~2.5 ms), and the extra model turn per held repeat (~10 s).
 STAND_STARTUP_MS = 38.0
-STAND_STARTUP_SOURCE = "stand 1.8.9 (Evidence/release_1.8.9/mechanism_cost_189.json: pythonw start ~38 ms)"
+STAND_STARTUP_SOURCE = "bench of release 1.8.9 on the author's machine: pythonw start ~38 ms"
 HOLD_TURN_COST_S = 10.0
 RULES_LIMIT_CHARS = 3000
 
@@ -43,7 +43,7 @@ _STAND_MARKERS = (
 
 
 def classify_project(root: str | None) -> str:
-    """Split project roots into work_projects, aiefficiency, stands_and_demos, or unmapped (D3)."""
+    """Split project roots into work_projects, aiefficiency, stands_and_demos, or unmapped."""
     if not root or not isinstance(root, str):
         return "unmapped"
     norm = root.replace("\\", "/").casefold().strip()
@@ -642,10 +642,11 @@ def build(con, days: float = 14, root: str | None = None, *, state: Path | None 
         "rules_block": rules_block,
         "notes": [
             ("Hook cost layers are separated to avoid double counting: measured_in_process (DB), "
-             "sampled_early_exits (1/N weighted estimate), and process_launches_stand_estimate (stand startup ms)."),
-            "Stands/demos and AIEFFICIENCY self-work are separated from work_projects (D3).",
-            ("Receipt reads across sessions are measured from client transcripts with "
-             "Evidence/release_1.9.0/receipt_reads.py (no new DB writes on aieff result/wait)."),
+             "sampled_early_exits (1/N weighted estimate), and process_launches_stand_estimate (estimated Python "
+             "start-up per hook call)."),
+            "Test and demo copies (stands) and AIEFFICIENCY self-work are separated from work_projects.",
+            ("Receipt reads across sessions are not counted here: aieff result records nothing and aieff wait "
+             "records only its own wait, so reads can only be measured from client transcripts."),
         ],
     }
 
