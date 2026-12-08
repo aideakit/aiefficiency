@@ -18,6 +18,7 @@ subagent or client. Reading or waiting never writes a new receipt; an intentiona
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -912,6 +913,16 @@ def render(d: dict, now: float | None = None, own_run: bool = False) -> str:
     if d["outcome"] == "pass" and v["state"] == "holds" and not own_run:
         lines.append("This is the receipt of that run, not a new run: when you rely on it, say which run it was "
                      "(id, when, by whom).")
+    just_ended = bool(d.get("ended")) and 0 <= now - float(d["ended"]) <= 300
+    if (own_run or just_ended) and d["outcome"] == "fail" and not d.get("expected_red") and (d.get("duration_ms") or 0) >= 60_000:
+        from . import messages
+
+        lines.append(
+            f"If this long red check was intentional (TDD red step, new rule test), run "
+            f"`{messages.aieff()} mark expected-red {d['id']} --note \"<why>\"` within 5 min so the speed advisor "
+            "leaves it alone (never mark a defect or flaky test); otherwise rerun the exact failed tests on this tree "
+            "before another full run."
+        )
     return "\n".join(lines)
 
 
@@ -1636,11 +1647,13 @@ def execute(con, run_id: int, spec: RunSpec) -> dict:
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
     cfg_start = config.load(row["root"])
     argv = None if spec.shell else tuple(spec.argv)
+    decision: dict = {}  # the slot record of this run (record_slot_run), filled by _take_machine_slot
     try:
-        slot, slot_note = _take_machine_slot(run_id, spec, cfg_start, green_median(con, row))
+        slot, slot_note = _take_machine_slot(run_id, spec, cfg_start, green_median(con, row), decision)
     except _SlotStop as stop:
         store.write_retry(con, "UPDATE runs SET outcome='interrupted', verdict=?, t_end=?, duration_ms=0, note=? "
                           "WHERE id=? AND outcome='running'", (stop.how, time.time(), redact(stop.note)[:300], run_id))
+        record_slot_run(con, row, decision)
         return describe(con, con.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone())
     try:
         return _execute_started(con, run_id, spec, row, job, what, trusted, log_path, flags, cfg_start, argv, slot,
@@ -1648,6 +1661,31 @@ def execute(con, run_id: int, spec: RunSpec) -> dict:
     finally:
         if slot is not None:
             slot.close()
+        record_slot_run(con, row, decision, slot)
+
+
+def record_slot_run(con, row, decision: dict, slot=None) -> None:
+    """One slot_runs row per `aieff run` that decided about the machine slot (1.8.9): arrival, start, wait (0 included),
+    end, lane, promotion, or why the check went without the slot. A single write, made when the run ends (or when its
+    wait ends without a start), by the runner only, never by a hook. The slot is a courtesy: a failed write never
+    changes the check's result."""
+    if not decision:
+        return
+    with contextlib.suppress(Exception):  # a measurement: never lose the check for it
+        now = time.time()
+        end = getattr(slot, "closed_at", None) or now
+        reason = decision.get("reason") or ""
+        if slot is not None and slot.handed_to:
+            reason = (reason + "; " if reason else "") + f"slot handed to a nested run ({slot.handed_to})"
+        started = decision.get("t_start")
+        store.write_retry(
+            con, "INSERT OR REPLACE INTO slot_runs(run_id, t, project, root, mode, lane, expected_s, t_start, waited_s, "
+                 "t_end, promoted, outcome, bypass, reason, behind) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (row["id"], decision.get("t", now), row["project"], row["root"], decision.get("mode"),
+             decision.get("lane", "none"), decision.get("expected_s"), started,
+             round(float(decision.get("waited_s") or 0.0), 3), decision.get("t_end", end if started else now),
+             int(bool(decision.get("promoted"))), decision.get("outcome"), decision.get("bypass"),
+             redact(reason)[:300] or None, redact(decision.get("behind") or "")[:300] or None), attempts=10)
 
 
 class _SlotStop(Exception):
@@ -1683,20 +1721,43 @@ def expected_run_s(history: tuple[float | None, int], expect_s: float, min_runs:
     return expect_s if expect_s and expect_s > 0 else None
 
 
-def _take_machine_slot(run_id: int, spec: RunSpec, cfg, history: tuple[float | None, int] = (None, 0)):
+def _take_machine_slot(run_id: int, spec: RunSpec, cfg, history: tuple[float | None, int] = (None, 0),
+                       decision: dict | None = None):
     """Wait here, in the runner, for the machine slot when the check is heavy (machine_slot.py). Returns (slot, note):
     slot None when the check is light, nested in a holder, or the slot cannot be used, in which case the note says
     so and the check runs uncoordinated, as before 1.7.4. A declared full check that is light by `history`
     runs without the slot and the note says why. Raises _SlotStop when the wait reached the check's own --timeout or
-    was interrupted: the check did not start."""
+    was interrupted: the check did not start.
+    `decision` (the slot record, record_slot_run) is filled for every heavy check: the ones that took the slot or its
+    side lane, timed out or were interrupted while waiting, and the ones that went without it with the reason."""
     from . import machine_slot
+
+    decision = {} if decision is None else decision
+    expected_s = expected_run_s(history, spec.expect_s, int(getattr(cfg, "slot_min_runs", 3)))
+    now = time.time()
+
+    def bypassed(tag: str, reason: str, mode: str | None = None) -> None:
+        later = time.time()
+        decision.update(mode=mode, lane="none", expected_s=expected_s, t=now, t_start=later, waited_s=later - now,
+                        promoted=False, outcome="bypass", bypass=tag, reason=reason)
 
     try:
         mode, why = machine_slot.mode_for(spec.display, None if spec.shell else spec.argv, spec.cwd, cfg,
                                           heavy=spec.heavy, history=history)
     except Exception as exc:  # noqa: BLE001 - classification must never stop the check
-        return None, f"machine slot unavailable ({type(exc).__name__}); the check ran without it"
+        note = f"machine slot unavailable ({type(exc).__name__}); the check ran without it"
+        bypassed("unavailable", note)
+        return None, note
     if mode is None:
+        tag = machine_slot.bypass_tag(why)
+        if tag is not None:  # a check that would be heavy goes without the slot: the record names why
+            try:
+                kind = machine_slot.slot_class(spec.display, None if spec.shell else spec.argv, spec.cwd, cfg,
+                                               heavy=spec.heavy)
+            except Exception:  # noqa: BLE001
+                kind = None
+            if kind is not None:
+                bypassed(tag, why, kind)
         if why.startswith("the project's full check is light"):
             if not spec.background:
                 _print_safe(f"[AIEFFICIENCY] check #{run_id}: {why}.\n")
@@ -1704,7 +1765,6 @@ def _take_machine_slot(run_id: int, spec: RunSpec, cfg, history: tuple[float | N
         return None, ""
     if getattr(cfg, "slot_error", "") and not spec.background:
         _print_safe(f"[AIEFFICIENCY] {cfg.slot_error}; the [slot] defaults apply.\n")
-    expected_s = expected_run_s(history, spec.expect_s, int(getattr(cfg, "slot_min_runs", 3)))
     side_max_s = float(getattr(cfg, "slot_side_max_s", 120.0))
     side_holder_s = float(getattr(cfg, "slot_side_holder_min", 30.0)) * 60
     side_after = side_holder_s if (side_max_s > 0 and side_holder_s > 0 and expected_s is not None
@@ -1718,21 +1778,41 @@ def _take_machine_slot(run_id: int, spec: RunSpec, cfg, history: tuple[float | N
             _print_safe(f"[AIEFFICIENCY] check #{run_id} ({mode}) waits for the machine slot: {state} {shown}."
                         f"{where} Light checks are not affected.\n")
 
+    trace: dict = {}
+
+    def gave_up(outcome: str, **more) -> None:
+        later = time.time()
+        queued = trace.get("queued_at", now)
+        decision.update(mode=mode, lane="none", expected_s=expected_s, t=queued, waited_s=later - queued,
+                        promoted=bool(trace.get("promoted")), outcome=outcome, behind=trace.get("behind"),
+                        t_end=later, **more)
+
     try:
         held = machine_slot.acquire(
             machine_slot.holder_info(mode, spec.cwd, f"aieff run #{run_id}", expected_s),
             on_wait=on_wait, timeout_s=spec.timeout_s or None,
-            promote_after_s=max_wait_min * 60 if max_wait_min > 0 else None, side_lane_after_s=side_after)
+            promote_after_s=max_wait_min * 60 if max_wait_min > 0 else None, side_lane_after_s=side_after, trace=trace)
     except machine_slot.SlotTimeout as exc:
+        gave_up("timeout", reason=str(exc))
         raise _SlotStop("timeout", f"not started: the time limit of {spec.timeout_s:.0f} s passed while it waited "
                                    f"for the machine slot ({exc})") from exc
     except KeyboardInterrupt as exc:
+        gave_up("interrupted", reason="Ctrl+C while it waited for the machine slot")
         raise _SlotStop("interrupted", "interrupted (Ctrl+C) while it waited for the machine slot; not started") from exc
     except Exception as exc:  # noqa: BLE001 - the slot is a courtesy to other checks; never lose this one
         note = f"machine slot unavailable ({exc}); the check ran without it"
         if not spec.background:
             _print_safe(f"[AIEFFICIENCY] check #{run_id}: {note}.\n")
+        later = time.time()
+        queued = trace.get("queued_at", now)
+        decision.update(mode=mode, lane="none", expected_s=expected_s, t=queued, t_start=later, waited_s=later - queued,
+                        promoted=bool(trace.get("promoted")), outcome="bypass", bypass="unavailable",
+                        reason=note, behind=trace.get("behind"))
         return None, note
+    decision.update(mode=mode, lane=held.lane, expected_s=expected_s, t=trace.get("queued_at", now),
+                    t_start=trace.get("started_at", time.time()), waited_s=held.waited_s,
+                    promoted=bool(held.queue_note), outcome="ran", behind=held.first_holder,
+                    reason=held.queue_note or (f"side lane beside {held.beside}" if held.lane == "side" else ""))
     if held.lane == "side" and not spec.background:
         _print_safe(f"[AIEFFICIENCY] check #{run_id} starts on the machine slot's side lane beside {held.beside} "
                     f"(expected ~{machine_slot._mins(expected_s or 0)}; one side job at a time).\n")

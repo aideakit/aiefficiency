@@ -365,6 +365,31 @@ def mode_for(display: str, argv: list[str] | None, cwd: str, cfg, *, heavy: bool
     return None, "light check"
 
 
+# Why a check went without the slot, as a short tag for the slot record (1.8.9, `slot_runs.bypass`). "light check" and
+# "run_checks takes the machine lock itself" are not heavy runs of ours and leave no record (None).
+BYPASS_TAGS = (("machine slot off", "slot_off"), ("inside a check that holds", "nested"),
+               ("inside the process tree", "nested_tree"), ("the project's full check is light", "light_history"))
+
+
+def bypass_tag(why: str) -> str | None:
+    return next((tag for prefix, tag in BYPASS_TAGS if why.startswith(prefix)), None)
+
+
+def slot_class(display: str, argv: list[str] | None, cwd: str, cfg, *, heavy: bool) -> str | None:
+    """'full' | 'heavy' when the check is heavy by its own class (declared full check, --heavy, xdist workers) whatever
+    the holder situation, else None: for the slot record of a check that was nested in a holder, ran with the slot off
+    or was light by history."""
+    from . import classify
+    from .checkrun import keys_for
+
+    if classify.parse_run_checks(display, cwd, tuple(argv) if argv else None) is not None:
+        return None
+    full = str(((cfg.checks or {}) if cfg is not None else {}).get("full") or "")
+    if full and keys_for(full)[3] == keys_for(display)[3]:
+        return "full"
+    return "heavy" if heavy or _pytest_with_workers(display) else None
+
+
 def inherited_holder() -> str | None:
     """'pid N' when this process runs inside a check whose runner still holds the same slot, else None."""
     value = os.environ.get(HELD_ENV) or ""
@@ -389,6 +414,7 @@ class Held:
         self.queue_note = ""  # promotion after a long wait, when it happened
         self.lane = "main"    # "side": a short check started beside a long holder (side_path), not in the slot
         self.beside = ""
+        self.closed_at: float | None = None  # epoch seconds when the slot was given back (for the slot record)
         self._stop = threading.Event()
         self._watch: threading.Thread | None = None
 
@@ -413,6 +439,7 @@ class Held:
                 for _, _, data in queued:
                     if isinstance(data.get("pid"), int) and descends_from(data["pid"], me, table):
                         self.handed_to = describe(data)
+                        self.closed_at = time.time()
                         self._lock.release()
                         return
 
@@ -423,6 +450,8 @@ class Held:
         self._stop.set()
         if self._watch is not None:
             self._watch.join(timeout=2)
+        if self.closed_at is None:
+            self.closed_at = time.time()
         self._lock.release()
 
     def note(self) -> str:
@@ -482,7 +511,8 @@ def _try_side(path: str, info: dict, min_holder_s: float) -> tuple[_FileLock, st
 
 
 def acquire(info: dict, *, on_wait=None, poll_s: float | None = None, timeout_s: float | None = None,
-            promote_after_s: float | None = None, side_lane_after_s: float | None = None) -> Held:
+            promote_after_s: float | None = None, side_lane_after_s: float | None = None,
+            trace: dict | None = None) -> Held:
     """Wait in the shared queue until the slot is ours. `info` is the holder record (pid, started, copy, mode, since,
     by); `on_wait(state, record, place)` is called once, when the wait starts (place: (n, of) of this ticket, or
     None without one). A killed runner drops its lock and its ticket with its process. Raises SlotTimeout after
@@ -491,8 +521,13 @@ def acquire(info: dict, *, on_wait=None, poll_s: float | None = None, timeout_s:
     The ticket's "aieff_mode" is the real mode. After `promote_after_s` of waiting the ticket rewrites its "mode" to
     "full", keeping its "queued" time (served before every later ticket on both sides).
     `side_lane_after_s`: this is a short check eligible for the side lane; it starts there, without the main lock,
-    when the holder's expected run is at least this long and no other side job runs (Held.lane == "side")."""
+    when the holder's expected run is at least this long and no other side job runs (Held.lane == "side").
+    `trace` (1.8.9, for the slot record) is filled as the wait goes, also when it ends by an exception: "queued_at"
+    (epoch seconds at the call), "behind" (who held or led the queue first), "promoted" (True after the promotion) and
+    "started_at" (epoch seconds when the slot or side lane was taken). It touches no lock or ticket file."""
     path = lock_path()
+    if trace is not None:
+        trace["queued_at"] = time.time()
     poll = poll_s if poll_s is not None else _poll_s()
     lock = _FileLock(path)
     ticket: _FileLock | None = None
@@ -521,6 +556,8 @@ def acquire(info: dict, *, on_wait=None, poll_s: float | None = None, timeout_s:
                 if taken:
                     held = Held(lock, info, time.monotonic() - started, first)
                     held.queue_note = note
+                    if trace is not None:
+                        trace["started_at"] = time.time()
                     return held
                 record, state = _read(path) or {}, "held by"
             else:
@@ -530,11 +567,15 @@ def acquire(info: dict, *, on_wait=None, poll_s: float | None = None, timeout_s:
                 if side is not None:
                     held = Held(side[0], info, time.monotonic() - started, first)
                     held.lane, held.beside, held.queue_note = "side", side[1], note
+                    if trace is not None:
+                        trace["started_at"] = time.time()
                     return held
             if timeout_s and time.monotonic() - started >= timeout_s:
                 raise SlotTimeout(f"waited {timeout_s:.0f} s behind {describe(record)}")
             if first is None:
                 first = describe(record)
+                if trace is not None:
+                    trace["behind"] = first
             if ticket is None and queue_ok:
                 candidate = _FileLock(os.path.join(path + ".queue", f"{os.getpid()}_{int(time.time() * 1000)}.json"))
                 ticket_info = {**info, "aieff_mode": info.get("mode"), "queued": time.time()}
@@ -559,6 +600,8 @@ def acquire(info: dict, *, on_wait=None, poll_s: float | None = None, timeout_s:
                     if ticket.rewrite(promoted):
                         ticket_info = promoted
                         note = promoted["queue_reason"]
+                        if trace is not None:
+                            trace["promoted"] = True
                 except OSError:
                     pass  # stays in its mode; the next poll tries again
             time.sleep(poll)

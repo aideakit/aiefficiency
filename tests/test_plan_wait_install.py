@@ -180,7 +180,7 @@ def test_observed_codex_shell_result_breaks_wait_chain(project, completed_waits,
     _, action = a.call({**a._base("PostToolUse"), "tool_name": "Bash", "tool_use_id": "work",
                         "tool_input": {"command": "Get-ChildItem"},
                         "tool_response": tool_response})
-    assert action == "streak-1"
+    assert action == "shell-post"
 
     for _ in range(2):
         (out, action), _ = _wait(a, 10000, "Wait timed out.")

@@ -4,12 +4,12 @@ Generated from `aieff <command> --help` of this version. Everyday commands run t
 
 ```text
 usage: aieff [-h] [--version]
-             {install,uninstall,status,doctor,disable,enable,gc,backup,slot,deploy,rollback,restore-state,report,context,mark,speed-job,advisor-record,ingest,rules,run,result,wait,plan,cancel,watchdog,lesson} ...
+             {install,uninstall,status,doctor,disable,enable,gc,backup,slot,deploy,rollback,restore-state,report,context,mark,speed-job,advisor-record,ingest,rules,run,result,wait,plan,cancel,watchdog,update,lesson} ...
 
 AIEFFICIENCY: efficiency signals for coding agents
 
 positional arguments:
-  {install,uninstall,status,doctor,disable,enable,gc,backup,slot,deploy,rollback,restore-state,report,context,mark,speed-job,advisor-record,ingest,rules,run,result,wait,plan,cancel,watchdog,lesson}
+  {install,uninstall,status,doctor,disable,enable,gc,backup,slot,deploy,rollback,restore-state,report,context,mark,speed-job,advisor-record,ingest,rules,run,result,wait,plan,cancel,watchdog,update,lesson}
     install             add hooks (and the rules block) for Claude Code and/or Codex
     uninstall           remove our hooks (and the rules block); other settings stay
     status              installation, trust, database and recent errors
@@ -42,6 +42,7 @@ positional arguments:
                         widen, uncovered files, receipts that still hold)
     cancel              stop a running check started by aieff run (its whole process tree)
     watchdog            observe agent processes, receipt identity and contention
+    update              check for public releases, manage reminders, or install a verified update
     lesson              record, confirm, retire, list, promote lessons
 
 options:
@@ -460,4 +461,25 @@ options:
   -h, --help   show this help message and exit
   --if-due     only when the newest backup is older than 20 h
   --keep KEEP  newest backups to keep (default 3)
+```
+
+
+### aieff update
+
+```text
+usage: aieff update [-h] [--days DAYS] [--yes] [--dry-run] [--sha256 SHA256] [--require-checksum] [--json]
+                    [{install,check,status,later,skip,disable,enable}] [version]
+
+positional arguments:
+  {install,check,status,later,skip,disable,enable}
+  version               version to skip (with `update skip`)
+
+options:
+  -h, --help            show this help message and exit
+  --days DAYS           days to snooze reminders (with `update later`, default 7)
+  --yes                 confirm update installation (only after explicit user approval)
+  --dry-run             preview update without modifying files
+  --sha256 SHA256       expected SHA-256 digest of the release archive
+  --require-checksum    refuse update unless a SHA-256 checksum is verified
+  --json
 ```

@@ -28,7 +28,7 @@ def build(days: float = 7, root: str | None = None) -> dict:
             args.append(pid)
         sig = {}
         for r in con.execute(f"SELECT type, status, COUNT(*) n, SUM(COALESCE(saved_ms,0)) s FROM signals WHERE {where} "
-                             "AND type<>'expected_red' "
+                             "AND type NOT IN ('expected_red','context_injected') "
                              "GROUP BY type, status", args):
             sig.setdefault(r["type"], {})[r["status"]] = {"count": r["n"], "saved_ms": r["s"]}
         start = _start_advice(con, where, args)
@@ -53,12 +53,18 @@ def build(days: float = 7, root: str | None = None) -> dict:
             if reason := outcome_reason(r):
                 counts = reasons.setdefault(r["outcome"], {})
                 counts[reason] = counts.get(reason, 0) + r["n"]
+        from .screen import sample_weight
+
         perf = {}
-        query = f"SELECT event, ms FROM measurements WHERE {where} AND ms IS NOT NULL"
+        sampled_perf = {}
+        query = f"SELECT event, action, ms FROM measurements WHERE {where} AND ms IS NOT NULL"
         if not pid:
-            query += " UNION ALL SELECT event, ms FROM perf WHERE t>=?"
+            query += " UNION ALL SELECT event, action, ms FROM perf WHERE t>=?"
         for r in con.execute(query, args if pid else [since, since]):
-            perf.setdefault(r["event"], []).append(r["ms"])
+            if (weight := sample_weight(r["action"])) is not None:
+                sampled_perf.setdefault(r["event"], []).append((r["ms"], weight))
+            else:
+                perf.setdefault(r["event"], []).append(r["ms"])
         decisions = dict(con.execute(f"SELECT action,COUNT(*) FROM measurements WHERE {where} "
                                      "AND event='run_decision' GROUP BY action", args))
         perf_s = {}
@@ -68,6 +74,17 @@ def build(days: float = 7, root: str | None = None) -> dict:
                           "p90_ms": round(vals[math.ceil(len(vals) * 0.90) - 1], 1),
                           "p95_ms": round(vals[math.ceil(len(vals) * 0.95) - 1], 1),
                           "total_s": round(sum(vals) / 1000, 1)}
+        sampled_s = {}
+        for ev, items in sampled_perf.items():
+            vals = sorted(ms for ms, _ in items)
+            est_calls = sum(w for _, w in items)
+            est_total = sum(ms * w for ms, w in items)
+            sampled_s[ev] = {"samples": len(vals), "estimated_calls": est_calls,
+                             "p50_ms": round(statistics.median(vals), 1),
+                             "p90_ms": round(vals[math.ceil(len(vals) * 0.90) - 1], 1),
+                             "p95_ms": round(vals[math.ceil(len(vals) * 0.95) - 1], 1),
+                             "estimated_total_s": round(est_total / 1000, 1),
+                             "estimate": True}
         top = [dict(r) for r in con.execute(
             "SELECT COALESCE((SELECT cmd_key FROM runs WHERE id=signals.run_id AND project=signals.project), "
             f"signals.key) AS display, COUNT(*) AS n FROM signals WHERE {where} AND type='rerun_hold' "
@@ -88,8 +105,10 @@ def build(days: float = 7, root: str | None = None) -> dict:
                             "note": "accepted is a legacy alias for shown without an observed override; "
                                     "estimated time is the sum of earlier durations. User acceptance and net savings are unknown."},
             "hook_overhead": perf_s,
+            "sampled_fast_exits": sampled_s,
             "run_decisions": decisions,
-            "overhead_coverage": "In-process timings; early shell bypass is measured only with AIEFF_MEASURE_EARLY=1. "
+            "overhead_coverage": "In-process timings; fast-path exits of ordinary shell commands are estimated from "
+                                 "random sampling (sampled_fast_exits) or measured directly with AIEFF_MEASURE_EARLY=1. "
                                  "Historical unscoped timings appear only in the combined report.",
             "top_held_commands": top,
         }
@@ -143,6 +162,10 @@ def render_text(rep: dict) -> str:
     lines.append(rep["overhead_coverage"])
     for ev, p in rep["hook_overhead"].items():
         lines.append(f"Hook cost {ev}: n={p['n']} p50={p['p50_ms']} ms p95={p['p95_ms']} ms total={p['total_s']} s (in-process, excl. interpreter start)")
+    for ev, p in (rep.get("sampled_fast_exits") or {}).items():
+        lines.append(f"Hook cost {ev} (sampled estimate): samples={p['samples']} est_calls={p['estimated_calls']} "
+                     f"p50={p['p50_ms']} ms p95={p['p95_ms']} ms est_total={p['estimated_total_s']} s "
+                     "(estimate, in-process, excl. interpreter start)")
     for t in rep["top_held_commands"]:
         lines.append(f"  held {t['n']}x: {t['key'][:120]}")
     return "\n".join(lines)

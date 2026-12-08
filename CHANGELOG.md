@@ -2,6 +2,24 @@
 
 Versions use `x.y.n` with `n` from 0 to 9.
 
+## 1.9.1
+
+This release follows 1.8.8 on GitHub and includes the fast-path optimizations and value summary of 1.8.9–1.9.0 plus the new Update Manager.
+
+**Update Manager (1.9.1)**
+
+- **Automatic public release checks:** checks official GitHub Releases (`aideakit/aiefficiency`) asynchronously at most once every 24 hours per installation via a detached background process triggered on `SessionStart`. Never blocks ordinary hooks or runs synchronous network calls in hooks; uses one shared local cache (`state/update-state.json`) across Claude Code, Codex, projects, and subagents, with file locking to prevent concurrent duplicate requests and full offline / rate-limit handling.
+- **User-visible notifications:** when a newer stable public release is available (ignoring drafts, prereleases, and local dev versions newer than public), `SessionStart` surfaces a concise notification directly to the user (`systemMessage`) with sanitized highlights from official release notes, `Update: aieff update`, and the canonical release URL. Shown once per version; never repeated on every session, subagent, or command.
+- **CLI controls:** `aieff update check`, `aieff update status`, `aieff update` (interactive confirmation or `--yes`; `--dry-run`; `--sha256`; `--require-checksum`), `aieff update later [--days N]`, `aieff update skip [VERSION]`, `aieff update disable`, `aieff update enable`.
+- **Safe updates with automatic rollback:** downloads only from verified official GitHub HTTPS URLs, validates SHA-256 checksums (when provided or required), rejects unsafe archives (path traversal, symlinks, zip bombs, version mismatches, invalid syntax), refuses to overwrite local source edits or run while checks are active, backs up the database and managed code, reuses `deploy` + `install --rules-only` + `doctor`, never touches Codex `hooks.json` automatically, and rolls back code, rules, and runtime automatically if verification fails.
+- **Upgrading from 1.8.8 or 1.9.0:** earlier versions do not include Update Manager, so update once using the existing manual flow (`git pull` or extract release archive, then `python -I -B bin/aieff.py deploy` and `install --rules-only`). Starting with 1.9.1, future releases notify automatically.
+
+**Fast hook path and less context (1.8.9–1.9.0, included)**
+
+- Two-stage text screen (`screen.py`) lets ordinary shell commands exit without opening SQLite, Git, or heavy modules, with 1-in-50 sampled cost accounting; removes `repeat_output` advice on ordinary commands; records every heavy machine-slot run (`slot_runs`, SQLite schema 10); sets `[gate] hold = false` by default (advise without holding unless `[gate] hold = true` is set in `.aiefficiency.toml`; `aieff run` reuse/join unchanged).
+- New `aieff report --value --days N` aggregates hook cost layers, savings, `unknown` outcomes, slot runs, error rates, and injected context sizes.
+- Managed rules block shortened to under 3,000 characters; startup card skips unconditional `WORKLOG.md` output on `resume` (keeps `compact` recovery).
+
 ## 1.8.8
 
 This release follows 1.8.5 directly; 1.8.6 and 1.8.7 were not published separately, and their changes are included here.

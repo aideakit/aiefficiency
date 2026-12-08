@@ -8,7 +8,6 @@ level-2 hint stays off. `AIEFF_SLEEP_HINT=0` turns this one off.
 
 from __future__ import annotations
 
-import hashlib
 import json
 import os
 import re
@@ -48,6 +47,8 @@ def sleep_seconds(command: str) -> float:
 
 
 def _bump(folder: str, key: str, now: float) -> int:
+    import hashlib
+
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, hashlib.sha256(key.encode("utf-8")).hexdigest()[:24] + ".json")
     try:

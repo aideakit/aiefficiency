@@ -11,6 +11,7 @@ from .attribution import UNKNOWN, scoped
 from .fingerprint import resolve_root
 from .paths import cwd_key, project_id
 from .redact import redact
+from .screen import NOT_SAMPLED_SQL
 
 
 def _worktrees(root: str, kind: str) -> tuple[str, ...]:
@@ -41,6 +42,7 @@ def build(con, folder: str, client: str, session: str, days: float, top: int) ->
     match = "project IN (SELECT value FROM json_each(?)) AND client=? AND session=?"
     params = (projects, client, session, since)
     events = match + " AND t>=?"
+    direct_events = events + f" AND {NOT_SAMPLED_SQL}"
     runs = match + " AND t_start>=?"
     sample = con.execute(
         f"SELECT COUNT(*) AS observations,MIN(t) AS first_observation,MAX(t) AS last_observation, "
@@ -48,11 +50,11 @@ def build(con, folder: str, client: str, session: str, days: float, top: int) ->
         "COUNT(CASE WHEN agent_role IS NULL THEN 1 END) AS missing_agent_role, "
         "COUNT(CASE WHEN task_id IS NULL AND turn_id IS NULL THEN 1 END) AS missing_task_and_turn, "
         "COUNT(CASE WHEN surface IS NULL THEN 1 END) AS missing_client_surface, "
-        f"COUNT(CASE WHEN worktree IS NULL THEN 1 END) AS missing_worktree FROM measurements WHERE {events}", params,
+        f"COUNT(CASE WHEN worktree IS NULL THEN 1 END) AS missing_worktree FROM measurements WHERE {direct_events}", params,
     ).fetchone()
     completed_events = [dict(row) for row in con.execute(
         "SELECT event,COALESCE(tool,'unknown') AS tool,COALESCE(duration_source,'unknown') AS source,"
-        f"COUNT(*) AS count,COUNT(elapsed_ms) AS timed,ROUND(SUM(elapsed_ms),2) AS ms FROM measurements WHERE {events} "
+        f"COUNT(*) AS count,COUNT(elapsed_ms) AS timed,ROUND(SUM(elapsed_ms),2) AS ms FROM measurements WHERE {direct_events} "
         "AND event IN ('post','postfail','receipt_wait') GROUP BY event,tool,duration_source ORDER BY ms DESC,event,tool,source",
         params,
     )]
@@ -80,7 +82,7 @@ def build(con, folder: str, client: str, session: str, days: float, top: int) ->
     repeats = [dict(row) for row in con.execute(
         "SELECT CASE WHEN event='postfail' THEN 'post' ELSE event END AS event, "
         "COALESCE(tool,'unknown') AS tool,activity_key,COALESCE(agent_role,'unknown') AS role,"
-        f"COALESCE(agent,'unknown') AS agent,COUNT(*) AS count,ROUND(SUM(elapsed_ms),2) AS ms FROM measurements WHERE {events} "
+        f"COALESCE(agent,'unknown') AS agent,COUNT(*) AS count,ROUND(SUM(elapsed_ms),2) AS ms FROM measurements WHERE {direct_events} "
         "AND activity_key IS NOT NULL AND (event='run_decision' OR (event IN ('post','postfail') AND tool_use_id IS NOT NULL)) "
         "GROUP BY CASE WHEN event='postfail' THEN 'post' ELSE event END, tool, activity_key,agent_role,agent "
         "HAVING COUNT(*)>1 ORDER BY count DESC,tool,activity_key LIMIT ?", (*params, top),
@@ -120,7 +122,7 @@ def build(con, folder: str, client: str, session: str, days: float, top: int) ->
         "GROUP BY provenance", params,
     ))
     overhead = con.execute(
-        f"SELECT COUNT(ms) AS samples,ROUND(SUM(ms),2) AS ms FROM measurements WHERE {events} AND ms IS NOT NULL", params,
+        f"SELECT COUNT(ms) AS samples,ROUND(SUM(ms),2) AS ms FROM measurements WHERE {direct_events} AND ms IS NOT NULL", params,
     ).fetchone()
     suppressed = next((row["count"] for row in notices
                        if row["type"] == "common_cause_notice" and row["status"] == "suppressed"), 0)

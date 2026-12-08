@@ -5,7 +5,11 @@
     extra = ["node test.cjs"] # substrings that also mark a verification command
     ignore = ["pytest -m slow"]  # substrings never treated as verification
     [gate]
-    rerun = true              # false: only advise, never hold a repeated verification run
+    rerun = true              # false: only advise, never hold a repeated verification run, and `aieff run` never
+                              # answers with an earlier receipt or joins a running same check
+    hold = false              # true: the hook also holds (denies) a repeated shell check that has a reusable earlier
+                              # run or a running same check (needs rerun = true); false (1.8.9 default): the hook
+                              # gives advice only and the command runs, receipts and `aieff run` reuse are unchanged
     max_age_minutes = 360     # how old a passing result may be to be offered instead of a rerun
     min_seconds = 15          # hold only runs that took at least this long (a held call costs a model turn, ~5-8 s)
     [fingerprint]
@@ -140,6 +144,7 @@ class ProjectConfig:
         self.extra: list[str] = []
         self.ignore: list[str] = []
         self.gate_rerun = True
+        self.gate_hold = False
         self.max_age_minutes = 360
         self.min_seconds = 15.0
         self.fp_ignore: tuple[str, ...] = ("*.md", "*.markdown", "*.rst", "*.log")
@@ -267,6 +272,10 @@ def load(root: str) -> ProjectConfig:
             section = "gate"
             gate = data.get("gate", {}) or {}
             cfg.gate_rerun = bool(gate.get("rerun", True))
+            gate_hold = gate.get("hold", False)
+            if not isinstance(gate_hold, bool):
+                raise TypeError("hold must be true or false")
+            cfg.gate_hold = gate_hold
             cfg.max_age_minutes = int(gate.get("max_age_minutes", 360))
             cfg.min_seconds = float(gate.get("min_seconds", 15))
             section = "fingerprint"
@@ -322,6 +331,7 @@ def load(root: str) -> ProjectConfig:
             cfg.error = f"{PROJECT_CONFIG}: " + (f"[{section}] " if section else "") + detail[:200]
     if env_mode == "advise":
         cfg.gate_rerun = False
+        cfg.gate_hold = False
     elif env_mode == "off":
         cfg.enabled = False
     return cfg

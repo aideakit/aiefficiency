@@ -162,18 +162,23 @@ def test_codex_unknown_exit_is_recorded_without_hold(project):
 
 
 def test_repeat_output_shell_third_time_and_once(project):
+    """Release 1.8.9 (plan v3 R2): ordinary shell posts exit at the screen with no repeat-output advice."""
     a = Agent(project)
-    for i in range(2):
-        assert a.run("git status", stdout="clean")[1][0] is None
-    assert "same output 3 times" in context(a.run("git status", stdout="clean")[1][0])
-    assert a.run("git status", stdout="clean")[1][0] is None
+    for _ in range(4):
+        out, act = a.run("git status", stdout="clean")[1]
+        assert out is None and act == "ordinary-post"
 
 
 def test_codex_output_timing_noise_ignored(project):
+    """Timing headers are still stripped by stable_text; ordinary Codex shell posts exit at the screen."""
+    from aiefficiency import detectors
+
     a = Agent(project, client="codex")
-    for _ in range(2):
-        a.run("Get-Process x", stdout="nothing")
-    assert "same output" in context(a.run("Get-Process x", stdout="nothing")[1][0])
+    for _ in range(3):
+        out, act = a.run("Get-Process x", stdout="nothing")[1]
+        assert out is None and act == "ordinary-post"
+    assert detectors.stable_text("Chunk ID: a\nWall time: 0.1 s\nOutput:\nnothing\n") == \
+        detectors.stable_text("Chunk ID: b\nWall time: 9.4 s\nOutput:\nnothing\n")
 
 
 def test_repeat_read_big_file_second_time(project):
@@ -207,9 +212,10 @@ def test_advice_is_capped_per_context(project):
     a = Agent(project)
     shown = 0
     for i in range(20):
+        f = project / f"f{i}.py"
         for _ in range(3):
-            _, post = a.run(f"git log -{i}", stdout=f"same {i}")
-        shown += bool(context(post[0]))
+            out, _ = a.read(f, f"same {i}")
+        shown += bool(context(out))
     assert shown == 12
 
 

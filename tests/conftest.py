@@ -22,14 +22,32 @@ def declare_inputs(project, *commands, cwd=".", files=(), env=()):
                          f"files={json.dumps(files)}\nenv={json.dumps(env)}\n")
 
 
+def pytest_configure(config):
+    config.addinivalue_line("markers", "hold_default: keep the 1.8.9 default of `[gate] hold` (off) instead of the test-suite default (on)")
+
+
+def _project_sets_hold(root):
+    """True when the project's `.aiefficiency.toml` has its own `[gate] hold` value (the test default never overrides it)."""
+    import tomllib
+
+    try:
+        with open(os.path.join(root, ".aiefficiency.toml"), encoding="utf-8") as f:
+            gate = tomllib.loads(f.read()).get("gate")
+    except (OSError, ValueError):
+        return False
+    return isinstance(gate, dict) and "hold" in gate
+
+
 @pytest.fixture(autouse=True)
 def isolated_state(tmp_path, monkeypatch, request):
     """Every test gets its own state dir and global lessons file; nothing touches the real ones."""
     state = tmp_path / "state"
     monkeypatch.setenv("AIEFF_STATE_DIR", str(state))
+    monkeypatch.delenv("AIEFF_RUNTIME_CONTROL_DIR", raising=False)
     monkeypatch.delenv("AIEFF_DISABLE", raising=False)
     monkeypatch.delenv("AIEFF_MODE", raising=False)
     monkeypatch.setenv("AIEFF_BACKUP", "0")  # no detached daily backup from test session starts (tests of it unset it)
+    monkeypatch.setenv("AIEFF_UPDATE_DISABLE", "1")  # no detached GitHub check from test session starts (update tests unset it)
     monkeypatch.setenv("AIEFF_SPEED_AGENT", "0")  # no detached speed job or advisor after long test checks (1.7.6)
     monkeypatch.setenv("AIEFF_SPEED_RED_GRACE_S", "0")  # no 5-min wait for an expected-red mark (1.8.0; its test sets one)
     monkeypatch.delenv("AIEFF_ANALYSIS", raising=False)
@@ -38,7 +56,8 @@ def isolated_state(tmp_path, monkeypatch, request):
     monkeypatch.setenv("AIEFF_MACHINE_LOCK", str(tmp_path / "machine.lock"))
     monkeypatch.delenv("AIEFF_MACHINE_SLOT", raising=False)
     monkeypatch.delenv("AIEFF_RUN_CHECKS_OWNS_SLOT", raising=False)
-    from aiefficiency import fingerprint, install, lessons, verdict
+    monkeypatch.setenv("AIEFF_SAMPLE_EVERY", "0")  # deterministic tests (1.8.9); sampling tests set their own rate
+    from aiefficiency import fingerprint, install, lessons, screen, verdict
 
     # Use the built-in summary parser for ordinary tests, including their child processes.
     if request.node.get_closest_marker("real_verdict") is None:
@@ -52,6 +71,22 @@ def isolated_state(tmp_path, monkeypatch, request):
     # git status ran out of it, the snapshot was incomplete and holds lifted on master and branch alike.
     monkeypatch.setattr(fingerprint, "GIT_TIMEOUT_S", 30.0)
     monkeypatch.setattr(lessons, "GLOBAL_FILE", tmp_path / "global_lessons.jsonl")
+    monkeypatch.setattr(screen, "default_global_lessons", lambda: str(tmp_path / "global_lessons.jsonl"))
+    # 1.8.9: the hook hold is off by default (`[gate] hold`). Most tests were written for the hold, so in-process they run
+    # with it on unless the project's config sets `hold` itself or the test is marked `hold_default`; tests of the
+    # default and of the setting do that. `AIEFF_MODE=advise` still turns it off, as in production.
+    if request.node.get_closest_marker("hold_default") is None:
+        from aiefficiency import config as aieff_config
+
+        real_load = aieff_config.load
+
+        def load_with_hold(root):
+            cfg = real_load(root)
+            if not _project_sets_hold(root) and os.environ.get("AIEFF_MODE", "").lower() != "advise":
+                cfg.gate_hold = True
+            return cfg
+
+        monkeypatch.setattr(aieff_config, "load", load_with_hold)
     monkeypatch.setattr(install, "RUNTIME", tmp_path / "runtime")
     monkeypatch.setattr(install, "LAUNCHER", tmp_path / "runtime" / "aieff_hook.py")
     monkeypatch.setattr(install, "CLI_LAUNCHER", tmp_path / "runtime" / "aieff.py")

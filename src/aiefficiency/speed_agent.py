@@ -451,7 +451,7 @@ def _notice(session: str, case: str, path: Path, text: str) -> None:
     d = _dir() / "notices"
     d.mkdir(parents=True, exist_ok=True)
     _write(d / f"{_key(session)}_{case}.json",  # one per repository of the session
-           json.dumps({"t": time.time(), "path": str(path), "top": top}, ensure_ascii=False))
+           json.dumps({"t": time.time(), "case": case, "path": str(path), "top": top}, ensure_ascii=False))
 
 
 def _request_notice(session: str, case: str, path: Path, request: Path, reason: str) -> None:
@@ -474,8 +474,10 @@ def _request_line(data: dict) -> str:
             "instead of starting a second one. Record its final message verbatim with "
             f"`{aieff()} advisor-record --case {data.get('case')} --file <file with the message> --model <model> "
             "--effort <effort> --tokens <input,cache_read,cache_write,output> --duration <seconds>` (the values your "
-            "client shows; `unknown` model or effort and no --tokens when it does not), or "
-            f"`--declined \"<why>\"` instead of `--file` when you will not run it. The speed report: {data.get('path')}.")
+            "client shows, never summed; `unknown` model or effort and no --tokens when it does not), or "
+            f"`--declined \"<why>\"` instead of `--file` when you will not run it. After acting on an earlier proposal, "
+            f"mark it with `{aieff()} advisor-record --case {data.get('case')} --proposal N --status "
+            f"done|measured|not-done`. The speed report: {data.get('path')}.")
 
 
 def take_notice(session: str) -> str | None:
@@ -498,11 +500,16 @@ def take_notice(session: str) -> str | None:
         if data.get("kind") == "request":
             lines.append(_request_line(data))
             continue
-        top =f" The advisor's answer: {data['top']}" if data.get("top") else ""
+        from .messages import aieff
+
+        top = f" The advisor's answer: {data['top']}" if data.get("top") else ""
+        case_arg = data.get("case") or "<case>"
         lines.append(f"[AIEFFICIENCY] The speed report of this session's long checks is ready: {data.get('path')}."
                      f"{top} Read its advisor section (at the top): act on the items the lead may decide, bring the "
-                     "items marked owner decision to the owner, and attach the file to the stage report. Read-only "
-                     "advice made in the background; no check was run and nothing was changed.")
+                     "items marked owner decision to the owner, attach the file to the stage report, and mark acted "
+                     f"proposals with `{aieff()} advisor-record --case {case_arg} --proposal N --status "
+                     "done|measured|not-done`. Read-only advice made in the background; no check was run and nothing "
+                     "was changed.")
     return "\n".join(lines) or None
 
 

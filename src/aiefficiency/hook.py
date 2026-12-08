@@ -105,6 +105,12 @@ def render(decision, ev) -> dict | None:
     if decision.deny_reason and ev.kind == "pre":
         return {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                        "permissionDecisionReason": decision.deny_reason}}
+    sys_msg = getattr(decision, "system_message", None)
+    if sys_msg and name:
+        out: dict = {"systemMessage": sys_msg}
+        if decision.context:
+            out["hookSpecificOutput"] = {"hookEventName": name, "additionalContext": decision.context}
+        return out
     if decision.context and name:
         return {"hookSpecificOutput": {"hookEventName": name, "additionalContext": decision.context}}
     return None
@@ -169,10 +175,46 @@ def _record_shape(payload: dict, client: str, cli_event: str) -> None:
 def run(client: str, cli_event: str, raw: str) -> tuple[dict | None, str]:
     if client != "codex":
         return _run(client, cli_event, raw)
-    from .detectors import codex_shell_env
+    from .events import codex_shell_env
 
     with codex_shell_env():
         return _run(client, cli_event, raw)
+
+
+def _refresh_lesson_words() -> None:
+    try:
+        from . import lessons
+
+        lessons.write_screen_words()
+    except PermissionError:
+        pass  # another concurrent hook won the atomic replace of lesson-words.json
+    except Exception as exc:  # noqa: BLE001 - self-healing cache never affects the hook
+        _log_error(exc)
+
+
+def _record_early_exit(ev, t0: float, what: str) -> None:
+    """Measure early exits with AIEFF_MEASURE_EARLY=1, or 1-in-N random sampling (plan 1.3) without a shared counter."""
+    elapsed_ms = (time.perf_counter() - t0) * 1000
+    try:
+        measure_all = os.environ.get("AIEFF_MEASURE_EARLY") == "1"
+        if measure_all:
+            action = what
+        else:
+            from . import screen
+
+            every = screen.sample_every()
+            if not screen.sampled(every):
+                return
+            action = screen.sample_action(every, what)
+        from . import store
+
+        con = store.connect()
+        try:
+            _timing(con, ev, t0, action, ms=elapsed_ms)
+        finally:
+            con.close()
+    except Exception as exc:  # noqa: BLE001 - optional sampling never fails the fast path
+        _log_error(exc)
 
 
 def _run(client: str, cli_event: str, raw: str) -> tuple[dict | None, str]:
@@ -196,6 +238,16 @@ def _run(client: str, cli_event: str, raw: str) -> tuple[dict | None, str]:
         return None, "ignored"
     if ev.kind in ("pre", "post", "postfail") and (ev.tool == "other" or (ev.kind == "pre" and ev.tool not in ("shell", "wait"))):
         return None, "ignored"
+    if ev.tool == "shell" and ev.kind in ("pre", "post", "postfail"):
+        from . import screen
+
+        screen_reason = screen.full_path_reason(ev)
+        if screen_reason is None:
+            what = "not-verification" if ev.kind == "pre" else "ordinary-post"
+            _record_early_exit(ev, t0, what)
+            return None, what
+        if screen_reason == "lesson-stale":
+            _refresh_lesson_words()
     plan = aieff_run = None
     lesson = None
     project_check_cwd = ""
@@ -241,15 +293,18 @@ def _run(client: str, cli_event: str, raw: str) -> tuple[dict | None, str]:
             action = ("worklog-clock" if worklog else "sleep-wait" if sleep else "lesson" if lesson
                       else "not-verification")
             if worklog or os.environ.get("AIEFF_MEASURE_EARLY") == "1":
+                elapsed_ms = (time.perf_counter() - t0) * 1000
                 from . import store
                 con = store.connect()
                 try:
                     if worklog:
                         detectors.record_worklog_clock(con, ev, worklog)
                     if os.environ.get("AIEFF_MEASURE_EARLY") == "1":
-                        _timing(con, ev, t0, action)
+                        _timing(con, ev, t0, action, ms=elapsed_ms)
                 finally:
                     con.close()
+            elif action == "not-verification":
+                _record_early_exit(ev, t0, action)
             if worklog or sleep or lesson:
                 text = "\n".join(filter(None, (worklog[0] if worklog else None, sleep,
                                                 lesson.text if lesson else None)))
@@ -312,8 +367,8 @@ def _speed_hook(session: str, agent: str) -> str | None:
         return None
 
 
-def _timing(con, ev, started, action, scope=None, cwd=None, run_id=None):
-    from . import attribution, classify, detectors, store
+def _timing(con, ev, started, action, scope=None, cwd=None, run_id=None, ms=None):
+    from . import attribution, classify, store
     from .events import identifier
     from .paths import cwd_key
 
@@ -321,7 +376,11 @@ def _timing(con, ev, started, action, scope=None, cwd=None, run_id=None):
         effective = cwd or (classify.effective_cwd(ev.cwd, ev.command) if ev.cwd and ev.command and not ev.argv else ev.cwd)
         project, worktree = attribution.scoped(*scope) if scope and effective else attribution.scope_for(effective)
         actor = attribution.hook_actor(ev)
-        wait_key = detectors.wait_target_key(ev, effective) if ev.tool == "wait" and project else None
+        wait_key = None
+        if ev.tool == "wait" and project:
+            from . import detectors
+
+            wait_key = detectors.wait_target_key(ev, effective)
         activity_key = None
         if ev.kind in ("post", "postfail") and project:
             if ev.tool == "shell" and ev.command:
@@ -342,7 +401,8 @@ def _timing(con, ev, started, action, scope=None, cwd=None, run_id=None):
                                   (attribution.call_key(actor, effective, "pre", invocation),)).fetchone()
                 if pre and 0 <= (seconds := time.time() - pre["t"]) <= 86400:
                     elapsed, duration_source = seconds * 1000, "hook_interval"
-        store.log_perf(con, ev.client, ev.kind, identifier(ev.tool_name), (time.perf_counter() - started) * 1000,
+        hook_ms = ms if ms is not None else (time.perf_counter() - started) * 1000
+        store.log_perf(con, ev.client, ev.kind, identifier(ev.tool_name), hook_ms,
                        action, project, actor.session, run_id, actor=actor, worktree=worktree,
                        activity_key=activity_key, elapsed_ms=elapsed, duration_source=duration_source,
                        event_key=event_key)

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import re
@@ -10,7 +9,7 @@ import sqlite3
 import time
 
 from . import classify, config
-from .events import Event
+from .events import CODEX_SHELL_ENV, Event, codex_shell_env  # noqa: F401 - re-exported for callers/tests
 from .roots import find_root, nested_policy_roots
 
 OVERRIDE_WINDOW_S = 1800      # an identical call within this window after a hold runs normally
@@ -29,11 +28,13 @@ _VOLATILE = re.compile(
 
 class Decision:
     def __init__(self, deny_reason: str | None = None, context: str | None = None, action: str = "none",
-                 updated_input: dict | None = None, scope: tuple[str, str] | None = None, run_id: int | None = None):
+                 updated_input: dict | None = None, scope: tuple[str, str] | None = None, run_id: int | None = None,
+                 system_message: str | None = None):
         self.deny_reason, self.context, self.action = deny_reason, context, action
         self.updated_input = updated_input
         self.scope = scope
         self.run_id = run_id
+        self.system_message = system_message
 
 
 class PrePlan:
@@ -230,31 +231,6 @@ def latest_reusable(con, project: str, identity_key: str | None, eff: str, fp, c
     return None
 
 
-# Codex runs every shell command with this table over its own environment (codex-cli 0.172, unified exec; the strings
-# sit together in codex.exe), while the hook process it starts has none of it. A Codex hook receipt then named an
-# environment the command never had, and `aieff result` in the Codex shell answered "environment variables LANG,
-# LC_ALL". Only names a declaration reads count (_COMMON_ENV: LANG,
-# LC_ALL); a Codex build that sets none of it makes `aieff run` and `result` in its shell disagree, never a hold.
-CODEX_SHELL_ENV = {"NO_COLOR": "1", "TERM": "dumb", "LANG": "C.UTF-8", "LC_CTYPE": "C.UTF-8", "LC_ALL": "C.UTF-8",
-                   "COLORTERM": "", "PAGER": "cat", "GIT_PAGER": "cat", "GH_PAGER": "cat", "CODEX_CI": "1"}
-
-
-@contextlib.contextmanager
-def codex_shell_env():
-    """hook.run for a Codex event: every input, receipt check and card sees the Codex shell's environment; the hook
-    process's own values come back after."""
-    saved = {name: os.environ.get(name) for name in CODEX_SHELL_ENV}
-    os.environ.update(CODEX_SHELL_ENV)
-    try:
-        yield
-    finally:
-        for name, value in saved.items():
-            if value is None:
-                os.environ.pop(name, None)
-            else:
-                os.environ[name] = value
-
-
 def _hook_inputs(ev, root, kind, cfg, cwd):
     from . import checkrun
 
@@ -292,7 +268,7 @@ def on_pre_shell(con, ev: Event, plan: PrePlan) -> Decision:
         row = latest_reusable(con, project, plan.identity, eff, fp, cfg, now, env)
         running = None if row else checkrun.running_same(con, project, plan.identity, eff, fp.value, env=env)
         candidate = row or running
-        if candidate is not None and cfg.gate_rerun and ev.session:
+        if candidate is not None and cfg.gate_rerun and cfg.gate_hold and ev.session:
             held = con.execute(
                 "SELECT id, status FROM signals WHERE project=? AND client=? AND session=? AND agent=? "
                 "AND type='rerun_hold' AND key=? AND fp=? "
@@ -569,12 +545,10 @@ def on_post_shell(con, ev: Event, wrapped_run=None) -> Decision:
         if kind == "unknown":
             return Decision(action="scope-unknown", scope=scope)
         cfg = config.load(root)
-        decision = on_post_repeat(con, ev, "This shell command", classify.normalize(ev.command) + "|" + ev.cwd,
-                                  cfg, scope, cwd=eff)
         tip = _unrecorded_check_tip(con, ev, root, cfg, eff, ended)
-        if tip is None:
-            return decision
-        return Decision(context="\n".join(x for x in (decision.context, tip) if x), action="unrecorded-check", scope=scope)
+        if tip is not None:
+            return Decision(context=tip, action="unrecorded-check", scope=scope)
+        return Decision(action="aieff-run-post" if wrapped_run else "shell-post", scope=scope)
 
     root = row["root"]
     kind = row["kind"] or find_root(root)[1]
@@ -1196,6 +1170,28 @@ def on_post_read(con, ev: Event) -> Decision:
 
 # --- context lifecycle ----------------------------------------------------------------------
 
+def _record_context_injected(con, ev: Event, scope, action: str, context: str | None,
+                             state_chars: int, lessons_chars: int) -> None:
+    """Plan v3 stage 2.4: record injected context size once per session/subagent start (never per command)."""
+    if con is None:
+        return
+    try:
+        from .attribution import scoped
+
+        project = scoped(*scope)[0] if scope and len(scope) == 2 and scope[1] != "unknown" else None
+        payload = json.dumps({
+            "chars": len(context or ""),
+            "state_chars": max(0, int(state_chars)),
+            "lessons_chars": max(0, int(lessons_chars)),
+            "action": (action or "")[:40],
+            "source": (ev.source or "")[:40],
+        }, ensure_ascii=True, separators=(",", ":"))
+        _signal(con, ev, project or "", "context_injected", ev.kind, "", None, "recorded", None, payload,
+                cwd=ev.cwd or None, no_wait=True)
+    except Exception:  # noqa: BLE001, S110 - optional telemetry never breaks session start
+        pass
+
+
 def on_session_start(con, ev: Event) -> Decision:
     import sqlite3
 
@@ -1215,8 +1211,19 @@ def on_session_start(con, ev: Event) -> Decision:
                 backup.spawn()
         except OSError:
             pass
+    update_sys = update_ctx = None
+    try:
+        from . import update_manager
+
+        update_sys, update_ctx = update_manager.session_start_hook(ev.source)
+    except Exception:  # noqa: BLE001 - update check/notice is optional and never breaks session start
+        update_sys = update_ctx = None
     scope = root, kind = fingerprint.resolve_root(ev.cwd or ".")
     if kind == "unknown":
+        if update_sys or update_ctx:
+            _record_context_injected(con, ev, scope, "update", update_ctx, 0, 0)
+            return Decision(context=update_ctx, action="update", scope=scope, system_message=update_sys)
+        _record_context_injected(con, ev, scope, "scope-unknown", None, 0, 0)
         return Decision(action="scope-unknown", scope=scope)
     cfg = config.load(root)
     # enabled = false switches the project off completely, lessons included
@@ -1245,9 +1252,16 @@ def on_session_start(con, ev: Event) -> Decision:
     if lesson_block:
         blocks.append(lesson_block)
         actions.append("lessons")
-    if not blocks:
+    if update_ctx:
+        blocks.append(update_ctx)
+        actions.append("update")
+    if not blocks and not update_sys:
+        _record_context_injected(con, ev, scope, "no-lessons", None, 0, 0)
         return Decision(action="no-lessons", scope=scope)
-    return Decision(context="\n".join(blocks), action="+".join(actions), scope=scope)
+    text = "\n".join(blocks) if blocks else None
+    action = "+".join(actions) if actions else "update"
+    _record_context_injected(con, ev, scope, action, text, len(state or ""), len(lesson_block or ""))
+    return Decision(context=text, action=action, scope=scope, system_message=update_sys)
 
 
 # --- Codex wait_agent: one long wait instead of a chain of short ones ---------------------------
@@ -1342,29 +1356,58 @@ def on_post_wait(con, ev: Event) -> Decision:
         return Decision(action="duplicate")
     result = _wait_result(ev)
     _signal(con, ev, "", "wait_result", "wait_agent", "", status="seen", detail=result)
+    if ev.client == "codex" and ev.session:
+        from . import screen
+
+        try:
+            screen.mark_wait_chain(ev.client, ev.session, ev.agent, open_=(result == "timeout"))
+        except OSError:
+            pass
     return Decision(action=f"wait-{result}")
 
 
 def _record_wait_activity(con, ev: Event) -> None:
     """A delivered shell result ends this agent's current timeout chain, if it has one."""
+    from . import screen
+
     last = con.execute(_WAIT_HISTORY, (ev.session, ev.agent, ev.client, 1)).fetchone()
     if last is not None and last["detail"] == "timeout" and time.time() - last["t"] <= WAIT_CHAIN_SPAN_S:
         _signal(con, ev, "", "wait_activity", "wait_agent", "", status="seen", detail="shell-result")
+        try:
+            screen.mark_wait_chain(ev.client, ev.session, ev.agent, open_=False)
+        except OSError:
+            pass
+    elif last is not None:
+        # Remove only if the marker predates the non-timeout/expired event, so a concurrent wait_agent is never lost.
+        try:
+            marker = screen.wait_chain_marker(ev.client, ev.session, ev.agent)
+            if os.stat(marker).st_mtime <= last["t"]:
+                screen.mark_wait_chain(ev.client, ev.session, ev.agent, open_=False)
+        except OSError:
+            pass
 
 
 def on_subagent_start(con, ev: Event) -> Decision:
     if ev.client != "claude":
         return Decision(action="ignored")
     scope = None
+    state_text = lesson_text = text = None
     try:
         from . import fingerprint, startup
 
         if ev.cwd:
             scope = fingerprint.resolve_root(ev.cwd)
-        text = startup.subagent_card(con, ev.cwd, scope)
+        state_text, lesson_text, text = startup.subagent_card_parts(con, ev.cwd, scope)
     except Exception:  # noqa: BLE001 - optional context; never block a subagent
-        text = None
-    return Decision(context=text, action="subagent-card" if text else "subagent-nothing", scope=scope)
+        state_text = lesson_text = text = None
+    action = "subagent-card" if text else "subagent-nothing"
+    lessons_len = len(lesson_text or "") if text else 0
+    if text and state_text:
+        state_len = max(0, len(text) - lessons_len - (1 if lessons_len and len(text) > lessons_len else 0))
+    else:
+        state_len = 0
+    _record_context_injected(con, ev, scope, action, text, state_len, lessons_len)
+    return Decision(context=text, action=action, scope=scope)
 
 
 def dispatch(con, ev: Event, plan: PrePlan | None = None, *, wrapped_run=None) -> Decision:

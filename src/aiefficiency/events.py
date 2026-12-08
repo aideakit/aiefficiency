@@ -34,6 +34,30 @@ _ID = re.compile(r"[\w.:-]{1,192}", re.ASCII)
 # Leading blanks of one line only: `^\s*` also crossed line breaks, so whitespace-only output took quadratic time.
 _TRUNCATED = re.compile(r"(?im)^[^\S\n]*+(?:\[\.\.\. .*cut|.*output (?:was )?truncated|…\d+ tokens truncated…)")
 
+# Codex runs every shell command with this table over its own environment (codex-cli 0.172, unified exec), while the
+# hook process it starts has none of it. Kept in events.py (1.8.9) so Codex fast-path exits never import detectors.
+CODEX_SHELL_ENV = {"NO_COLOR": "1", "TERM": "dumb", "LANG": "C.UTF-8", "LC_CTYPE": "C.UTF-8", "LC_ALL": "C.UTF-8",
+                   "COLORTERM": "", "PAGER": "cat", "GIT_PAGER": "cat", "GH_PAGER": "cat", "CODEX_CI": "1"}
+
+
+class codex_shell_env:
+    """hook.run for a Codex event: every input, receipt check and card sees the Codex shell's environment; the hook
+    process's own values come back after."""
+
+    def __init__(self) -> None:
+        self._saved: dict[str, str | None] = {}
+
+    def __enter__(self) -> None:
+        self._saved = {name: os.environ.get(name) for name in CODEX_SHELL_ENV}
+        os.environ.update(CODEX_SHELL_ENV)
+
+    def __exit__(self, *_exc) -> None:
+        for name, value in self._saved.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
 
 def identifier(value) -> str | None:
     return value if isinstance(value, str) and _ID.fullmatch(value) and value != "unknown" else None

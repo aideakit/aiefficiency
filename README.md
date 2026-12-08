@@ -4,7 +4,7 @@
 
 AIEFFICIENCY is a set of local hooks and a command-line tool for Claude Code and Codex. It records every check your agents run as a receipt, lets other agents and later sessions reuse a result that still holds, makes heavy test runs take turns on one machine, and shows where check time goes.
 
-Version 1.8.8 · Windows · Python 3.11+ · standard library only · no network, no telemetry · [MIT license](LICENSE)
+Version 1.9.1 · Windows · Python 3.11+ · standard library only · optional 24h GitHub Releases check, no telemetry · [MIT license](LICENSE)
 
 [Quick start](#quick-start) · [Features](#key-features) · [Benchmarks](docs/benchmarks/README.md) · [Examples](examples/README.md) · [Documentation](#documentation) · [Changelog](CHANGELOG.md)
 
@@ -69,7 +69,7 @@ The picture is illustrative. Measured numbers, including where AIEFFICIENCY did 
 | Session continuity | At session start and after a compaction, a short card brings back the checks that still apply and the ones still running | Automatic |
 | Project lessons | Confirmed lessons (`aieff lesson add`) are shown to agents at session start | Shown automatically; added on request |
 | Local storage | One SQLite database and plain log files in the install folder; nothing leaves the machine | Automatic |
-| Safe installation, updates, rollback | `install --dry-run` shows every change; each edited file is backed up first; `deploy` and `rollback` switch releases; `uninstall` removes only AIEFFICIENCY's entries | On request |
+| Safe installation, updates, rollback | `aieff update` checks official GitHub Releases (at most once per 24 h, async) and installs verified updates after explicit user confirmation; `install --dry-run` shows every change; each edited file is backed up first; `deploy` and `rollback` switch releases; `uninstall` removes only AIEFFICIENCY's entries | Async check on session start; install on explicit user command |
 
 ## How it works
 
@@ -147,7 +147,8 @@ The first time an agent works in a project with tests, it creates `.aiefficiency
 
 ## Privacy and security
 
-- Everything stays on your machine: one SQLite database, check logs and backups under the install folder. There are no network calls and no telemetry.
+- Everything stays on your machine: one SQLite database, check logs and backups under the install folder. There is no telemetry.
+- **Update Manager (1.9.1):** at most once every 24 hours, a detached background check sends a plain HTTPS `GET` to the official public GitHub Releases API (`aideakit/aiefficiency`) with no project paths, commands, session IDs, user data, or API keys. Notifications are shown once per new public stable release at session start. Updates are installed **only** after explicit user confirmation (`aieff update`). Turn automatic checks off anytime with `aieff update disable` (or `AIEFF_UPDATE_DISABLE=1`).
 - AIEFFICIENCY never starts a model by default. The Advisor and Maintainer are started by your own agent in your own client, under that client's provider and settings.
 - Hooks read the command an agent is about to run and the files of the project. Client transcripts are read only by `aieff report --losses`, on request.
 - Hook error logs keep the error type and code location, never the command text.

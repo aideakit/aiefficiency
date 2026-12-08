@@ -52,11 +52,20 @@ CREATE INDEX IF NOT EXISTS tests_run_test ON tests(run_id, test);
 CREATE INDEX IF NOT EXISTS tests_fail ON tests(run_id, test) WHERE outcome='fail';
 CREATE TABLE IF NOT EXISTS marks(
   id INTEGER PRIMARY KEY, repo TEXT, branch TEXT, kind TEXT, t REAL, until REAL, done REAL, by TEXT);
+CREATE TABLE IF NOT EXISTS slot_runs(
+  run_id INTEGER PRIMARY KEY, t REAL, project TEXT, root TEXT, mode TEXT, lane TEXT, expected_s REAL, t_start REAL,
+  waited_s REAL, t_end REAL, promoted INTEGER, outcome TEXT, bypass TEXT, reason TEXT, behind TEXT);
+CREATE INDEX IF NOT EXISTS slot_runs_t ON slot_runs(t);
 """
 
 # Version 7 (long checks, 1.3.0): per-test results of a run read from junit (tests), the run's repository, branch, tree
 # and project receipt (run_meta), and review marks (marks).
-SCHEMA_VERSION = 9
+# Version 10 (1.8.9): slot_runs, one row per `aieff run` that decided about the machine slot (checkrun.record_slot_run):
+# t = arrival (queued) time, t_start = when the check got the slot (or, without it, started), waited_s (0 included),
+# t_end = when the slot was given back (the end of the check), lane main|side|none, mode full|heavy, promoted by
+# [slot] max_wait_min, outcome ran|timeout|interrupted|bypass, bypass slot_off|nested|nested_tree|light_history|
+# unavailable with its reason. A new table only: the migration keeps every existing row. Rows expire with RETENTION_DAYS.
+SCHEMA_VERSION = 10
 # Columns added after schema version 1; applied when missing (older databases keep their rows).
 # Version 5 (check receipts): source 'hook' (NULL in older rows) or 'run' (`aieff run`); the runner's pid and
 # creation time (liveness without PID reuse); label/scope given by the caller; bg = started detached;
@@ -433,7 +442,7 @@ def gc(con: sqlite3.Connection, force: bool = False) -> dict:
         counts["tests_pass"] = prune_tests(con, GC_PRUNE_MAX - counts["tests"], now)
     counts["run_meta"] = con.execute("DELETE FROM run_meta WHERE run_id NOT IN (SELECT id FROM runs)").rowcount
     for table, col in (("signals", "t"), ("streaks", "t"), ("ctx", "t"), ("perf", "t"), ("seen", "t"), ("marks", "t"),
-                       ("measurements", "t")):
+                       ("measurements", "t"), ("slot_runs", "t")):
         counts[table] = con.execute(f"DELETE FROM {table} WHERE {col} < ?", (cutoff,)).rowcount
     removed = 0
     out_root = (state_dir() / "out").resolve()

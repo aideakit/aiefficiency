@@ -470,11 +470,12 @@ def loop_opportunities(con, project: str | list[str], client: str, session: str,
     """Read a bounded slice of retained events. Each observation describes known calls, not intent or worker state.
     `project` is one project ID or a list of them (the worktrees of one repository)."""
     from .checkrun import RECEIPT_VERSION
+    from .screen import NOT_SAMPLED_SQL
 
     projects = json.dumps([project] if isinstance(project, str) else sorted(project))
     rows = con.execute(
         "WITH sample AS (SELECT rowid AS obs_id,* FROM measurements WHERE project IN (SELECT value FROM json_each(?)) "
-        "AND client=? AND session=? AND t>=? "
+        f"AND client=? AND session=? AND t>=? AND {NOT_SAMPLED_SQL} "
         "ORDER BY t DESC, rowid DESC LIMIT ?) "
         "SELECT m.*,r.id AS receipt_id,r.identity_key,r.invocation_key,r.cwd_key,r.fp_pre,r.fp_post,r.env,r.env_post,r.out_hash,"
         "r.outcome,r.exit_code,r.t_start,r.t_end,r.duration_ms FROM sample m LEFT JOIN runs r "

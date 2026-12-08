@@ -46,6 +46,10 @@ def _append(path: Path, rec: dict) -> None:
     line = json.dumps(rec, ensure_ascii=False) + "\n"
     with open(path, "a", encoding="utf-8", newline="\n") as f:
         f.write(line)
+    try:
+        write_screen_words()
+    except OSError:
+        pass
 
 
 def _fold(path: Path) -> dict[str, dict]:
@@ -278,3 +282,69 @@ def _matches_command(record: dict, command: str) -> bool:
         return False
     folded = command.casefold()
     return all(isinstance(part, str) and 1 <= len(part) <= 120 and part.casefold() in folded for part in parts)
+
+
+_TIMED_LOG_RULE = [
+    ["worklog", "decisions", "report"],
+    [".md"],
+    [":"],
+    ["add-content", "set-content", "out-file", "tee-object", "appendalltext", "writealltext", "tee", ">"],
+]
+
+
+def _lesson_screen_rules(record: dict) -> list[list[list[str]]]:
+    """Screen rules (AND of OR-groups) that are a superset of `_matches_command(record, ...)`."""
+    out: list[list[list[str]]] = []
+    event = record.get("command_event")
+    if event == "timed-log-update":
+        out.append(_TIMED_LOG_RULE)
+    elif isinstance(event, str) and event.strip():
+        out.append([[""]])  # unknown future command_event: always take the full path
+    parts = record.get("command_contains")
+    if isinstance(parts, list) and 1 <= len(parts) <= 8:
+        groups = [[part.casefold()] for part in parts if isinstance(part, str) and 1 <= len(part) <= 120]
+        if len(groups) == len(parts):
+            out.append(groups)
+    return out
+
+
+def write_screen_words() -> str:
+    """Write `<state>/lesson-words.json` for `screen._lesson_reason` from every lesson file `pre_shell_lesson` reads."""
+    from . import screen
+
+    state = screen.state_dir()
+    global_path = str(GLOBAL_FILE)
+    sources: dict[str, list[int]] = {}
+    rules: list[list[list[str]]] = []
+    for path in screen.lesson_sources(state, global_path):
+        try:
+            st = os.stat(path)
+        except (FileNotFoundError, NotADirectoryError):
+            continue
+        sources[path] = [st.st_mtime_ns, st.st_size]
+        # Let OSError propagate rather than writing empty rules over a transiently unreadable lesson file.
+        try:
+            records = _fold(Path(path)).values()
+        except UnicodeError:
+            records = ()
+        for record in records:
+            evidence = record.get("evidence")
+            if record.get("status") != "confirmed" or not isinstance(evidence, str) or not evidence.strip():
+                continue
+            for rule in _lesson_screen_rules(record):
+                if rule not in rules:
+                    rules.append(rule)
+    os.makedirs(state, exist_ok=True)
+    target = os.path.join(state, screen.LESSON_WORDS)
+    tmp = f"{target}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8", newline="\n") as f:
+            json.dump({"global": global_path, "sources": sources, "rules": rules}, f, ensure_ascii=False)
+        os.replace(tmp, target)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+    return target

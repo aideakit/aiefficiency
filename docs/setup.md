@@ -77,19 +77,21 @@ agent = true
 
 `[checks] full` identifies your complete check. `full_when` tells `aieff plan` when to suggest it. Each `[[checks.rule]]` maps changed paths to a focused check. With `[gate] rerun = false` you can observe the advice while repeated commands continue to run. Change it to `true` to let a hook hold the first eligible repeat of a matching passing check.
 
-The `[fingerprint] ignore` list preserves the default exclusions and adds `.check-results/`. AIEFFICIENCY can detect changes to Git-ignored files, so it needs this entry for the JUnit output the check writes. Keep actual inputs to the check, such as data and fixture files, outside this output directory.
+The `[fingerprint] ignore` list preserves the default exclusions and adds `.check-results/`. AIEFFICIENCY can recognize a newly created Git-ignored report as output from the check. The directory exclusion also keeps later overwrites of these reports from invalidating a receipt. Keep check inputs, such as data and fixture files, outside this directory.
 
 Projects can add configuration over time. For a runner that already writes its own JSON receipt, see the [receipt field mapping](configuration.md#per-test-results-from-your-own-runner) and the [first-failure timing example](usage.md#setting-up-a-project-runner).
 
 ## 3. Record and inspect a check
 
-From the project root, first ask which checks fit the changes, then run one through AIEFFICIENCY. Use the same command in the project's Claude Code or Codex session to see attribution in the receipt.
+From the project root, run `aieff plan` and select a check that fits the changes. For a change under `tests/api/`, the sample configuration suggests this targeted check.
 
 ```powershell
 aieff plan
-aieff run -- python -m pytest -q --junitxml=.check-results/full.xml
+aieff run -- python -m pytest -q tests/api --junitxml=.check-results/api.xml
 aieff result --list
 ```
+
+For a baseline or a required full check, use `aieff run -- python -m pytest -q --junitxml=.check-results/full.xml`. Run any targeted checks suggested by the plan first. Run the check from the project's Claude Code or Codex session to see that session's attribution in the receipt.
 
 `aieff run` prints the receipt number and outcome. Open that receipt with `aieff result 42`, substituting the number from your run. Check whether it still applies to your files and environment before sharing it with another agent. Use `aieff wait 42 --timeout 170` for a receipt that is still running.
 

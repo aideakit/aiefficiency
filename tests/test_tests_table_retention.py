@@ -206,7 +206,7 @@ def test_hooks_never_convert_or_prune_an_old_database_and_aieff_gc_converts_it(t
     counts = store.gc(con, force=True)  # `aieff gc`
     assert counts["tests_indexes"]["converted"] and counts["tests_pass"] == 300, counts
     assert _indexes(con) == ["tests_fail", "tests_run_test"] and _left(con, old) == [0]
-    assert con.execute("PRAGMA user_version").fetchone()[0] == store.SCHEMA_VERSION == 9
+    assert con.execute("PRAGMA user_version").fetchone()[0] == store.SCHEMA_VERSION == 10
     assert not con.in_transaction
     plan = " ".join(r[3] for r in con.execute(
         "EXPLAIN QUERY PLAN SELECT test FROM tests WHERE run_id=? AND outcome='fail'", (old[0],)))

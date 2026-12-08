@@ -70,14 +70,8 @@ def test_an_ordinary_command_hook_loads_no_heavy_module(git_project, hook_env, k
     if kind == "pre":
         assert got["action"] == "not-verification"
         return
-    assert got["action"] == "streak-1"
-    con = store.connect()
-    try:  # the post still records its call: the seen guard, the output streak and the measurement
-        assert con.execute("SELECT COUNT(*) FROM seen WHERE kind='post'").fetchone()[0] == 1
-        assert con.execute("SELECT COUNT(*) FROM streaks WHERE session=?", (SESSION,)).fetchone()[0] == 1
-        assert con.execute("SELECT COUNT(*) FROM measurements WHERE session=?", (SESSION,)).fetchone()[0] == 1
-    finally:
-        con.close()
+    assert got["action"] == "ordinary-post"
+    assert not (Path(hook_env["AIEFF_STATE_DIR"]) / "aieff.sqlite3").exists()
 
 
 def test_a_check_still_loads_what_it_needs(git_project, hook_env):

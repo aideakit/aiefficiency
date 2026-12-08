@@ -26,9 +26,11 @@ def _clients(value: str) -> list[str]:
 def cmd_install(a) -> int:
     _need_repo()
     from . import install
-    res = install.install(_clients(a.client), rules=not a.no_rules, dry=a.dry_run, codex_wait=a.codex_wait)
+    rules_only = bool(getattr(a, "rules_only", False))
+    res = install.install(_clients(a.client), rules=not a.no_rules, dry=a.dry_run, codex_wait=a.codex_wait,
+                          rules_only=rules_only)
     print(json.dumps(res, ensure_ascii=False, indent=2))
-    if "codex" in _clients(a.client):
+    if not rules_only and "codex" in _clients(a.client):
         trust = install.codex_trust()
         if trust and not all(t["trust_entry"] for t in trust):
             print("Codex: new hooks must be approved once by you in Codex before they run "
@@ -90,7 +92,7 @@ def cmd_report(a) -> int:
 
         if len(a.compare) != 2 or not all(x.isdigit() for x in a.compare) or a.session is not None or a.current \
                 or a.client is not None or a.losses or a.never_run or a.repository or a.project_receipts \
-                or a.summary or a.durations or a.speed or a.run is not None:
+                or a.summary or a.durations or a.speed or a.value or a.run is not None:
             raise ValueError("--compare N M takes two check numbers and only --top and --json")
         con = store.connect_readonly()
         try:
@@ -101,6 +103,22 @@ def cmd_report(a) -> int:
         return 0
     if a.compare is not None:
         a.compare = a.compare[0]
+    if a.value:
+        from . import store, value_report
+
+        if (a.losses or a.never_run or a.repository or a.project_receipts or a.summary or a.durations
+                or a.speed or a.run is not None or a.current or a.session is not None or a.client is not None
+                or a.compare is not None or a.from_date is not None or a.to_date is not None):
+            raise ValueError("--value takes only --days, --project and --json")
+        days = 14 if a.days is None else a.days
+        con = store.connect_readonly() if store.db_path().exists() else None
+        try:
+            rep = value_report.build(con, days, a.project)
+        finally:
+            if con is not None:
+                con.close()
+        _print(report.as_json(rep) if a.json else value_report.render(rep))
+        return 0
     if a.losses:
         from . import losses, period_summary, store
 
@@ -904,6 +922,94 @@ def _rules_block_step() -> dict:
     return step
 
 
+def cmd_update(a) -> int:
+    from . import update_manager
+
+    action = a.action or "install"
+    if action == "check":
+        res = update_manager.check_updates(force=not a.background, background=a.background)
+        if a.background:
+            return 0
+        if a.json:
+            _print(json.dumps(res, ensure_ascii=False, indent=2))
+        elif not res.get("ok"):
+            print(f"error: {res.get('error', 'update check failed')}", file=sys.stderr)
+            return 1
+        elif res.get("update_available") and res.get("latest"):
+            _print(update_manager.format_user_notification(res["latest"], res.get("installed")))
+        else:
+            latest = res.get("latest") or {}
+            ver = latest.get("version") or "unknown"
+            _print(f"[AIEFFICIENCY] Up to date (installed {res.get('installed')}, latest public {ver}).")
+        return 0 if res.get("ok") else 1
+
+    if action == "status":
+        info = update_manager.get_status()
+        _print(json.dumps(info, ensure_ascii=False, indent=2) if a.json else update_manager.render_status(info))
+        return 0
+
+    if action == "later":
+        res = update_manager.snooze(days=a.days)
+        if a.json:
+            _print(json.dumps(res, ensure_ascii=False, indent=2))
+        else:
+            _print(f"[AIEFFICIENCY] Update reminder snoozed for {res['snoozed_days']} day(s) (until {res['snoozed_until']}).")
+        return 0
+
+    if action == "skip":
+        res = update_manager.skip_version(a.version)
+        if a.json:
+            _print(json.dumps(res, ensure_ascii=False, indent=2))
+        else:
+            _print(f"[AIEFFICIENCY] Skipped version {res['skipped']}. Newer releases will still notify.")
+        return 0
+
+    if action in ("disable", "enable"):
+        res = update_manager.set_enabled(action == "enable")
+        if a.json:
+            _print(json.dumps(res, ensure_ascii=False, indent=2))
+        else:
+            state = "enabled" if res["enabled"] else "disabled"
+            _print(f"[AIEFFICIENCY] Automatic update checks {state}.")
+        return 0
+
+    if action == "install":
+        res = update_manager.perform_update(
+            yes=a.yes,
+            dry_run=a.dry_run,
+            sha256=a.sha256,
+            require_checksum=a.require_checksum,
+        )
+        if a.json:
+            _print(json.dumps(res, ensure_ascii=False, indent=2))
+        elif res.get("up_to_date"):
+            _print(f"[AIEFFICIENCY] {res['message']}")
+        elif res.get("dry_run"):
+            _print(
+                f"[AIEFFICIENCY] Dry run: {res['installed']} -> {res['available']} "
+                f"({res['install_kind']}, checksum={'yes' if res['checksum_available'] else 'none'})"
+            )
+            _print(f"  Download: {res['download_url']}")
+            _print(f"  Details:  {res['release_url']}")
+        elif res.get("updated"):
+            _print(
+                f"[AIEFFICIENCY] Updated {res['previous_version']} -> {res['installed_version']} "
+                f"(doctor ok; rollback: `{res['rollback_command']}`)."
+            )
+            if res.get("install_note"):
+                _print(f"  Note: {res['install_note']}")
+        elif res.get("cancelled"):
+            _print(f"[AIEFFICIENCY] {res['message']}")
+        else:
+            print(f"error: {res.get('error', 'update failed')}", file=sys.stderr)
+            if res.get("rollback_info"):
+                print(f"rollback: {res['rollback_info']}", file=sys.stderr)
+            return 1
+        return 0 if res.get("ok") else 1
+
+    raise ValueError(f"unknown update action: {action}")
+
+
 def cmd_doctor(a) -> int:
     """End-to-end self-test of the hook process with simulated payloads in a throw-away state dir."""
     results, times = [], []
@@ -917,7 +1023,7 @@ def cmd_doctor(a) -> int:
         sid = str(uuid.uuid4())
         cmd = "python -m pytest -q"
         check = [sys.executable, "-c", "print('Ran 1 test in 0.0s'); print(); print('OK')"]
-        (proj / ".aiefficiency.toml").write_text("".join(
+        (proj / ".aiefficiency.toml").write_text("[gate]\nhold = true\n" + "".join(
             f"[[checks.inputs]]\nargv = {json.dumps(argv)}\nfiles = []\nenv = []\n"
             for argv in (cmd.split(), check)
         ), encoding="utf-8")
@@ -988,6 +1094,8 @@ def main(argv: list[str]) -> int:
                    help="add the Codex wait_agent hook (a new hook: approve it once in Codex /hooks)")
     s.add_argument("--no-codex-wait", dest="codex_wait", action="store_false",
                    help="remove the Codex wait_agent hook (default: keep what is installed)")
+    s.add_argument("--rules-only", action="store_true",
+                   help="update only existing managed rules blocks in client files (never touches hooks or runtime)")
     s.set_defaults(fn=cmd_install)
 
     s = sub.add_parser("uninstall", help="remove our hooks (and the rules block); other settings stay")
@@ -1039,6 +1147,10 @@ def main(argv: list[str]) -> int:
     s.add_argument("--never-run", action="store_true",
                    help="tests no check in the worktrees of this Git repository executed in --days (only skipped), "
                         "grouped by the JUnit skip reason, platform skips apart")
+    s.add_argument("--value", action="store_true",
+                   help="value summary from already-recorded data (Plan v3 2.1): hook cost layers, per-1000-cmd "
+                        "estimate, savings, unknown outcomes, slot_runs, reliability/10k, rules & card sizes, "
+                        "split by work projects / AIEFFICIENCY / stands (default --days 14)")
     s.add_argument("--losses", action="store_true",
                    help="where the agents of this project lost time (read-only, from transcripts, receipts and the "
                         "database): proven losses apart from possible ones; --session ID[,ID] narrows to those "
@@ -1179,6 +1291,19 @@ def main(argv: list[str]) -> int:
     s.add_argument("--period", type=float, default=30.0, help="watch interval in seconds")
     s.add_argument("--count", type=int, default=0, help="watch stops after this many scans (0 waits for Ctrl+C)")
     s.set_defaults(fn=cmd_watchdog)
+
+    s = sub.add_parser("update", help="check for public releases, manage reminders, or install a verified update")
+    s.add_argument("action", nargs="?", choices=["install", "check", "status", "later", "skip", "disable", "enable"],
+                   default="install")
+    s.add_argument("version", nargs="?", help="version to skip (with `update skip`)")
+    s.add_argument("--days", type=int, default=7, help="days to snooze reminders (with `update later`)")
+    s.add_argument("--yes", action="store_true", help="confirm update installation (only after explicit user approval)")
+    s.add_argument("--dry-run", action="store_true", help="preview update without modifying files")
+    s.add_argument("--sha256", help="expected SHA-256 digest of the release archive")
+    s.add_argument("--require-checksum", action="store_true", help="refuse update unless a SHA-256 checksum is verified")
+    s.add_argument("--background", action="store_true", help=argparse.SUPPRESS)
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_update)
 
     s = sub.add_parser("lesson", help="record, confirm, retire, list, promote lessons")
     s.add_argument("action", choices=["add", "list", "confirm", "retire", "review", "promote"])

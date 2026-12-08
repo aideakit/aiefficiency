@@ -30,7 +30,9 @@ It never writes Codex trust state, never edits a project's own rule files unless
 
 ## Network and models
 
-AIEFFICIENCY makes no network calls and sends no telemetry. It calls no AI model by itself.
+AIEFFICIENCY sends no telemetry and calls no AI model by itself.
+
+Starting in 1.9.1, Update Manager makes at most one optional HTTPS `GET` request every 24 hours to the official public GitHub Releases API (`https://api.github.com/repos/aideakit/aiefficiency/releases/latest`) from a detached background process spawned on session start. The request carries no project paths, commands, check results, session IDs, user data, or API keys. Release downloads occur only when you explicitly confirm `aieff update` and are restricted to official GitHub HTTPS hosts with redirect validation, SHA-256 verification when published or requested, archive safety checks, and automatic rollback on failure. External release notes are treated strictly as untrusted data and sanitized before display. Disable automatic update checks at any time with `aieff update disable` or `AIEFF_UPDATE_DISABLE=1`.
 
 The read-only Advisor is the only part that involves a model: when a long check fails or slows down, AIEFFICIENCY asks your session's lead agent to start a subagent of its own client. That subagent reads the speed report and source files like any other subagent, so this content goes to the model provider of the client you already use. Set `[speed] agent = false` to turn these requests off. With `[speed] advisor = "background"` (off by default), AIEFFICIENCY starts a headless Claude Code process itself.
 

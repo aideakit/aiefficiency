@@ -705,13 +705,26 @@ def restore_state(backup: Path, destination: Path) -> dict:
 
 # --- public ----------------------------------------------------------------------------------
 
-def install(clients: list[str], rules: bool = True, dry: bool = False, codex_wait: bool | None = None) -> list[dict]:
-    """codex_wait: True adds the Codex wait_agent groups, False removes them, None keeps what is installed."""
+def install(clients: list[str], rules: bool = True, dry: bool = False, codex_wait: bool | None = None,
+            rules_only: bool = False) -> list[dict]:
+    """codex_wait: True adds the Codex wait_agent groups, False removes them, None keeps what is installed.
+    rules_only: update only existing managed rules blocks (never touches settings.json, hooks.json, or runtime)."""
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    if codex_wait is None:
-        codex_wait = codex_wait_installed()
     t = targets()
     res = []
+    if rules_only:
+        for client, key in (("claude", "claude_rules"), ("codex", "codex_rules")):
+            if client not in clients:
+                continue
+            p = t[key]
+            if not p.is_file():
+                continue
+            txt = p.read_bytes().decode("utf-8", errors="replace")
+            if _BLOCK_RE.search(txt):
+                res.append(_install_rules(p, stamp, dry))
+        return res
+    if codex_wait is None:
+        codex_wait = codex_wait_installed()
     if not dry:
         rt = deploy()
         res.append({"file": str(RUNTIME), "changed": rt["deployed"], "runtime": rt})

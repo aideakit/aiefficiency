@@ -29,6 +29,7 @@ def test_process_fail_open_on_garbage_and_corrupt_db(isolated_state, project):
 def test_disable_flag_and_env(isolated_state, project):
     from conftest import declare_inputs
 
+    (project / ".aiefficiency.toml").write_text("[gate]\nhold = true\n", encoding="utf-8")  # the hook hold is off by default (1.8.9)
     declare_inputs(project, CMD)
     a = Agent(project)
     a.run(CMD)

@@ -328,34 +328,41 @@ def context_card(con, cwd: str, *, query: str = "", role: str = "unknown", conti
     return _join_context(state, lesson_text)
 
 
-def subagent_card(con, cwd: str, resolved=None, *, role: str = "subagent") -> str | None:
-    """At subagent start, surface current check evidence and bounded project lessons."""
+def subagent_card_parts(con, cwd: str, resolved=None, *, role: str = "subagent") -> tuple[str | None, str | None, str | None]:
+    """Return (state_card_text, lesson_text, combined_text) for SubagentStart (1.9.0 records card size)."""
     from . import config, fingerprint
 
     if not cwd or not os.path.isabs(cwd) or not os.path.isdir(cwd):
-        return None
+        return None, None, None
     root, kind = resolved if resolved is not None else fingerprint.resolve_root(cwd)
     if not _project_scope(root, kind):
-        return None
+        return None, None, None
     cfg = config.load(root)
     if not cfg.enabled:
-        return None
+        return None, None, None
     origin = _lesson_origin(root, kind) if not cfg.error else None
     lesson_text = lesson_context(root, role=role, limit=CONTEXT_LESSON_LIMIT, max_chars=MAX_CHARS // 2,
                                  include_global=False, linked_origin=origin)
     if con is None or not cfg.state_card:
-        return lesson_text
+        return None, lesson_text, lesson_text
     now = time.time()
     try:
         parts = _project_lines(con, root, kind, cfg, now, True, cwd) + _below_lines(con, root, kind, now, True)
     except (OSError, sqlite3.Error, RuntimeError):
-        return lesson_text
+        return None, lesson_text, lesson_text
     parts = [redact(p) for p in parts if p]
     if not parts:
-        return lesson_text
-    text = (f"[AIEFFICIENCY] Recorded checks in {root} (recorded outcomes for the current project):\n"
-            + "\n".join(f"- {p}" for p in parts))
-    return _join_context(_cut_state(text), lesson_text)
+        return None, lesson_text, lesson_text
+    state_text = _cut_state(
+        f"[AIEFFICIENCY] Recorded checks in {root} (recorded outcomes for the current project):\n"
+        + "\n".join(f"- {p}" for p in parts)
+    )
+    return state_text, lesson_text, _join_context(state_text, lesson_text)
+
+
+def subagent_card(con, cwd: str, resolved=None, *, role: str = "subagent") -> str | None:
+    """At subagent start, surface current check evidence and bounded project lessons."""
+    return subagent_card_parts(con, cwd, resolved, role=role)[2]
 
 
 def _checkpoint_path(root: str, kind: str, checkpoint: str) -> str:
@@ -431,8 +438,9 @@ def _cut_state(text: str) -> str:
 
 def card(con, cwd: str, client: str = "claude", source: str = "", resolved=None, *,
          compact_only: bool = False) -> str | None:
-    """source 'compact' or 'resume': the agent has lost or is picking up its working context, so the card also
-    names the last WORKLOG.md entry with its recorded next step."""
+    """Session-start card (shown only when there is a running or still-valid check, or a mandatory warning).
+    source 'compact': context was wiped, so the card also names the last WORKLOG.md entry with its recorded next step.
+    source 'resume': still checks built-in receipts for receipt_ids, without dumping WORKLOG.md when no checks apply."""
     from . import config, fingerprint, project_rules
 
     if not cwd:
@@ -454,10 +462,10 @@ def card(con, cwd: str, client: str = "claude", source: str = "", resolved=None,
     resumed = source in ("compact", "resume")
     if full and kind == "git":  # no measured benefit for a new session: only on request
         parts.append(git_line(root, now))
-    if full and not resumed:
+    if full and source != "compact":
         parts.append(worklog_line(root, now))
     parts += _project_lines(con, root, kind, cfg, now, not full, cwd, receipt_ids=resumed)
-    if resumed:
+    if source == "compact":
         parts.append(worklog_line(root, now))
     parts += _below_lines(con, root, kind, now, not full, receipt_ids=resumed)
     parts = [redact(p) for p in parts if p]

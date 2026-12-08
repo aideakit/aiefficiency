@@ -83,8 +83,8 @@ def rerun_hold(run: dict, session: str, agent: str, fp_desc: str, tail: str, ear
 
 
 def rerun_advice(run: dict, session: str, agent: str, fp_desc: str) -> str:
-    """Advise mode (AIEFF_MODE=advise, [rerun] hold off, no session): the command runs now, so the text must not
-    present the earlier run as this call's result."""
+    """Advise mode (AIEFF_MODE=advise, `[gate] hold` off (the default), `[gate] rerun` off, or no session):
+    the command runs now, so the text must not present the earlier run as this call's result."""
     how = run.get("verdict") or ""
     if run["outcome"] == "pass":
         outcome = f"PASSED ({how})" if how else "PASSED"

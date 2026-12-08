@@ -94,7 +94,22 @@ The hooks never run the files in `src\`. `deploy` (also run by `install`) copies
 | Return to the previous release and its state | `python -I -B bin\aieff.py rollback` |
 | Restore a state backup into a fresh folder | `python -I -B bin\aieff.py restore-state <backup> <destination>` |
 
-Run `install` again only when the hook set or the rules block changed. When a new release changes the database schema, `deploy` prepares a separate copy of the state for it and keeps the old one, so `rollback` stays possible.
+Run `install` again only when the hook set or the rules block changed (use `install --rules-only` to update only existing managed rules blocks without touching `hooks.json` or `settings.json`). When a new release changes the database schema, `deploy` prepares a separate copy of the state for it and keeps the old one, so `rollback` stays possible.
+
+## Automatic update checks and safe updates (1.9.1)
+
+AIEFFICIENCY checks official GitHub Releases (`aideakit/aiefficiency`) asynchronously at most once every 24 hours per installation and caches the result in `state\update-state.json` (shared across Claude Code, Codex, all projects, and subagents). Ordinary shell hooks never perform network calls.
+
+- **Notifications:** when a newer stable public release is found (never drafts, prereleases, or local versions newer than public), `SessionStart` displays a short user-visible notice (`systemMessage`) once per version. Release notes are sanitized and never injected into AI instructions.
+- **Commands:**
+  - `aieff update status` — installed version, latest cached version, auto-check state, install type, and release notes.
+  - `aieff update check` — manual check immediately (ignores the 24-hour interval).
+  - `aieff update` — download, verify, back up, deploy, and run `doctor` after explicit user confirmation (`--dry-run` previews; `--yes` skips the interactive prompt after user approval; AI agents must not run updates without explicit permission). Refuses to overwrite local source edits or run while checks are active, never modifies Codex `hooks.json` automatically, and rolls back automatically if `deploy` or `doctor` fails.
+  - `aieff update later [--days N]` — snooze reminders (default 7 days).
+  - `aieff update skip [VERSION]` — skip a specific version (newer versions still notify).
+  - `aieff update disable` / `aieff update enable` — disable or re-enable automatic 24-hour checks (`AIEFF_UPDATE_DISABLE=1` also disables them).
+- **Privacy:** no telemetry; only a plain HTTPS `GET` to GitHub Releases. No project, command, or user data is sent.
+- **Upgrading from 1.8.8 or 1.9.0:** earlier versions do not include Update Manager, so update once manually (`git pull` or extract the release archive into your install folder, keeping `state\` and `runtime\`, then run `python -I -B bin\aieff.py deploy` and `python -I -B bin\aieff.py install --rules-only`). From 1.9.1 onward, notifications are automatic.
 
 Claude Code re-reads `settings.json` in sessions that are already open, so `install`, `uninstall`, `disable`, `deploy` and `rollback` take effect at once in every session.
 
