@@ -69,6 +69,13 @@ if IS_WIN:
     _QueryInformationJobObject = _fn("QueryInformationJobObject",
                                      [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD,
                                       ctypes.c_void_p])
+    _GetSystemTimes = _fn("GetSystemTimes", [ctypes.POINTER(_FILETIME)] * 3)
+
+    class _BasicAccounting(ctypes.Structure):  # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION (class 1)
+        _fields_ = [("TotalUserTime", ctypes.c_int64), ("TotalKernelTime", ctypes.c_int64),
+                    ("ThisPeriodTotalUserTime", ctypes.c_int64), ("ThisPeriodTotalKernelTime", ctypes.c_int64),
+                    ("TotalPageFaultCount", wintypes.DWORD), ("TotalProcesses", wintypes.DWORD),
+                    ("ActiveProcesses", wintypes.DWORD), ("TotalTerminatedProcesses", wintypes.DWORD)]
 
     def _created_ticks(handle) -> int | None:
         c, e, k, u = _FILETIME(), _FILETIME(), _FILETIME(), _FILETIME()
@@ -92,6 +99,27 @@ def child_created_ticks(proc) -> int | None:
     """Read the identity from the original Windows Popen handle, even for a short-lived process."""
     handle = getattr(proc, "_handle", None) if IS_WIN else None
     return _created_ticks(int(handle)) if handle else None
+
+
+def system_times() -> tuple[int, int] | None:
+    """(idle, kernel + user) CPU time of the whole machine in 100 ns ticks, summed over the logical CPUs
+    (GetSystemTimes: kernel time includes idle time), or None where it is not available."""
+    if not IS_WIN:
+        return None
+    idle, kern, user = _FILETIME(), _FILETIME(), _FILETIME()
+    if not _GetSystemTimes(ctypes.byref(idle), ctypes.byref(kern), ctypes.byref(user)):
+        return None
+    return (idle.hi << 32) | idle.lo, ((kern.hi << 32) | kern.lo) + ((user.hi << 32) | user.lo)
+
+
+def own_cpu_ticks() -> int | None:
+    """Kernel + user CPU time of this process in 100 ns ticks, or None."""
+    if not IS_WIN:
+        return None
+    c, e, k, u = _FILETIME(), _FILETIME(), _FILETIME(), _FILETIME()
+    if not _GetProcessTimes(_GetCurrentProcess(), ctypes.byref(c), ctypes.byref(e), ctypes.byref(k), ctypes.byref(u)):
+        return None
+    return ((k.hi << 32) | k.lo) + ((u.hi << 32) | u.lo)
 
 
 def own_created() -> float | None:
@@ -268,6 +296,16 @@ class OwnJob:
         self.handle = job
         global OWN_JOB_ACTIVE
         OWN_JOB_ACTIVE = True
+
+    def cpu_ticks(self) -> int | None:
+        """Kernel + user CPU time of every process ever in the job, this one and the ended ones included, in 100 ns
+        ticks (basic accounting): short-lived children that a process snapshot never sees are counted too."""
+        if not self.handle:
+            return None
+        info = _BasicAccounting()
+        if not _QueryInformationJobObject(self.handle, 1, ctypes.byref(info), ctypes.sizeof(info), None):
+            return None
+        return int(info.TotalUserTime) + int(info.TotalKernelTime)
 
     def kill_others(self) -> int:
         """End every other process in the job (timeout or interrupt), keeping this one alive."""

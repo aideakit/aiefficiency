@@ -11,6 +11,7 @@ demo repository: <demo>\demo-repo
 [AIEFFICIENCY] check #2: PASSED (exit 0)
 command: python run_tests.py   (in <demo>\demo-repo)
 ran <time> (just now), took 20 s, by claude session agent-A
+machine load: this check used 0.1 CPU s (~0 cores on average); other work ~5.05 of 16 logical CPUs
 project state at start: git HEAD ab4371e6 + 0 changed/untracked path(s)
 result HOLDS for the current files: files and declared inputs unchanged since it ran (git HEAD ab4371e6 + 0 changed/untracked path(s))
 log: <demo>\aieff-state\out\<project-id>\run-2.log

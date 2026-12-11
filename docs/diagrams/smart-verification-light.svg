@@ -1,165 +1,141 @@
-<svg width="582pt" height="1082pt"
- viewBox="0.00 0.00 582.00 1082.00" xmlns="http://www.w3.org/2000/svg">
-<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(18 1064.3)">
+<svg width="564pt" height="691pt"
+ viewBox="0.00 0.00 564.00 691.00" xmlns="http://www.w3.org/2000/svg">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(21.6 669.2)">
 <title>Smart verification</title>
 <g id="node1" class="node">
 <title>cmd</title>
-<path fill="#f6f8fa" stroke="#57606a" stroke-width="1.4" d="M194.55,-1046.3C194.55,-1046.3 12,-1046.3 12,-1046.3 6,-1046.3 0,-1040.3 0,-1034.3 0,-1034.3 0,-1022.3 0,-1022.3 0,-1016.3 6,-1010.3 12,-1010.3 12,-1010.3 194.55,-1010.3 194.55,-1010.3 200.55,-1010.3 206.55,-1016.3 206.55,-1022.3 206.55,-1022.3 206.55,-1034.3 206.55,-1034.3 206.55,-1040.3 200.55,-1046.3 194.55,-1046.3"/>
-<text xml:space="preserve" text-anchor="middle" x="103.28" y="-1024.75" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Agent runs a shell command</text>
+<path fill="#fbefff" stroke="#c297ff" stroke-width="1.2" d="M207.93,-647.6C207.93,-647.6 56.5,-647.6 56.5,-647.6 50.5,-647.6 44.5,-641.6 44.5,-635.6 44.5,-635.6 44.5,-623.6 44.5,-623.6 44.5,-617.6 50.5,-611.6 56.5,-611.6 56.5,-611.6 207.93,-611.6 207.93,-611.6 213.93,-611.6 219.93,-617.6 219.93,-623.6 219.93,-623.6 219.93,-635.6 219.93,-635.6 219.93,-641.6 213.93,-647.6 207.93,-647.6"/>
+<text xml:space="preserve" text-anchor="start" x="61.34" y="-627.25" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="bold" font-size="13.00" fill="#1f2328">Agent runs a command</text>
 </g>
 <g id="node2" class="node">
 <title>ischeck</title>
-<polygon fill="#f6f8fa" stroke="#57606a" stroke-width="1.4" points="103.28,-977.3 1.58,-931.1 103.27,-884.9 204.98,-931.1 103.28,-977.3"/>
-<text xml:space="preserve" text-anchor="middle" x="103.28" y="-937.3" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">A check?</text>
-<text xml:space="preserve" text-anchor="middle" x="103.28" y="-917.8" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">tests, build, lint</text>
+<path fill="#ffffff" stroke="#d1d9e0" stroke-width="1.2" d="M191.93,-578.6C191.93,-578.6 72.5,-578.6 72.5,-578.6 66.5,-578.6 60.5,-572.6 60.5,-566.6 60.5,-566.6 60.5,-554.6 60.5,-554.6 60.5,-548.6 66.5,-542.6 72.5,-542.6 72.5,-542.6 191.93,-542.6 191.93,-542.6 197.93,-542.6 203.93,-548.6 203.93,-554.6 203.93,-554.6 203.93,-566.6 203.93,-566.6 203.93,-572.6 197.93,-578.6 191.93,-578.6"/>
+<text xml:space="preserve" text-anchor="middle" x="132.22" y="-557.25" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">A test, build or lint?</text>
 </g>
 <g id="edge1" class="edge">
 <title>cmd&#45;&gt;ischeck</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M103.28,-1009.84C103.28,-1003.43 103.28,-995.78 103.28,-987.81"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="106.08,-987.98 103.28,-979.98 100.48,-987.98 106.08,-987.98"/>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M132.22,-611.35C132.22,-603.82 132.22,-594.86 132.22,-586.63"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="134.32,-586.69 132.22,-580.69 130.12,-586.69 134.32,-586.69"/>
 </g>
 <g id="node3" class="node">
 <title>normal</title>
-<path fill="#f6f8fa" stroke="#57606a" stroke-width="1.4" d="M123.93,-816.45C123.93,-816.45 30.62,-816.45 30.62,-816.45 24.62,-816.45 18.62,-810.45 18.62,-804.45 18.62,-804.45 18.62,-792.45 18.62,-792.45 18.62,-786.45 24.62,-780.45 30.62,-780.45 30.62,-780.45 123.93,-780.45 123.93,-780.45 129.93,-780.45 135.93,-786.45 135.93,-792.45 135.93,-792.45 135.93,-804.45 135.93,-804.45 135.93,-810.45 129.93,-816.45 123.93,-816.45"/>
-<text xml:space="preserve" text-anchor="middle" x="77.28" y="-794.9" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Runs normally</text>
+<path fill="#f6f8fa" stroke="#d1d9e0" stroke-width="1.2" d="M153.56,-488.4C153.56,-488.4 56.88,-488.4 56.88,-488.4 50.88,-488.4 44.88,-482.4 44.88,-476.4 44.88,-476.4 44.88,-464.4 44.88,-464.4 44.88,-458.4 50.88,-452.4 56.88,-452.4 56.88,-452.4 153.56,-452.4 153.56,-452.4 159.56,-452.4 165.56,-458.4 165.56,-464.4 165.56,-464.4 165.56,-476.4 165.56,-476.4 165.56,-482.4 159.56,-488.4 153.56,-488.4"/>
+<text xml:space="preserve" text-anchor="start" x="61.72" y="-468.05" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="bold" font-size="13.00" fill="#1f2328">Runs normally</text>
 </g>
 <g id="edge2" class="edge">
 <title>ischeck&#45;&gt;normal</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M94.91,-888.04C90.91,-867.96 86.24,-844.51 82.71,-826.78"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="85.47,-826.3 81.17,-819 79.98,-827.39 85.47,-826.3"/>
-<text xml:space="preserve" text-anchor="middle" x="98.55" y="-856.55" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">no</text>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M126.88,-542.17C122.85,-529.01 117.26,-510.76 112.77,-496.09"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="114.79,-495.5 111.03,-490.38 110.77,-496.73 114.79,-495.5"/>
+<text xml:space="preserve" text-anchor="middle" x="128.3" y="-516.15" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">no</text>
 </g>
 <g id="node4" class="node">
 <title>snap</title>
-<path fill="#f6f8fa" stroke="#0969da" stroke-width="2" d="M366.8,-834.9C366.8,-834.9 179.75,-834.9 179.75,-834.9 173.75,-834.9 167.75,-828.9 167.75,-822.9 167.75,-822.9 167.75,-774 167.75,-774 167.75,-768 173.75,-762 179.75,-762 179.75,-762 366.8,-762 366.8,-762 372.8,-762 378.8,-768 378.8,-774 378.8,-774 378.8,-822.9 378.8,-822.9 378.8,-828.9 372.8,-834.9 366.8,-834.9"/>
-<text xml:space="preserve" text-anchor="middle" x="273.27" y="-814.4" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Snapshot the inputs</text>
-<text xml:space="preserve" text-anchor="middle" x="273.27" y="-794.9" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Git file IDs, declared files,</text>
-<text xml:space="preserve" text-anchor="middle" x="273.27" y="-775.4" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">runner environment variables</text>
+<path fill="#ddf4ff" stroke="#54aeff" stroke-width="1.2" d="M412.93,-495.6C412.93,-495.6 213.5,-495.6 213.5,-495.6 207.5,-495.6 201.5,-489.6 201.5,-483.6 201.5,-483.6 201.5,-457.2 201.5,-457.2 201.5,-451.2 207.5,-445.2 213.5,-445.2 213.5,-445.2 412.93,-445.2 412.93,-445.2 418.93,-445.2 424.93,-451.2 424.93,-457.2 424.93,-457.2 424.93,-483.6 424.93,-483.6 424.93,-489.6 418.93,-495.6 412.93,-495.6"/>
+<text xml:space="preserve" text-anchor="start" x="252.09" y="-476.05" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="bold" font-size="13.00" fill="#1f2328">Snapshot the inputs</text>
+<text xml:space="preserve" text-anchor="start" x="218.34" y="-456.4" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">Git file IDs, declared files, environment</text>
 </g>
 <g id="edge3" class="edge">
 <title>ischeck&#45;&gt;snap</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M140.58,-901.43C163.35,-883.93 192.86,-861.25 218.27,-841.72"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="219.81,-844.07 224.45,-836.97 216.4,-839.63 219.81,-844.07"/>
-<text xml:space="preserve" text-anchor="middle" x="212.5" y="-856.55" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">yes</text>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M167.97,-542.17C192.96,-530 226.87,-513.47 255.64,-499.46"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="256.48,-501.38 260.96,-496.86 254.64,-497.61 256.48,-501.38"/>
+<text xml:space="preserve" text-anchor="middle" x="236.02" y="-516.15" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">yes</text>
 </g>
 <g id="node5" class="node">
 <title>passed</title>
-<polygon fill="#f6f8fa" stroke="#57606a" stroke-width="1.4" points="273.27,-729 163.32,-682.8 273.27,-636.6 383.22,-682.8 273.27,-729"/>
-<text xml:space="preserve" text-anchor="middle" x="273.27" y="-689" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Passed before</text>
-<text xml:space="preserve" text-anchor="middle" x="273.27" y="-669.5" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">on these inputs?</text>
+<path fill="#ffffff" stroke="#d1d9e0" stroke-width="1.2" d="M405.56,-412.2C405.56,-412.2 220.88,-412.2 220.88,-412.2 214.88,-412.2 208.88,-406.2 208.88,-400.2 208.88,-400.2 208.88,-388.2 208.88,-388.2 208.88,-382.2 214.88,-376.2 220.88,-376.2 220.88,-376.2 405.56,-376.2 405.56,-376.2 411.56,-376.2 417.56,-382.2 417.56,-388.2 417.56,-388.2 417.56,-400.2 417.56,-400.2 417.56,-406.2 411.56,-412.2 405.56,-412.2"/>
+<text xml:space="preserve" text-anchor="middle" x="313.22" y="-390.85" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">Passed before on these inputs?</text>
 </g>
 <g id="edge4" class="edge">
 <title>snap&#45;&gt;passed</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M273.27,-761.18C273.27,-754.3 273.27,-746.96 273.27,-739.64"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="276.08,-739.68 273.28,-731.68 270.48,-739.68 276.08,-739.68"/>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M313.22,-444.69C313.22,-436.85 313.22,-428.18 313.22,-420.31"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="315.32,-420.43 313.22,-414.43 311.12,-420.43 315.32,-420.43"/>
 </g>
 <g id="node6" class="node">
-<title>hold</title>
-<path fill="#f6f8fa" stroke="#1a7f37" stroke-width="2" d="M257.93,-550.6C257.93,-550.6 50.62,-550.6 50.62,-550.6 44.62,-550.6 38.63,-544.6 38.63,-538.6 38.63,-538.6 38.63,-470.2 38.63,-470.2 38.63,-464.2 44.63,-458.2 50.63,-458.2 50.63,-458.2 257.93,-458.2 257.93,-458.2 263.93,-458.2 269.93,-464.2 269.93,-470.2 269.93,-470.2 269.93,-538.6 269.93,-538.6 269.93,-544.6 263.93,-550.6 257.93,-550.6"/>
-<text xml:space="preserve" text-anchor="middle" x="154.28" y="-530.1" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">aieff run: returns the receipt</text>
-<text xml:space="preserve" text-anchor="middle" x="154.28" y="-510.6" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">shell command: advice about it,</text>
-<text xml:space="preserve" text-anchor="middle" x="154.28" y="-491.1" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">the command runs</text>
-<text xml:space="preserve" text-anchor="middle" x="154.28" y="-471.6" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">([gate] hold = true: held instead)</text>
+<title>reuse</title>
+<path fill="#dafbe1" stroke="#4ac26b" stroke-width="1.2" d="M289.68,-329.2C289.68,-329.2 106.75,-329.2 106.75,-329.2 100.75,-329.2 94.75,-323.2 94.75,-317.2 94.75,-317.2 94.75,-275.8 94.75,-275.8 94.75,-269.8 100.75,-263.8 106.75,-263.8 106.75,-263.8 289.68,-263.8 289.68,-263.8 295.68,-263.8 301.68,-269.8 301.68,-275.8 301.68,-275.8 301.68,-317.2 301.68,-317.2 301.68,-323.2 295.68,-329.2 289.68,-329.2"/>
+<text xml:space="preserve" text-anchor="start" x="136.34" y="-309.65" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="bold" font-size="13.00" fill="#1f2328">Earlier result applies</text>
+<text xml:space="preserve" text-anchor="start" x="130.34" y="-290" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">aieff run: returns the receipt</text>
+<text xml:space="preserve" text-anchor="start" x="111.59" y="-275" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">plain command: advice, then it runs</text>
 </g>
 <g id="edge5" class="edge">
-<title>passed&#45;&gt;hold</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M240.9,-649.74C232.56,-640.7 223.93,-630.59 216.78,-620.6 203.39,-601.91 190.84,-580.03 180.55,-560.39"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="183.04,-559.11 176.88,-553.29 178.06,-561.68 183.04,-559.11"/>
-<text xml:space="preserve" text-anchor="middle" x="274.52" y="-608.25" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">yes</text>
-<text xml:space="preserve" text-anchor="middle" x="274.52" y="-590.25" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">(defaults: within 6 h,</text>
-<text xml:space="preserve" text-anchor="middle" x="274.52" y="-572.25" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">ran 15 s or longer)</text>
+<title>passed&#45;&gt;reuse</title>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M270.83,-375.65C262.5,-371.24 254.12,-366.06 246.97,-360.2 238.38,-353.17 230.38,-344.37 223.44,-335.61"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="225.14,-334.37 219.83,-330.89 221.81,-336.93 225.14,-334.37"/>
+<text xml:space="preserve" text-anchor="middle" x="306.59" y="-349.75" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">yes: ran 15 s+, within 6 h</text>
 </g>
-<g id="node8" class="node">
+<g id="node7" class="node">
 <title>running</title>
-<polygon fill="#f6f8fa" stroke="#57606a" stroke-width="1.4" points="396.27,-550.6 303.57,-504.4 396.27,-458.2 488.97,-504.4 396.27,-550.6"/>
-<text xml:space="preserve" text-anchor="middle" x="396.27" y="-510.6" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Same check</text>
-<text xml:space="preserve" text-anchor="middle" x="396.27" y="-491.1" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">running now?</text>
+<path fill="#ffffff" stroke="#d1d9e0" stroke-width="1.2" d="M508.81,-314.5C508.81,-314.5 349.62,-314.5 349.62,-314.5 343.62,-314.5 337.62,-308.5 337.62,-302.5 337.62,-302.5 337.62,-290.5 337.62,-290.5 337.62,-284.5 343.62,-278.5 349.62,-278.5 349.62,-278.5 508.81,-278.5 508.81,-278.5 514.81,-278.5 520.81,-284.5 520.81,-290.5 520.81,-290.5 520.81,-302.5 520.81,-302.5 520.81,-308.5 514.81,-314.5 508.81,-314.5"/>
+<text xml:space="preserve" text-anchor="middle" x="429.22" y="-293.15" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">Same check running now?</text>
 </g>
 <g id="edge6" class="edge">
 <title>passed&#45;&gt;running</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M309.03,-650.91C318.54,-641.72 328.35,-631.24 336.27,-620.6 351.96,-599.54 365.79,-573.8 376.21,-552"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="378.62,-553.45 379.48,-545.01 373.55,-551.07 378.62,-553.45"/>
-<text xml:space="preserve" text-anchor="middle" x="375.18" y="-590.25" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">no</text>
-</g>
-<g id="node7" class="node">
-<title>fresh</title>
-<path fill="#f6f8fa" stroke="#bc4c00" stroke-width="2" d="M249.93,-390.2C249.93,-390.2 42.62,-390.2 42.62,-390.2 36.62,-390.2 30.63,-384.2 30.63,-378.2 30.63,-378.2 30.63,-309.8 30.63,-309.8 30.63,-303.8 36.63,-297.8 42.63,-297.8 42.63,-297.8 249.93,-297.8 249.93,-297.8 255.93,-297.8 261.93,-303.8 261.93,-309.8 261.93,-309.8 261.93,-378.2 261.93,-378.2 261.93,-384.2 255.93,-390.2 249.93,-390.2"/>
-<text xml:space="preserve" text-anchor="middle" x="146.28" y="-369.7" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Fresh result needed?</text>
-<text xml:space="preserve" text-anchor="middle" x="146.28" y="-350.2" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">aieff run &#45;&#45;force, or after</text>
-<text xml:space="preserve" text-anchor="middle" x="146.28" y="-330.7" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">a hold the same command again</text>
-<text xml:space="preserve" text-anchor="middle" x="146.28" y="-311.2" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">(database, network, service)</text>
-</g>
-<g id="edge7" class="edge">
-<title>hold&#45;&gt;fresh</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" stroke-dasharray="5,2" d="M151.96,-457.58C151.07,-439.85 150.03,-419.38 149.09,-400.8"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="151.9,-400.8 148.7,-392.95 146.3,-401.08 151.9,-400.8"/>
-<text xml:space="preserve" text-anchor="middle" x="187.74" y="-429.85" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">still want</text>
-<text xml:space="preserve" text-anchor="middle" x="187.74" y="-411.85" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">a fresh result</text>
-</g>
-<g id="node10" class="node">
-<title>run</title>
-<path fill="#f6f8fa" stroke="#0969da" stroke-width="2" d="M432.8,-264.8C432.8,-264.8 275.75,-264.8 275.75,-264.8 269.75,-264.8 263.75,-258.8 263.75,-252.8 263.75,-252.8 263.75,-240.8 263.75,-240.8 263.75,-234.8 269.75,-228.8 275.75,-228.8 275.75,-228.8 432.8,-228.8 432.8,-228.8 438.8,-228.8 444.8,-234.8 444.8,-240.8 444.8,-240.8 444.8,-252.8 444.8,-252.8 444.8,-258.8 438.8,-264.8 432.8,-264.8"/>
-<text xml:space="preserve" text-anchor="middle" x="354.27" y="-243.25" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Run and record a receipt</text>
-</g>
-<g id="edge8" class="edge">
-<title>fresh&#45;&gt;run</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" stroke-dasharray="5,2" d="M246.92,-296.93C267.59,-287.48 288.43,-277.94 306.18,-269.81"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="307.26,-272.4 313.37,-266.52 304.93,-267.31 307.26,-272.4"/>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M348.08,-375.67C355.99,-371.07 364.14,-365.82 371.22,-360.2 385.92,-348.53 400.27,-333.07 411.01,-320.42"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="412.38,-322.05 414.62,-316.1 409.16,-319.36 412.38,-322.05"/>
+<text xml:space="preserve" text-anchor="middle" x="393.35" y="-349.75" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">no</text>
 </g>
 <g id="node9" class="node">
+<title>run</title>
+<path fill="#ddf4ff" stroke="#54aeff" stroke-width="1.2" d="M288.68,-209.6C288.68,-209.6 129.75,-209.6 129.75,-209.6 123.75,-209.6 117.75,-203.6 117.75,-197.6 117.75,-197.6 117.75,-185.6 117.75,-185.6 117.75,-179.6 123.75,-173.6 129.75,-173.6 129.75,-173.6 288.68,-173.6 288.68,-173.6 294.68,-173.6 300.68,-179.6 300.68,-185.6 300.68,-185.6 300.68,-197.6 300.68,-197.6 300.68,-203.6 294.68,-209.6 288.68,-209.6"/>
+<text xml:space="preserve" text-anchor="start" x="134.59" y="-189.25" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="bold" font-size="13.00" fill="#1f2328">Run and record a receipt</text>
+</g>
+<g id="edge7" class="edge">
+<title>reuse&#45;&gt;run</title>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" stroke-dasharray="5,2" d="M201.67,-263.22C203.25,-248.4 205.1,-231.11 206.57,-217.34"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="208.62,-217.94 207.17,-211.75 204.44,-217.49 208.62,-217.94"/>
+<text xml:space="preserve" text-anchor="middle" x="221.95" y="-237.35" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">&#45;&#45;force</text>
+</g>
+<g id="node8" class="node">
 <title>wait</title>
-<path fill="#f6f8fa" stroke="#bc4c00" stroke-width="2" d="M486.8,-390.2C486.8,-390.2 305.75,-390.2 305.75,-390.2 299.75,-390.2 293.75,-384.2 293.75,-378.2 293.75,-378.2 293.75,-309.8 293.75,-309.8 293.75,-303.8 299.75,-297.8 305.75,-297.8 305.75,-297.8 486.8,-297.8 486.8,-297.8 492.8,-297.8 498.8,-303.8 498.8,-309.8 498.8,-309.8 498.8,-378.2 498.8,-378.2 498.8,-384.2 492.8,-390.2 486.8,-390.2"/>
-<text xml:space="preserve" text-anchor="middle" x="396.27" y="-369.7" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">aieff run waits for</text>
-<text xml:space="preserve" text-anchor="middle" x="396.27" y="-350.2" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">the running receipt</text>
-<text xml:space="preserve" text-anchor="middle" x="396.27" y="-330.7" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">(shell command: runs;</text>
-<text xml:space="preserve" text-anchor="middle" x="396.27" y="-311.2" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">held with [gate] hold = true)</text>
+<path fill="#fff8c5" stroke="#d4a72c" stroke-width="1.2" d="M505.68,-216.8C505.68,-216.8 352.75,-216.8 352.75,-216.8 346.75,-216.8 340.75,-210.8 340.75,-204.8 340.75,-204.8 340.75,-178.4 340.75,-178.4 340.75,-172.4 346.75,-166.4 352.75,-166.4 352.75,-166.4 505.68,-166.4 505.68,-166.4 511.68,-166.4 517.68,-172.4 517.68,-178.4 517.68,-178.4 517.68,-204.8 517.68,-204.8 517.68,-210.8 511.68,-216.8 505.68,-216.8"/>
+<text xml:space="preserve" text-anchor="start" x="357.59" y="-197.25" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="bold" font-size="13.00" fill="#1f2328">Joins the running check</text>
+<text xml:space="preserve" text-anchor="start" x="360.59" y="-177.6" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">aieff run waits for its receipt</text>
+</g>
+<g id="edge8" class="edge">
+<title>running&#45;&gt;wait</title>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M429.22,-278.04C429.22,-263.39 429.22,-242.09 429.22,-224.42"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="431.32,-224.76 429.22,-218.76 427.12,-224.76 431.32,-224.76"/>
+<text xml:space="preserve" text-anchor="middle" x="437.09" y="-237.35" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">yes</text>
 </g>
 <g id="edge9" class="edge">
-<title>running&#45;&gt;wait</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M396.27,-457.58C396.27,-439.85 396.27,-419.38 396.27,-400.8"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="399.08,-400.95 396.28,-392.95 393.48,-400.95 399.08,-400.95"/>
-<text xml:space="preserve" text-anchor="middle" x="405.27" y="-420.85" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">yes</text>
+<title>running&#45;&gt;run</title>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M391.89,-278.04C353.65,-260.16 294.2,-232.35 253.57,-213.35"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="254.55,-211.49 248.23,-210.85 252.77,-215.29 254.55,-211.49"/>
+<text xml:space="preserve" text-anchor="middle" x="332.19" y="-237.35" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">no</text>
+</g>
+<g id="node10" class="node">
+<title>changed</title>
+<path fill="#ffffff" stroke="#d1d9e0" stroke-width="1.2" d="M304.18,-133.4C304.18,-133.4 114.25,-133.4 114.25,-133.4 108.25,-133.4 102.25,-127.4 102.25,-121.4 102.25,-121.4 102.25,-109.4 102.25,-109.4 102.25,-103.4 108.25,-97.4 114.25,-97.4 114.25,-97.4 304.18,-97.4 304.18,-97.4 310.18,-97.4 316.18,-103.4 316.18,-109.4 316.18,-109.4 316.18,-121.4 316.18,-121.4 316.18,-127.4 310.18,-133.4 304.18,-133.4"/>
+<text xml:space="preserve" text-anchor="middle" x="209.22" y="-112.05" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">Inputs changed during the run?</text>
 </g>
 <g id="edge10" class="edge">
-<title>running&#45;&gt;run</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M436.85,-477.97C464.69,-457.95 499.37,-427.28 515.27,-390.2 531.46,-352.46 539.63,-330.87 515.27,-297.8 500.72,-278.04 478.42,-265.86 455.01,-258.41"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="456,-255.78 447.54,-256.24 454.44,-261.16 456,-255.78"/>
-<text xml:space="preserve" text-anchor="middle" x="538.13" y="-340.65" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">no</text>
+<title>run&#45;&gt;changed</title>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M209.22,-173.02C209.22,-163.59 209.22,-151.82 209.22,-141.45"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="211.32,-141.52 209.22,-135.52 207.12,-141.52 211.32,-141.52"/>
 </g>
 <g id="node11" class="node">
-<title>changed</title>
-<polygon fill="#f6f8fa" stroke="#57606a" stroke-width="1.4" points="354.27,-195.8 250.32,-149.6 354.27,-103.4 458.22,-149.6 354.27,-195.8"/>
-<text xml:space="preserve" text-anchor="middle" x="354.27" y="-155.8" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Inputs changed</text>
-<text xml:space="preserve" text-anchor="middle" x="354.27" y="-136.3" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">during the run?</text>
+<title>named</title>
+<path fill="#ffebe9" stroke="#ff8182" stroke-width="1.2" d="M196.43,-50.4C196.43,-50.4 12,-50.4 12,-50.4 6,-50.4 0,-44.4 0,-38.4 0,-38.4 0,-12 0,-12 0,-6 6,0 12,0 12,0 196.43,0 196.43,0 202.43,0 208.43,-6 208.43,-12 208.43,-12 208.43,-38.4 208.43,-38.4 208.43,-44.4 202.43,-50.4 196.43,-50.4"/>
+<text xml:space="preserve" text-anchor="start" x="64.84" y="-30.85" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="bold" font-size="13.00" fill="#1f2328">Not reusable</text>
+<text xml:space="preserve" text-anchor="start" x="16.84" y="-11.2" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">the receipt names the changed files</text>
 </g>
 <g id="edge11" class="edge">
-<title>run&#45;&gt;changed</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M354.27,-227.89C354.27,-221.61 354.27,-214.17 354.27,-206.43"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="357.08,-206.51 354.28,-198.51 351.48,-206.51 357.08,-206.51"/>
+<title>changed&#45;&gt;named</title>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M188.47,-96.97C174.52,-85.26 155.79,-69.52 139.53,-55.86"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="140.88,-54.26 134.94,-52.01 138.18,-57.47 140.88,-54.26"/>
+<text xml:space="preserve" text-anchor="middle" x="177.08" y="-70.95" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">yes</text>
 </g>
 <g id="node12" class="node">
-<title>named</title>
-<path fill="#f6f8fa" stroke="#cf222e" stroke-width="2" d="M348.05,-53.4C348.05,-53.4 138.5,-53.4 138.5,-53.4 132.5,-53.4 126.5,-47.4 126.5,-41.4 126.5,-41.4 126.5,-12 126.5,-12 126.5,-6 132.5,0 138.5,0 138.5,0 348.05,0 348.05,0 354.05,0 360.05,-6 360.05,-12 360.05,-12 360.05,-41.4 360.05,-41.4 360.05,-47.4 354.05,-53.4 348.05,-53.4"/>
-<text xml:space="preserve" text-anchor="middle" x="243.28" y="-32.9" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Receipt names the changed files;</text>
-<text xml:space="preserve" text-anchor="middle" x="243.28" y="-13.4" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">not reusable</text>
+<title>valid</title>
+<path fill="#dafbe1" stroke="#4ac26b" stroke-width="1.2" d="M373.68,-50.4C373.68,-50.4 256.75,-50.4 256.75,-50.4 250.75,-50.4 244.75,-44.4 244.75,-38.4 244.75,-38.4 244.75,-12 244.75,-12 244.75,-6 250.75,0 256.75,0 256.75,0 373.68,0 373.68,0 379.68,0 385.68,-6 385.68,-12 385.68,-12 385.68,-38.4 385.68,-38.4 385.68,-44.4 379.68,-50.4 373.68,-50.4"/>
+<text xml:space="preserve" text-anchor="start" x="273.97" y="-30.85" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="bold" font-size="13.00" fill="#1f2328">Receipt holds</text>
+<text xml:space="preserve" text-anchor="start" x="261.59" y="-11.2" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">until its inputs change</text>
 </g>
 <g id="edge12" class="edge">
-<title>changed&#45;&gt;named</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M324.53,-116.2C308.91,-99.19 289.79,-78.36 274.02,-61.19"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="276.29,-59.52 268.82,-55.53 272.17,-63.31 276.29,-59.52"/>
-<text xml:space="preserve" text-anchor="middle" x="304.45" y="-75.05" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">yes</text>
-</g>
-<g id="node13" class="node">
-<title>valid</title>
-<path fill="#f6f8fa" stroke="#1a7f37" stroke-width="2" d="M526.17,-53.4C526.17,-53.4 404.38,-53.4 404.38,-53.4 398.38,-53.4 392.38,-47.4 392.38,-41.4 392.38,-41.4 392.38,-12 392.38,-12 392.38,-6 398.38,0 404.38,0 404.38,0 526.17,0 526.17,0 532.17,0 538.17,-6 538.17,-12 538.17,-12 538.17,-41.4 538.17,-41.4 538.17,-47.4 532.17,-53.4 526.17,-53.4"/>
-<text xml:space="preserve" text-anchor="middle" x="465.27" y="-32.9" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Receipt holds until</text>
-<text xml:space="preserve" text-anchor="middle" x="465.27" y="-13.4" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">its inputs change</text>
-</g>
-<g id="edge13" class="edge">
 <title>changed&#45;&gt;valid</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M384.02,-116.2C399.64,-99.19 418.76,-78.36 434.53,-61.19"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="436.38,-63.31 439.73,-55.53 432.26,-59.52 436.38,-63.31"/>
-<text xml:space="preserve" text-anchor="middle" x="433.7" y="-75.05" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">no</text>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M230.16,-96.97C244.36,-85.16 263.48,-69.25 280,-55.5"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="280.94,-57.45 284.21,-52 278.25,-54.22 280.94,-57.45"/>
+<text xml:space="preserve" text-anchor="middle" x="271.77" y="-70.95" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">no</text>
 </g>
 </g>
 </svg>

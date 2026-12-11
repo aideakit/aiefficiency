@@ -20,7 +20,9 @@ same rewrite. A declared full check whose median is under [slot] light_full_s an
 not take the slot at all. Side lane (in a replay of one day's recorded jobs the summed wait fell from 942 to 374 min):
 one short check (expected <= [slot] side_max_s from the median of the same command, else `aieff run --expect`) may
 start beside a holder whose declared expected run is >= [slot] side_holder_min; never beside a holder of unknown
-duration, never two at once (an exclusive lock <lock>.side, which external runners need not read).
+duration, never two at once (an exclusive lock <lock>.side, which external runners need not read). A measurement
+(`aieff run --heavy`, 1.9.4) is exclusive: it never takes the side lane, and it holds <lock>.side too, so nothing runs
+beside it.
 
 Nesting: the runner that holds the slot gives its check AIEFF_MACHINE_SLOT=<lock>|<pid>|<ticks>; an `aieff run`
 inside that check sees its own holder there and does not wait. A `run_checks` call queued from inside the check (its
@@ -46,6 +48,13 @@ OFF_VALUES = ("off", "0", "false", "no")
 POLL_S = 2.0                        # how often a waiting runner looks again
 HANDOFF_POLL_S = 5.0                # how often a holding runner looks for a nested waiter of its own check
 SIDE_SUFFIX = ".side"               # the side lane's lock next to the machine lock
+# Holder activity (1.9.4), an optional protocol any holder may follow: `<lock>.beat` (or `<lock>.side.beat`) is JSON
+# {pid, started, cpu_s, cpu_ts, output_ts, updated_ts}, replaced atomically; `aieff slot` and a waiting receipt read it.
+BEAT_SUFFIX = ".beat"
+BEAT_S = 30.0                       # how often a holding runner refreshes its activity record
+STALL_S = 600.0                     # no CPU use and no output this long (and past the expected end, when known): stalled
+IDLE_CORES = 0.05                   # CPU growth under this share of one core between two beats counts as none
+SIDE_WAIT_S = 240.0                 # a measurement holding the slot waits this long at most for a running side job
 
 
 def lock_path() -> str:
@@ -276,11 +285,63 @@ def waiter_text(record: dict, now: float | None = None) -> str:
     return f"pid {record.get('pid')}: " + ", ".join(parts)
 
 
+def activity(record: dict | None, path: str | None = None) -> dict | None:
+    """The activity record a holder publishes next to its lock `path` (Held.start_beat), when it is this holder's
+    (same pid and process start); None when the holder publishes none (an external runner, a runner before 1.9.4)."""
+    if not record:
+        return None
+    data = _read((path or lock_path()) + BEAT_SUFFIX)
+    if not data or data.get("pid") != record.get("pid") or data.get("started") != record.get("started"):
+        return None
+    return data
+
+
+def _num(value) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def activity_text(act: dict | None, now: float | None = None) -> str:
+    """The holder's activity in a few words: CPU in use or idle since when, its last output, a record not refreshed."""
+    if act is None:
+        return "activity unknown (this holder publishes no activity record)"
+    now = time.time() if now is None else now
+    cpu_ts, out_ts, beat_ts = _num(act.get("cpu_ts")), _num(act.get("output_ts")), _num(act.get("updated_ts"))
+    parts = ["CPU " + ("unknown" if cpu_ts is None else "in use" if now - cpu_ts < 2 * BEAT_S
+                       else f"idle for {_mins(now - cpu_ts)}"),
+             "output " + ("unknown" if out_ts is None else f"{_mins(now - out_ts)} ago")]
+    if beat_ts is not None and now - beat_ts > 3 * BEAT_S:
+        parts.append(f"record not refreshed for {_mins(now - beat_ts)}")
+    return "activity: " + ", ".join(parts)
+
+
+def stall_text(record: dict | None, act: dict | None, now: float | None = None) -> str:
+    """A warning when the holder shows no progress: neither CPU use nor output for STALL_S and, when its expected run
+    is known, past its expected end. Empty otherwise, and for a holder that publishes no activity. Nothing is
+    stopped and no one else's check is cancelled: the warning names where to look at the holder."""
+    if not record or act is None:
+        return ""
+    now = time.time() if now is None else now
+    cpu_ts, out_ts = _num(act.get("cpu_ts")), _num(act.get("output_ts"))
+    if cpu_ts is None or out_ts is None:
+        return ""
+    quiet = now - max(cpu_ts, out_ts)
+    since, expected = _ts(record), _expected(record)
+    if quiet < STALL_S or (since is not None and expected is not None and now < since + expected):
+        return ""
+    run = re.fullmatch(r"aieff run #(\d+)", str(record.get("by") or ""))
+    look = (f"`aieff result {run[1]}` (its log and who started it)" if run
+            else f"process {record.get('pid')} in {record.get('copy') or '?'}")
+    return (f"WARNING: the slot's holder shows no progress: no CPU use and no output for {_mins(quiet)}"
+            + (", past its expected end" if expected is not None else "") + f"; look at it: {look}")
+
+
 def status() -> dict:
-    """For `aieff slot` and receipts: lock path, holder and waiters, read only (dead tickets are cleaned)."""
+    """For `aieff slot` and receipts: lock path, holder and waiters, read only (dead tickets are cleaned); the
+    holders' activity records when they publish one."""
     path = lock_path()
-    return {"lock": path, "holder": holder(path), "side": holder(side_path(path)),
-            "waiters": [data for _, _, data in waiters(path)]}
+    current, side = holder(path), holder(side_path(path))
+    return {"lock": path, "holder": current, "side": side, "waiters": [data for _, _, data in waiters(path)],
+            "holder_activity": activity(current, path), "side_activity": activity(side, side_path(path))}
 
 
 def position_of(pid: int | None, path: str | None = None) -> tuple[int, int] | None:
@@ -414,9 +475,12 @@ class Held:
         self.queue_note = ""  # promotion after a long wait, when it happened
         self.lane = "main"    # "side": a short check started beside a long holder (side_path), not in the slot
         self.beside = ""
+        self.reserved: _FileLock | None = None  # a measurement's hold on the side lane (no side job beside it)
+        self.overran = ""  # the side job a measurement stopped waiting for after SIDE_WAIT_S and ran beside
         self.closed_at: float | None = None  # epoch seconds when the slot was given back (for the slot record)
         self._stop = threading.Event()
         self._watch: threading.Thread | None = None
+        self._beat: threading.Thread | None = None
 
     @property
     def env(self) -> dict[str, str]:
@@ -439,20 +503,76 @@ class Held:
                 for _, _, data in queued:
                     if isinstance(data.get("pid"), int) and descends_from(data["pid"], me, table):
                         self.handed_to = describe(data)
-                        self.closed_at = time.time()
-                        self._lock.release()
+                        self._give_back()  # a measurement's side lane too: kept, it deadlocked the next one
                         return
 
         self._watch = threading.Thread(target=loop, daemon=True)
         self._watch.start()
 
-    def close(self) -> None:
+    def start_beat(self, sample) -> None:
+        """Publish this holder's activity next to its lock every BEAT_S while it holds it (BEAT_SUFFIX). `sample()`
+        returns (CPU seconds of the check's processes, ended ones included, or None; bytes of its output or None).
+        cpu_ts / output_ts: when the CPU last grew by at least IDLE_CORES of a core, when the output last grew."""
+        path = self._lock.path + BEAT_SUFFIX
+        start = time.time()
+        last = {"cpu": None, "out": None, "t": start, "cpu_ts": start, "output_ts": start}
+
+        def write() -> None:
+            try:
+                cpu, out = sample()
+            except Exception:  # noqa: BLE001 - activity is a courtesy to the queue; never stop the check for it
+                cpu, out = None, None
+            now = time.time()
+            if cpu is not None and last["cpu"] is not None and now > last["t"] and \
+                    (cpu - last["cpu"]) / (now - last["t"]) >= IDLE_CORES:
+                last["cpu_ts"] = now
+            if out is not None and last["out"] is not None and out > last["out"]:
+                last["output_ts"] = now
+            last.update(cpu=cpu, out=out, t=now)
+            record = {"pid": self.info["pid"], "started": self.info["started"],
+                      "cpu_s": round(cpu, 1) if cpu is not None else None,
+                      "cpu_ts": last["cpu_ts"] if cpu is not None else None,
+                      "output_ts": last["output_ts"] if out is not None else None, "updated_ts": now}
+            tmp = f"{path}.{os.getpid()}.tmp"
+            try:
+                with open(tmp, "w", encoding="utf-8") as f:
+                    json.dump(record, f)
+                os.replace(tmp, path)  # a reader sees the old record or the new one, never half of one
+            except OSError:
+                with contextlib.suppress(OSError):
+                    os.unlink(tmp)
+
+        def loop():
+            write()
+            while not self._stop.wait(BEAT_S) and self._lock.held:
+                write()
+
+        self._beat = threading.Thread(target=loop, daemon=True)
+        self._beat.start()
+
+    def _give_back(self) -> None:
+        """Give the slot back (close, or a handoff to a nested run): stop the activity record and remove it while the
+        lock is still held, so no later holder's record can be removed; then free the side lane a measurement kept,
+        and the slot last, so a side job never sees a free side lane beside this exclusive holder."""
         self._stop.set()
-        if self._watch is not None:
-            self._watch.join(timeout=2)
+        if self._beat is not None and self._beat is not threading.current_thread():
+            self._beat.join(timeout=2)
         if self.closed_at is None:
             self.closed_at = time.time()
+        if self._beat is not None and self._lock.held:
+            data = _read(self._lock.path + BEAT_SUFFIX)
+            if data and data.get("pid") == self.info["pid"]:
+                with contextlib.suppress(OSError):  # a reader holding it open leaves a record activity() rejects
+                    os.unlink(self._lock.path + BEAT_SUFFIX)
+        if self.reserved is not None:
+            self.reserved.release()
         self._lock.release()
+
+    def close(self) -> None:
+        self._stop.set()
+        if self._watch is not None and self._watch is not threading.current_thread():
+            self._watch.join(timeout=2)
+        self._give_back()
 
     def note(self) -> str:
         parts = []
@@ -467,6 +587,9 @@ class Held:
         if self.handed_to:
             parts.append(f"machine slot released for a nested run queued inside this check ({self.handed_to}); "
                          "the rest of the check ran without it")
+        if self.overran:
+            parts.append(f"machine slot: the side job {self.overran} still ran after {_mins(SIDE_WAIT_S)}; this "
+                         "measurement started beside it, so its timing may include that load")
         return "; ".join(parts)
 
 
@@ -488,9 +611,46 @@ def side_path(path: str | None = None) -> str:
 
 def side_lane_open(record: dict | None, min_holder_s: float) -> bool:
     """A side job may start beside `record` only when the holder is alive and declares an expected run of at least
-    `min_holder_s`; never beside a holder of unknown duration (an external runner, a check without history)."""
-    expected = _expected(record) if record else None
+    `min_holder_s`; never beside a holder of unknown duration (an external runner, a check without history) and never
+    beside a measurement (an exclusive holder, `aieff run --heavy`)."""
+    if not record or record.get("exclusive"):
+        return False
+    expected = _expected(record)
     return expected is not None and expected >= min_holder_s
+
+
+def _reserve_side(path: str, info: dict, poll: float, timeout_s: float | None, started: float,
+                  on_wait=None) -> tuple[_FileLock | None, str | None, bool]:
+    """A measurement holds the machine alone: with the main slot taken, it also takes the side lane's lock, so no side
+    job starts beside it, and first waits for a side job that already runs (at most [slot] side_max_s expected).
+    Returns (the side lock or None, who it waited for, overran). None: the side lock keeps failing with an OS error
+    (side jobs cannot take it either), or the side job ran past SIDE_WAIT_S (overran = True: a side job
+    that hangs, or one that waits for a nested run behind this measurement, would otherwise keep the machine idle or
+    deadlocked); the measurement then runs, and its record still closes the side lane to new jobs. Raises SlotTimeout
+    at `timeout_s` (counted from `started`, the wait's start)."""
+    side = _FileLock(side_path(path))
+    waited_for: str | None = None
+    errors = 0
+    since = time.monotonic()
+    while True:
+        try:
+            if side.try_acquire({**info, "lane": "reserved"}):
+                return side, waited_for, False
+            errors = 0
+        except OSError:
+            errors += 1
+            if errors >= ERROR_POLLS:
+                return None, None, False
+        if waited_for is None:
+            current = holder(side_path(path))
+            waited_for = describe(current) if current else "a side job"
+            if on_wait is not None and current:
+                on_wait("side lane used by", current, None)
+        if timeout_s and time.monotonic() - started >= timeout_s:
+            raise SlotTimeout(f"waited {timeout_s:.0f} s for {waited_for} on the side lane to end")
+        if time.monotonic() - since >= SIDE_WAIT_S:
+            return None, waited_for, True
+        time.sleep(poll)
 
 
 def _try_side(path: str, info: dict, min_holder_s: float) -> tuple[_FileLock, str] | None:
@@ -554,7 +714,24 @@ def acquire(info: dict, *, on_wait=None, poll_s: float | None = None, timeout_s:
                         raise SlotUnavailable(f"{type(exc).__name__}: {exc}") from exc
                     taken = False
                 if taken:
-                    held = Held(lock, info, time.monotonic() - started, first)
+                    if ticket is not None:  # the slot is ours: the queue no longer lists this runner
+                        ticket.release()
+                        with contextlib.suppress(OSError):
+                            os.unlink(ticket.path)
+                        ticket = None
+                    reserved, side_job, overran = None, None, False
+                    if info.get("exclusive"):
+                        try:
+                            reserved, side_job, overran = _reserve_side(path, info, poll, timeout_s, started,
+                                                                        None if announced else on_wait)
+                        except BaseException:
+                            lock.release()  # a timeout or Ctrl+C while the side job ran: the slot goes back
+                            raise
+                        if trace is not None and side_job and "behind" not in trace:
+                            trace["behind"] = side_job
+                    held = Held(lock, info, time.monotonic() - started, first or side_job)
+                    held.reserved = reserved
+                    held.overran = side_job if overran else ""
                     held.queue_note = note
                     if trace is not None:
                         trace["started_at"] = time.time()
@@ -612,14 +789,17 @@ def acquire(info: dict, *, on_wait=None, poll_s: float | None = None, timeout_s:
                 os.unlink(ticket.path)
 
 
-def holder_info(mode: str, cwd: str, by: str, expected_s: float | None = None) -> dict:
+def holder_info(mode: str, cwd: str, by: str, expected_s: float | None = None, *, exclusive: bool = False) -> dict:
     """The record external runners read (pid, started, copy, mode, since) plus ours: by, aieff_mode, since_ts and expected_s
     (median of the same command's green runs, for the expected end shown to the queue). "since" is refreshed when the
-    slot is taken (acquire), so it is the hold's start, not the wait's."""
+    slot is taken (acquire), so it is the hold's start, not the wait's. `exclusive` (a measurement, `aieff run
+    --heavy`): no side job beside this holder; acquire also takes the side lane's lock for it."""
     info = {"pid": os.getpid(), "started": procwin.own_created_ticks(), "copy": cwd, "mode": mode,
             "since": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "by": by, "aieff_mode": mode, "since_ts": time.time()}
     if expected_s:
         info["expected_s"] = round(float(expected_s), 1)
+    if exclusive:
+        info["exclusive"] = True
     return info
 
 
@@ -635,7 +815,10 @@ def queue_text(pid: int | None) -> str | None:
             if index:
                 text += f", behind {waiter_text(queued[index - 1][2])}"
             current = holder(path)
-            return text + f"; slot held by {holder_text(current)}" if current else text + "; slot free right now"
+            if not current:
+                return text + "; slot free right now"
+            stalled = stall_text(current, activity(current, path))
+            return text + f"; slot held by {holder_text(current)}" + (f". {stalled}" if stalled else "")
     return None
 
 

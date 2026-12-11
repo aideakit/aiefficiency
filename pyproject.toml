@@ -1,7 +1,7 @@
 [project]
 name = "aiefficiency"
-version = "1.9.1"
-description = "Efficiency signals for coding agents (Claude Code, Codex): check receipts (run, wait, reuse, plan), hold repeated checks on unchanged state, flag no-progress repeats, keep confirmed lessons."
+version = "1.9.9"
+description = "Efficiency signals for coding agents (Claude Code, Codex): check receipts (run, wait, reuse, plan), advice on repeated checks on unchanged state (optionally held), flag no-progress repeats, keep confirmed lessons."
 requires-python = ">=3.11"
 dependencies = []
 

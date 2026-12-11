@@ -58,7 +58,9 @@ def test_real_python_check_without_input_declaration_keeps_history_only(git_proj
     cmd = r'''& "C:\Program Files\Python\python.exe" -Xutf8 -I -B scripts/run_checks.py --tests test_api.py'''
     assert classify.is_verification(cmd)
     assert classify.is_verification("python -m scripts.run_checks --tests test_api.py")
-    cmd = "python -X utf8 scripts/run_checks.py --tests test_api.py"
+    # Since 1.9.2 a literal run_checks --tests/--full call has built-in inputs (test_run_checks_builtin_inputs.py);
+    # --changed keeps no declaration: its plan reads the shared receipt store.
+    cmd = "python -X utf8 scripts/run_checks.py --changed"
     agent = Agent(git_project)
     _, post = agent.run(cmd, stdout="1 passed")
     assert post[1] == "recorded-pass"

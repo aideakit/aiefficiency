@@ -2,6 +2,57 @@
 
 Versions use `x.y.n` with `n` from 0 to 9.
 
+## 1.9.9
+
+This release follows 1.9.1 on GitHub and includes 1.9.2–1.9.8, which were not published separately.
+
+**Upgrading from 1.9.1.** `aieff update` installs it and refreshes the rules block, which changed in 1.9.7. After a manual update, run `deploy` and then `install --rules-only`. The hook commands did not change, so Codex does not ask to approve them again. The database schema is now 11 (machine-load columns): `deploy` prepares a separate copy of the state for the new release and keeps the old one, so `rollback` stays possible.
+
+**Behavior changes**
+
+- Agents may see a new line, `[AIEFFICIENCY] PRIORITY TASK …`, after `aieff run`, `result` and `wait`, after the session-start card and before a check command. It names the Advisor's top remedy for the repository until someone resolves it (see below).
+- `aieff run --heavy` now holds the machine alone: no side check starts beside it.
+- A wrapper that exits 0 over a pytest, unittest or node summary with failed tests is now `unknown`, not passed. `tsc` output with `error TS…` or `Found N errors` is `FAILED` even with exit code 0.
+- `aieff advisor-record --status done` still works but is read as "applied (without evidence)"; use `--status applied --evidence <commit|#N,#M>`.
+
+**A lighter hook (1.9.2–1.9.9)**
+
+- The hook of an ordinary shell command no longer loads Python's `json` and `re` modules: events are parsed by Python's built-in JSON scanner and small hand-written readers, with the same results (the tests compare each reader with the expression it replaced). In a bench of 60 interleaved calls on an idle machine, the whole hook process around `ls -la` went from 38 to 28 ms for Claude Code, and around `Get-ChildItem` from 39 to 28 ms for Codex. A command that changes folders (`cd X && ls`) still parses the move: 42 → 41 ms. Most of the remaining time is the start of Python itself. See the [chart](docs/benchmarks/README.md#hook-process-of-an-ordinary-command-release-199) (1.9.9).
+- Regular expressions compile on first use, and rarely needed modules load only when used. In-process medians: an ordinary command's full hook path 46 → 36 ms; the hook before `aieff run` in a large project 70 → 44 ms; before pytest in the AIEFFICIENCY repository 201 → 157 ms (1.9.8).
+- Snapshots work on a private copy of the Git index in the state folder (`cache/index/`); the project's own index is only read. In a freshly created worktree, where Git re-reads every file until its index is rewritten, `git status` went from 270–470 ms to about 20 ms (1.9.8).
+- Parsed project receipts are cached (`cache/receipts/`): on 2,546 real receipts the hook before a project runner went from 829 to 361 ms (median), with the same answer for every file (1.9.8).
+- Hashes of the files a snapshot had to read are cached (`cache/content/`; hashes only, never file contents), so a fresh worktree no longer runs out of the scan budget on every snapshot (1.9.2).
+- The hook before `aieff run` takes a snapshot only for a long check. `AIEFF_SCREEN=0` turns off the text screen of ordinary commands, for diagnosis (1.9.5).
+
+**Priority tasks from the Advisor (1.9.7)**
+
+- The Advisor gives each remedy an id (`[id]` at the start of its Change cell) and names its top remedy in a `PRIORITY` block. `aieff advisor-record` turns that remedy into a task of the repository, shared by its worktrees and sessions. The owner gets `OPEN_TASKS.md` next to the speed reports.
+- New `aieff tasks [list|take|resolve]`. The lead takes a task, then resolves it with `--applied --evidence <commit|#N|#N,#M>`, `--declined <why>` (only the session that took it) or `--escalated <what the owner decides>`. A task expires after 72 hours and stays listed; a claim lapses after 30 minutes without activity of the session that took it. Remedies that the owner or the maintainer decides start as escalated.
+- With a pair of receipts as evidence, AIEFFICIENCY writes the verdict: helped, not visible, worse or insufficient data (thresholds 20% and 1 s; 50% when only one of the two runs was under load). `aieff report --compare N M` prints the same verdict and compares steps when JUnit results are missing.
+- `aieff advisor-record --proposal N --status applied|declined|escalated|not-done` with `--evidence` or `--reason`; `measured` is written only by AIEFFICIENCY. `--priority-file` records a corrected PRIORITY block; `--tokens unknown` is accepted. A repeated proposal is recognised by its id or its words, and earlier duplicates are folded into the first one.
+- New `aieff rules connect --tasks [--dry-run]` keeps a short priority-tasks block in the project's `AGENTS.md`.
+- The rules block gained one sentence about the PRIORITY TASK line.
+- `aieff report --losses` groups documents by repository, so the worktrees of one repository count together.
+
+**Machine slot (1.9.4)**
+
+- `aieff run --heavy` marks a measurement (a load test or benchmark): it never runs as a side check, and before it starts it waits up to 4 minutes for a running side check to end (after that it starts anyway, and its receipt says so).
+- Every `aieff run` records the machine load on Windows: CPU seconds of the check's own processes and the busy cores of other work. `aieff result` shows a "machine load" line, `--json` a `load` field, and the speed report uses it to mark checks that ran under load.
+- History by repository: when a folder has fewer than `[slot] min_runs` passing runs of a command, its expected duration comes from up to 20 passing runs of the same command in other worktrees of the repository. Paths outside the folder given as option values (`--basetemp`, `--junitxml`) are compared by file name.
+- The slot holder writes a heartbeat every 30 seconds. `aieff slot` shows its CPU and output activity and warns when neither has moved for 10 minutes. Nothing is stopped automatically.
+
+**Receipts and checks (1.9.2–1.9.9)**
+
+- Vite builds and `tsc` run through `npm|pnpm|yarn|bun run` or `npx`: `✓ built in …` gives `PASSED` when the output has no failure line; Vite's build-failure lines and TypeScript errors give `FAILED`.
+- Words such as `release`, `publish` or `deploy` in folder and data paths (for example `--basetemp …\release-192-full`) no longer make a test command look like a publishing command; only names of scripts and programs count.
+- A nested repository inside an agent folder of the project (`.worktrees`, `.claude`, `.codex`, `.agents`, `.cursor`, `.vscode`, `.playwright-mcp`) is not a project input, so an agent's worktree inside the project no longer makes every snapshot unknown.
+- Built-in reuse is refused, also with `--input`, when pytest reads settings above the project root, with `--lf`, in watch mode and with `uv` of another folder. A literal `run_checks` launcher call gets built-in inputs (its interpreter, tools and branches), except with its own `--force`, `--changed` or `--python`.
+- `aieff report --compare` matches tests that have no file path. The advice about recent failures clears after a later passing full run.
+
+**Update Manager fixes (1.9.5)**
+
+- Rolling back a failed update of a Git checkout uses `git reset --keep`, so uncommitted edits survive (it used `--hard`). Ctrl+C during `deploy` also rolls back; a failed restore keeps `runtime\.update-backup-*` and reports `rolled_back: false`. A busy notification cache no longer rolls back a successful update.
+
 ## 1.9.1
 
 This release follows 1.8.8 on GitHub and includes the fast-path optimizations and value summary of 1.8.9–1.9.0 plus the new Update Manager.

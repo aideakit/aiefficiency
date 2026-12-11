@@ -1,19 +1,44 @@
 # Diagrams
 
 Each diagram has one Graphviz source (`<name>.dot`) and two rendered files: `<name>-light.svg` and `<name>-dark.svg`.
-Colours mean the same thing in every diagram: blue is an AIEFFICIENCY component, green is reuse or a pass,
-orange is waiting or something that needs attention, red is a failure or a rerun, and grey is a client or an
-outside party.
+
+One visual language runs through all of them. A step is a rounded card with a bold title and, when needed, one or two
+muted lines of detail. A question is an outline on the page colour. The soft fill of a card says what it is:
+
+| Fill | Meaning |
+|---|---|
+| Blue | AIEFFICIENCY itself: a hook, a module, a receipt |
+| Green | A good outcome: reuse, a pass, work handed back |
+| Yellow | A wait or advice: the queue, an advisor request, a priority task |
+| Red | A problem: a failure, a rerun, a defect |
+| Violet | An agent: the AI agent, the Advisor, the Maintainer |
+| Grey | Anything else: an outside party, a plain step |
 
 | Diagram | What it shows |
 |---|---|
-| `overview` | An agent runs a check. `aieff run` reuses an earlier result that still holds; a plain shell repeat gets advice about it (held only with `[gate] hold = true`); otherwise the check runs and records a receipt that other agents can read. Also shows the project card at session start and the speed report after long checks. |
+| `overview` | An agent runs a check. `aieff run` reuses an earlier receipt that still holds; a plain shell repeat gets advice about it and runs (held only with `[gate] hold = true`); otherwise the check runs and records a receipt that other agents read. Long checks feed the speed report, the advisor and a priority task; the session card brings back the project state. |
 | `before-after` | Three situations with and without AIEFFICIENCY: a repeated full suite, two heavy suites at once, and a red run. Illustrative only, with no measurements. |
-| `architecture` | Hook entry points for Claude Code and Codex, the `aieff` CLI, the core modules, local SQLite state, and the two specialised agents that the lead starts. |
+| `architecture` | Hook entry points for Claude Code and Codex, the `aieff` CLI, the core modules, local state (SQLite and caches), and the two specialised agents that the lead starts. |
 | `smart-verification` | How a check command is reused or advised (held only with `[gate] hold = true`), joined to a running receipt, or run and recorded, and when a receipt stops being reusable. |
-| `machine-scheduling` | The machine slot: which checks take it, the light full-check bypass, queue order and aging, the side lane for short checks, and `aieff slot`. |
-| `advisor-workflow` | After a long check: the speed report, the request for a read-only advisor, and how its answer is recorded and acted on. |
+| `machine-scheduling` | The machine slot: which checks take it, the light full-check bypass, queue order and aging, the side lane for short checks, `--heavy` measurements that run alone, and `aieff slot` with the holder's activity. |
+| `advisor-workflow` | After a long check: the speed report, the request for a read-only advisor, its PRIORITY block becoming a priority task, and how the lead resolves it with a verdict, or the owner decides. |
 | `maintainer-workflow` | How the maintainer agent handles one confirmed case, from reproduction and classification to a tested fix handed back for merge. |
+
+## Editing a source
+
+Besides plain DOT, the sources use three shorthands that `render.py` expands before Graphviz sees them:
+
+```dot
+hold  [card="Holds the slot|one heavy check per machine", tone=B];
+heavy [label="Heavy check?", tone=Q];
+edge  [color="@EDGE@"];
+```
+
+- `card="Title|detail|detail"` is a label with a bold title and smaller, muted detail lines.
+- `tone=X` colours a node: `B` blue, `G` green, `A` yellow, `R` red, `V` violet, `N` grey, `Q` a question.
+- `@NAME@` is a colour of the current theme (see `THEMES` in `render.py`).
+
+Keep a card to a title and at most two short detail lines; put the rest in the page that shows the diagram.
 
 ## Re-render
 

@@ -6,8 +6,8 @@ This page is for the people and agents who use AIEFFICIENCY day to day: check re
 
 | Entry point | For | Commands |
 |---|---|---|
-| `aieff` on `PATH` (`<AIEFF_HOME>\runtime\aieff.exe` in PowerShell and cmd, `runtime\aieff` in Git Bash, `runtime\aieff.cmd` as a fallback) | agents and everyday use; runs the deployed release, the same code the hooks run | `run`, `result`, `wait`, `cancel`, `plan`, `lesson`, `context`, `mark`, `ingest`, `report`, `rules`, `slot`, `status`, `watchdog`, `advisor-record`, `disable`, `enable`, `gc` |
-| `python -I -B <AIEFF_HOME>\bin\aieff.py` | maintenance from the repository | `install`, `uninstall`, `deploy`, `rollback`, `restore-state`, `doctor` |
+| `aieff` on `PATH` (`<AIEFF_HOME>\runtime\aieff.exe` in PowerShell and cmd, `runtime\aieff` in Git Bash, `runtime\aieff.cmd` as a fallback) | agents and everyday use; runs the deployed release, the same code the hooks run | `run`, `result`, `wait`, `cancel`, `plan`, `lesson`, `context`, `mark`, `ingest`, `report`, `rules`, `slot`, `status`, `watchdog`, `advisor-record`, `tasks`, `disable`, `enable`, `gc`, `update`, `backup`, `doctor` |
+| `python -I -B <AIEFF_HOME>\bin\aieff.py` | maintenance from the repository | `install`, `uninstall`, `deploy`, `rollback`, `restore-state`; `doctor` runs from either entry point |
 
 Maintenance commands refuse to run from the deployed release and name the repository entry point instead. Unfinished edits in the repository never affect agents until `deploy`.
 
@@ -183,6 +183,7 @@ Codex reads `AGENTS.md`. Claude Code reads `AGENTS.md` itself only when there is
 
 - `aieff rules check [<folder>...]` shows what each client loads (the current folder by default).
 - `aieff rules connect <folder>` adds `@AGENTS.md` at the top of the project's `CLAUDE.md`, with a backup in `state\backups\project-rules\`. It edits nothing else and refuses when there is no `AGENTS.md`: moving rules into `AGENTS.md` is your decision.
+- `aieff rules connect --tasks [--dry-run] <folder>` also keeps a managed block about [priority tasks](#priority-tasks) in the project's `AGENTS.md`, between `<!-- AIEFFICIENCY tasks: start -->` and `<!-- AIEFFICIENCY tasks: end -->`, creating the file when there is none, and adds the `@AGENTS.md` import where needed. It backs up what it changes and refuses (exit code 2) when the markers are damaged; `--dry-run` shows the change and writes nothing.
 - The card adds one line only for the client that missed the shared rules.
 
 Claude Code's general-purpose and custom subagents receive `CLAUDE.md` with its imports and the AIEFFICIENCY block; the built-in Explore, Plan and web-fetch subagents start without them by design of Claude Code.
@@ -218,22 +219,75 @@ aieff context --query "<words or lesson id>" [--role main|subagent]           # 
 | `aieff report --current` | the same for the current client session, when its identity is available |
 | `aieff report --durations` / `--never-run` | see [Signals for long checks](#signals-for-long-checks) |
 | `aieff report --speed --run <id> [--json]` | the session's long checks, time lost to flaky failures, replay estimates and first-failure timing when present; checks that started on a busy machine are marked and kept out of the medians |
-| `aieff report --compare <N> <M> [--json]` | per test file: tests new in check M, tests that vanished, and shared tests whose time or outcome changed |
-| `aieff report --losses --days 7` | measured waits and time losses alongside signals that still need confirmation |
+| `aieff report --compare <N> <M> [--json]` | per test file: tests new in check M, tests that vanished, and shared tests whose time or outcome changed; steps when JUnit results are missing; a verdict line: helped, not visible, worse or insufficient data (thresholds 20% and 1 s, 50% when only one of the two ran under load; a red check after a green one is worse) |
+| `aieff report --losses --days 7` | measured waits and time losses alongside signals that still need confirmation, grouped by repository (the worktrees of one repository count together) |
+
+## Priority tasks
+
+Since 1.9.7 the Advisor's answer ends with a `PRIORITY` block that names its top remedy, one key per line:
+
+```text
+PRIORITY: <remedy id from the table>
+Action: <what the lead changes, in one sentence>
+Decider: lead | owner | maintainer
+Verify: <the narrowest check that the remedy works>
+Metric: step:<step> | tests_total | wall | failures:<test or file>
+Expected: <gain per run and how it was counted>     (optional)
+Supersedes: <the task this one replaces>             (optional)
+```
+
+Recording the answer with `aieff advisor-record` makes that remedy a task of the repository, shared by all its worktrees and sessions. The same id in a later answer is the same task, with a higher repeat count. `Decider: owner` or `maintainer` creates the task as `escalated`, for the owner. A block with an error creates no task: the command says why, and the lead records a corrected block with `--priority-file`. `PRIORITY: none` means no task. Tasks are kept in `state\speed\tasks.json` and move to a new state generation with the rest of the state.
+
+```powershell
+aieff tasks [--project <folder>] [--all] [--json]
+aieff tasks take <id>
+aieff tasks resolve <id> --applied --evidence <commit|#N|#N,#M>
+aieff tasks resolve <id> --declined "<why>"
+aieff tasks resolve <id> --escalated "<what the owner decides>"
+```
+
+Exit codes: 0 done, 2 refused with a reason, 3 the task file is busy (repeat in a few seconds).
+
+| Status | Meaning |
+|---|---|
+| `open`, `taken` | The lead, or an executor it named, takes the task. A claim lapses when the taking session shows no activity for 30 minutes (a new `take`, or a check it ran); repeat `take` to keep a long claim. |
+| `applied` | Needs evidence: a commit in the repository, or finished receipts. A pair `#N,#M` (before and after) gives a verdict by the task's metric, as in `report --compare`. A flaky-test remedy (`failures:<test>`) is judged by that test's failures in 5 checks after the change against the last 10 before it. A pair can be added later with `--applied --evidence #N,#M` again. |
+| `declined` | Only by the session that took the task, with a reason. |
+| `escalated` | For the owner, with what the owner decides. |
+| `superseded`, `expired` | Replaced by a later task, or 72 hours without a resolution. An expired task stays listed. |
+
+AIEFFICIENCY records who took and who resolved a task; it does not check roles. The lead sees one line, the same everywhere:
+
+```text
+[AIEFFICIENCY] PRIORITY TASK <id> for this repository's lead, before the next full check: <action>. Verify: <check>. Take it: `aieff tasks take <id>`; resolve: ...
+```
+
+| Where | Who sees it | When |
+|---|---|---|
+| `aieff` output | any client, with or without hooks | the last line of `aieff run`, `result` and `wait`, and the `priority_task` field of their `--json`; the first line is still the receipt state. A subagent that the hook names does not get it from `run`; `result` and `wait` cannot tell a subagent apart. |
+| Session-start card | the main agent of Claude Code and Codex | after the card at start, on resume and after compaction; never subagents |
+| Before a check | the main agent of Claude Code and Codex | from the hook before a check command; ordinary commands do nothing new |
+| `OPEN_TASKS.md` | the owner | next to the speed reports (`[speed] report_dir` when Git ignores that folder, otherwise `state\speed\reports\<project>\`), rewritten on every change; `aieff tasks` names the path |
+
+Only the oldest open task of a repository is shown; the others as "N more: `aieff tasks`". Nothing blocks a check: the line is a reminder. `aieff rules connect --tasks` keeps a managed block with these roles and commands in the project's `AGENTS.md` (see [One source of project rules](#one-source-of-project-rules)).
 
 ## Heavy checks and the machine slot
 
 Heavy checks running side by side slow each other down and can make timing-sensitive tests fail. The machine slot lets one participating heavy check run at a time on the computer, across projects and agents; light checks never wait.
 
-Use `aieff run --heavy -- <command>` for a load test or benchmark. The slot is also taken automatically for declared full checks, recognized `run_checks --full` calls and pytest with two or more xdist workers. Direct commands run outside the slot.
+Use `aieff run --heavy -- <command>` for a load test or benchmark. Such a measurement holds the machine alone: it never runs as a side check, nothing starts beside it, and before it starts it waits up to 4 minutes for a running side check to end (then it starts anyway, and its receipt says so). The slot is also taken automatically for declared full checks, recognized `run_checks --full` calls and pytest with two or more xdist workers; these may still use the side lane. Direct commands run outside the slot.
 
 | Rule | Default (`[slot]` in `.aiefficiency.toml`) |
 |---|---|
 | A declared full check whose median over earlier passing runs is under `light_full_s` and that uses no xdist workers does not take the slot | 60 s, from at least `min_runs` (3) runs |
-| Side lane: one short check (expected up to `side_max_s`) may start beside a holder that declared an expected run of at least `side_holder_min`; never beside a holder of unknown duration, never two side checks at once | 120 s beside 30 min |
+| Side lane: one short check (expected up to `side_max_s`) may start beside a holder that declared an expected run of at least `side_holder_min`; never beside a holder of unknown duration or a `--heavy` measurement, never two side checks at once | 120 s beside 30 min |
 | A request that has waited longer than `max_wait_min` is served before every request that arrived later, whatever its kind | 20 min |
 
-The expected run time comes from the median of the same command's earlier passing runs. A check without that history can declare it: `aieff run --heavy --expect <minutes> -- <command>`. `aieff slot` shows the holder with its expected end, and each waiter with its place in the queue and time waited; a waiting receipt reads `QUEUED`.
+The expected run time comes from the median of the same command's earlier passing runs in the same folder. When the folder has fewer than `min_runs` of them, up to 20 passing runs of the same command in other worktrees of the same repository are used. A path inside the folder is compared relative to it; a path outside it given as an option value (`--basetemp X`, `--junitxml=X`) is compared by file name only. A check without that history can declare its run time: `aieff run --expect <minutes> -- <command>`. Add `--heavy` only for a measurement: it then holds the machine alone, so a short check declared this way no longer gets the side lane and a long one opens none beside it.
+
+`aieff slot` shows the holder with its expected end, and each waiter with its place in the queue and time waited; a waiting receipt reads `QUEUED`. A holder started by `aieff run` writes a heartbeat file next to the lock every 30 seconds, and `aieff slot` shows its activity, for example `activity: CPU idle for 12 min, output 11 min ago`. When neither CPU use nor output has moved for 10 minutes, and the holder is past its expected end when that is known, `aieff slot` and the waiting receipts print `WARNING: the slot's holder shows no progress` with where to look. Nothing is stopped. A holder that publishes no heartbeat shows `activity unknown`.
+
+Every `aieff run` also records the machine load on Windows, measured at the start and the end of the check: the CPU seconds of the check's own processes, finished ones included, and the busy cores of other work. `aieff result` shows it as one line, for example `machine load: this check used 412 CPU s (~6.8 cores on average); other work ~9.1 of 16 logical CPUs (ran under load)`, and `--json` as a `load` field. The speed report uses it to mark checks that ran on a busy machine.
 
 An external runner can participate by implementing the [machine-slot protocol](../src/aiefficiency/machine_slot.py). Set `AIEFF_MACHINE_LOCK` consistently when using a custom lock path. Set `AIEFF_RUN_CHECKS_OWNS_SLOT=1` only for an invocation whose `run_checks` wrapper implements that same shared protocol. The default lock path uses the OS temporary directory and the name `aiefficiency_machine_slot.lock`.
 

@@ -17,13 +17,15 @@ AIEFFICIENCY runs on your computer with your user's rights, inside hook processe
 | Per-test results (JUnit XML, a project runner's JSON receipt) | Speed reports and failure signals |
 | The clients' own transcript files under their home folders, only when you run `aieff report --losses` | Measuring waits and time losses on request |
 | The Windows process list, for `aieff watchdog` and receipt liveness | Observe-only; it never stops or signals a process |
+| CPU time of the whole machine and of the check's own processes, during `aieff run` | The receipt's machine-load line, so a run slowed by other work is not read as a slower check |
 
 | It writes | Where |
 |---|---|
 | Hook entries, six read-only `aieff` allow rules (Claude Code) and one managed rules block | `~/.claude/settings.json`, `~/.claude/CLAUDE.md`, `~/.codex/hooks.json`, `~/.codex/AGENTS.md`, each backed up first; `uninstall` removes exactly these |
 | Receipts, signals, test results, timings | `state/aieff.sqlite3` inside the installation folder |
 | Check logs | `state/out/`, masked for common secret forms, kept 30 days |
-| Speed reports | `Artifacts/AIEFFICIENCY/` in the project when Git ignores it, otherwise under `state/` |
+| Speed reports and the repository's priority tasks (`OPEN_TASKS.md`) | `Artifacts/AIEFFICIENCY/` in the project when Git ignores it, otherwise under `state/` |
+| Private copies of Git indexes, hashes of files read for snapshots, parsed project receipts | `state/cache/`, outside the project folder; the project's own Git index is only read |
 | Project lessons | `state/projects/<id>/`, outside the project folder |
 
 It never writes Codex trust state, never edits a project's own rule files unless you run `aieff rules connect`, and never rewrites or wraps the commands your agents run.

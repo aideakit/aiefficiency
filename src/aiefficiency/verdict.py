@@ -13,27 +13,29 @@ import shutil
 import subprocess
 import tempfile
 
+from ._lazy import lazy_pattern
+
 TOOLS_ROOT = os.environ.get("AIEFF_TOOLS_ROOT", "")  # optional external tool library (not part of AIEFFICIENCY)
 TEST_VERDICT = os.path.abspath(os.path.join(TOOLS_ROOT, "agent", "test-verdict-cli.cjs")) if TOOLS_ROOT else ""
 TIMEOUT_S = 8
 NO_FINAL_SUMMARY = "no final check summary in the complete captured output"
 _NO_RELIABLE_EVIDENCE = "no reliable exit code or complete runner summary"
 
-_QUOTED = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'")
-_COMPOUND = re.compile(r"[|;&]")
+_QUOTED = lazy_pattern(r"\"(?:\\.|[^\"\\])*\"|'[^']*'")
+_COMPOUND = lazy_pattern(r"[|;&]")
 
 # (pattern, outcome) checked on the last lines of the output; first match wins, ALL fail patterns first: an
 # "EXIT=0" printed after a pipe (`ruff check . | tail; echo EXIT=$?`) is the pipe's code, so a failure line above
 # it must still win.
 _SUMMARY = [
-    (re.compile(r"test result: FAILED"), "fail"),
-    (re.compile(r"^FAIL\b", re.MULTILINE), "fail"),
-    (re.compile(r"\bTests?:\s+.*\b[1-9]\d* failed"), "fail"),
-    (re.compile(r"\bFound [1-9]\d* errors?\b"), "fail"),
-    (re.compile(r"\berror TS\d+"), "fail"),
-    (re.compile(r"^# fail [1-9]", re.MULTILINE), "fail"),
-    (re.compile(r"\b[1-9]\d* (?:failed|errors?)\b"), "fail"),
-    (re.compile(r"^FAILED \(", re.MULTILINE), "fail"),
+    (lazy_pattern(r"test result: FAILED"), "fail"),
+    (lazy_pattern(r"^FAIL\b", re.MULTILINE), "fail"),
+    (lazy_pattern(r"\bTests?:\s+.*\b[1-9]\d* failed"), "fail"),
+    (lazy_pattern(r"\bFound [1-9]\d* errors?\b"), "fail"),
+    (lazy_pattern(r"\berror TS\d+"), "fail"),
+    (lazy_pattern(r"^# fail [1-9]", re.MULTILINE), "fail"),
+    (lazy_pattern(r"\b[1-9]\d* (?:failed|errors?)\b"), "fail"),
+    (lazy_pattern(r"^FAILED \(", re.MULTILINE), "fail"),
 ]
 
 
@@ -95,8 +97,8 @@ def _test_verdict(text: str, code: int, runner: str) -> tuple[str, str] | None:
     return "unknown", f"{fmt} output without a consistent complete summary"
 
 
-CARGO_RESULT = re.compile(r"test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored")
-_CARGO_ERROR = re.compile(r"^error(?:\[E\d+\])?: ", re.MULTILINE)
+CARGO_RESULT = lazy_pattern(r"test result: (ok|FAILED)\. (\d+) passed; (\d+) failed; (\d+) ignored")
+_CARGO_ERROR = lazy_pattern(r"^error(?:\[E\d+\])?: ", re.MULTILINE)
 
 
 def cargo_totals(lines) -> tuple[int, int, int, int, bool] | None:
@@ -135,47 +137,59 @@ def _summary_lines(text: str) -> tuple[str, str] | None:
     return None
 
 
-_SUMMARY_WINDOW = re.compile(
+_SUMMARY_WINDOW = lazy_pattern(
     r"(?:[ \t]*2>&1)?(?:[ \t]*\|[ \t]*(?:tail(?:[ \t]+(?:-n[ \t]+|-)?\d+)?"
     r"|(?:select-object|select)[ \t]+-last[ \t]+\d+))+$", re.IGNORECASE
 )
 # Any window, also one that keeps the first lines (`| head -30`, `| Select-Object -First 20`): only a failure the runner
 # reported is read through it, never a pass.
-_ANY_WINDOW = re.compile(
+_ANY_WINDOW = lazy_pattern(
     r"(?:[ \t]*2>&1)?(?:[ \t]*\|[ \t]*(?:(?:tail|head)(?:[ \t]+(?:-n[ \t]*|-)?\d+)?"
     r"|(?:select-object|select)[ \t]+-(?:last|first)[ \t]+\d+))+$", re.IGNORECASE
 )
 # The footer the shell's `time` keyword prints after the timed command's output: `real 0m4.550s`, `user …`,
 # `sys …`, or with `time -p` plain seconds.
-_TIMED = re.compile(r"time(?:[ \t]+-p)?[ \t]")
-_TIME_FOOTER = re.compile(r"^real[ \t]+\S+\nuser[ \t]+\S+\nsys[ \t]+\S+\Z", re.MULTILINE)
-_SGR = re.compile(r"\x1b\[[0-9;]*m")
+_TIMED = lazy_pattern(r"time(?:[ \t]+-p)?[ \t]")
+_TIME_FOOTER = lazy_pattern(r"^real[ \t]+\S+\nuser[ \t]+\S+\nsys[ \t]+\S+\Z", re.MULTILINE)
+_SGR = lazy_pattern(r"\x1b\[[0-9;]*m")
 _SECONDS = r"\d+(?:\.\d+)?s(?: \(\d+:\d{2}:\d{2}(?:\.\d+)?\))?"
-_PYTEST_TERMINAL = re.compile(rf"(?:no tests ran|\d+ [a-z][a-z ]*(?:, \d+ [a-z][a-z ]*)*) in {_SECONDS}")
-_PYTEST_PASSED = re.compile(rf"[1-9]\d* passed(?:, \d+ (?:skipped|deselected|xfailed|xpassed|warnings?|rerun))* in {_SECONDS}")
-_PYTEST_FAILURE = re.compile(r"\b[1-9]\d* (?:failed|errors?)\b")
-_PYTEST_PROGRESS = re.compile(r"(?m)^(?:=+ test session starts =+|collected \d+ items?)(?:\s|$)")
-_NODE_TERMINAL = re.compile(
+_PYTEST_TERMINAL = lazy_pattern(rf"(?:no tests ran|\d+ [a-z][a-z ]*(?:, \d+ [a-z][a-z ]*)*) in {_SECONDS}")
+_PYTEST_PASSED = lazy_pattern(rf"[1-9]\d* passed(?:, \d+ (?:skipped|deselected|xfailed|xpassed|warnings?|rerun))* in {_SECONDS}")
+_PYTEST_FAILURE = lazy_pattern(r"\b[1-9]\d* (?:failed|errors?)\b")
+_PYTEST_PROGRESS = lazy_pattern(r"(?m)^(?:=+ test session starts =+|collected \d+ items?)(?:\s|$)")
+_NODE_TERMINAL = lazy_pattern(
     r"(?m)^(?P<prefix>[#ℹi]) tests (?P<tests>\d{1,9})\n(?P=prefix) suites \d+\n(?P=prefix) pass (?P<passed>\d{1,9})\n"
     r"(?P=prefix) fail (?P<failed>\d{1,9})\n(?P=prefix) cancelled (?P<cancelled>\d{1,9})\n"
     r"(?P=prefix) skipped (?P<skipped>\d{1,9})\n(?P=prefix) todo (?P<todo>\d{1,9})\n"
     r"(?P=prefix) duration_ms \d+(?:\.\d+)?\Z"
 )
-_NODE_FAILURE = re.compile(
+_NODE_FAILURE = lazy_pattern(
     r"(?m)^(?:[#ℹi] (?:fail|cancelled) [1-9]\d*$|Bail out!|(?:not ok \d+\b|✖ )(?!.* # (?:TODO|SKIP)\b))"
 )
-_TAP_PLAN = re.compile(r"(?m)^1\.\.([1-9]\d{0,8})\n\Z")
-_TAP_POINT = re.compile(r"(?m)^(?:not )?ok ([1-9]\d{0,8})\b")
-_TAP_NESTED = re.compile(r"(?m)^[ \t]+(?:not )?ok \d+\b")
-_UNITTEST_RAN = re.compile(r"Ran ([1-9]\d{0,8}) tests? in \d+(?:\.\d+)?s")
-_UNITTEST_OK = re.compile(r"OK(?: \(((?:skipped|expected failures)=\d{1,9}(?:, (?:skipped|expected failures)=\d{1,9})?)\))?")
-_RUFF_FAILURE = re.compile(r"(?m)^Found [1-9]\d* errors?\b")
+_TAP_PLAN = lazy_pattern(r"(?m)^1\.\.([1-9]\d{0,8})\n\Z")
+_TAP_POINT = lazy_pattern(r"(?m)^(?:not )?ok ([1-9]\d{0,8})\b")
+_TAP_NESTED = lazy_pattern(r"(?m)^[ \t]+(?:not )?ok \d+\b")
+_UNITTEST_RAN = lazy_pattern(r"Ran ([1-9]\d{0,8}) tests? in \d+(?:\.\d+)?s")
+_UNITTEST_OK = lazy_pattern(r"OK(?: \(((?:skipped|expected failures)=\d{1,9}(?:, (?:skipped|expected failures)=\d{1,9})?)\))?")
+_RUFF_FAILURE = lazy_pattern(r"(?m)^Found [1-9]\d* errors?\b")
 # One ruff diagnostic is a reported violation, also when a window cut off the final `Found N errors`
 # (`ruff check ... | head -30`): the full form `F811 <message>` with `--> <path>:<line>:<col>` on
 # the next line, or the concise form `<path>:<line>:<col>: F401 <message>`.
-_RUFF_DIAGNOSTIC = re.compile(
+_RUFF_DIAGNOSTIC = lazy_pattern(
     r"(?m)^[A-Z]{1,4}\d{1,4} \S[^\n]*\n[ \t]*--> [^\n]*:\d+:\d+$|^[^\s:][^\n]*?:\d+:\d+: [A-Z]{1,4}\d{1,4} ")
-_UNITTEST_FAILURE = re.compile(r"(?m)^FAILED \((?:failures|errors|unexpected successes)=[1-9]\d*[^)\n]*\)$")
+_UNITTEST_FAILURE = lazy_pattern(r"(?m)^FAILED \((?:failures|errors|unexpected successes)=[1-9]\d*[^)\n]*\)$")
+_NODE_FAILED_COUNT = lazy_pattern(r"(?m)^[#ℹi] (?:fail|cancelled) [1-9]\d*$")  # the counters of node --test's report
+# `npm run <script>` (also pnpm, yarn, bun) shows the script's command in its echo lines: `npm notice run tsc -b` (npm in
+# a non-terminal), `> vite build` after `> app@1.0.0 build` (npm, pnpm), `$ vite build` (yarn, bun). The package
+# manager reports a failed script with its own error line (receipts 4435-5698, Codex hooks without an exit code).
+_SCRIPT_ECHO = lazy_pattern(r"(?m)^(?:npm notice run|>|\$) (\S.*)$")
+_SCRIPT_HEADER = lazy_pattern(r"(?:@[\w.-]+/)?[\w.-]+@\S+ [\w:.-]+(?: .*)?")
+_SCRIPT_FAILURE = lazy_pattern(
+    r"(?m)^(?:npm (?:error|ERR!) |.*\bELIFECYCLE\b|error Command failed with exit code [1-9]"
+    r"|error: script \S+ exited with code [1-9])")
+_TSC_FAILURE = lazy_pattern(r"(?m)\berror TS\d+:|^Found [1-9]\d* errors?\b")
+_VITE_BUILT = lazy_pattern(r"✓ built in (?:\d+ms|\d+\.\d+s|\d+m(?: \d+s)?)")  # Vite's displayTime forms
+_VITE_FAILURE = lazy_pattern(r"(?m)^(?:error during build:|✗ Build failed\b)|\bBuild failed with [1-9]\d* errors?\b")
 
 
 def _runner_parts(cmd: str, window: re.Pattern = _SUMMARY_WINDOW) -> list[str]:
@@ -191,9 +205,9 @@ def _runner_parts(cmd: str, window: re.Pattern = _SUMMARY_WINDOW) -> list[str]:
 # Shells that run the command in their arguments: `cmd /c X`, `cmd /c start "" /b /wait X`, `pwsh -Command X`,
 # `bash -c X`. Their exit code is not the wrapped check's: `start /wait` exited 0 after `4 failed`, and a
 # `/c` that Git Bash turned into `C:/` started an interactive cmd that ran nothing and exited 0.
-_RAW_TOKEN = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'|\S+")
+_RAW_TOKEN = lazy_pattern(r"\"(?:\\.|[^\"\\])*\"|'[^']*'|\S+")
 # cmd and `start` switches, also in the path form Git Bash gives them (`/b` -> `B:/`, `/wait` -> `C:/.../Git/wait`).
-_CMD_SWITCH = re.compile(
+_CMD_SWITCH = lazy_pattern(
     r"/(?P<a>[a-z]+)(?::\S*)?|[a-z]:/(?:[^/]+/)*?(?P<b>[a-z]+)?", re.IGNORECASE)
 _CMD_SWITCH_NAMES = {"a", "u", "q", "d", "e", "f", "v", "s", "c", "k", "t", "x", "y", "b", "i", "wait", "min", "max",
                      "separate", "shared", "low", "normal", "high", "realtime", "abovenormal", "belownormal", "node",
@@ -301,8 +315,29 @@ def _runner_and_args(part: str) -> tuple[str | None, list[str]]:
                     break
             if args[pos:pos + 1] == ["check"]:
                 return "ruff", args[:pos] + args[pos + 1:]
+        if head == "npx" and args[:1] in (["tsc"], ["vite"]):  # other npx runners keep their earlier reading
+            prog, *args = args
+            continue
+        if head in {"npm", "pnpm", "yarn", "bun"} and args[:1] in (["run"], ["run-script"]):
+            return "script", args[1:]  # the runner is the script's command, shown in the output (_script_runner)
+        watch = any(arg in {"-w", "--watch"} for arg in args)  # a watcher is not a check
+        if head == "tsc" and not watch:
+            return "tsc", args
+        if head == "vite" and args[:1] == ["build"] and not watch:
+            return "vite", args[1:]
         break
     return None, []
+
+
+def _script_runner(text: str) -> str | None:
+    """tsc or vite when the last command a package-manager script echoed is that check and decides the exit code."""
+    from .classify import _parts
+
+    commands = [m[1].strip() for m in _SCRIPT_ECHO.finditer(text) if not _SCRIPT_HEADER.fullmatch(m[1].strip())]
+    if not commands or not exit_reliable(commands[-1]):
+        return None
+    runner = _runner_and_args(_parts(commands[-1])[-1])[0]
+    return runner if runner in {"tsc", "vite"} else None
 
 
 def _ruff_exit_mode(args: list[str]) -> str:
@@ -330,6 +365,12 @@ def _reported_failure(runner: str | None, text: str, lines: list[str]) -> tuple[
         return "fail", "unittest summary reports failure"
     elif runner == "ruff" and (_RUFF_FAILURE.search(text) or _RUFF_DIAGNOSTIC.search(text)):
         return "fail", "ruff reports violations"
+    elif runner == "tsc" and _TSC_FAILURE.search(text):
+        return "fail", "tsc reports type errors"
+    elif runner == "vite" and _VITE_FAILURE.search(text):
+        return "fail", "Vite reports a failed build"
+    if runner in {"tsc", "vite"} and _SCRIPT_FAILURE.search(text):
+        return "fail", "the package manager reports a failed script"
     return None
 
 
@@ -351,6 +392,13 @@ def _known_final_summary(runner: str | None, text: str, lines: list[str]) -> str
                     return f"unittest summary: {passed} passed, 0 failed, {skipped} skipped"
     if runner == "ruff" and last == "All checks passed!":
         return "ruff: All checks passed!"
+    if runner == "vite":
+        # Rolldown's timing notes may follow the line; within the last 60 lines any failure after it is still read.
+        # A test run earlier in the script that reported failures but exited 0 is not covered by the build's line.
+        built = [line for line in lines[-60:] if _VITE_BUILT.fullmatch(line)]
+        if built and not (_reported_failure("pytest", text, lines) or _reported_failure("unittest", text, lines)
+                          or _NODE_FAILED_COUNT.search(text)):
+            return f"Vite build: {built[-1]}"
     if runner == "node" and (match := _NODE_TERMINAL.search(text)):
         tests, passed, failed, cancelled, skipped, todo = (
             int(match[k]) for k in ("tests", "passed", "failed", "cancelled", "skipped", "todo")
@@ -396,6 +444,9 @@ def judge(cmd: str, text: str, exit_code: int | None, exit_trusted: bool | None 
     failure_runner = runner
     if failure_runner is None and len(windowless := _runner_parts(cmd, _ANY_WINDOW)) == 1 and is_verification(windowless[0]):
         failure_runner = _runner_and_args(windowless[0])[0]
+    script = _script_runner(clean) if "script" in (runner, failure_runner) else None
+    runner = script if runner == "script" else runner
+    failure_runner = script if failure_runner == "script" else failure_runner
     if failure := _reported_failure(failure_runner, clean, lines):
         return failure
     if report_needed and _RUFF_FAILURE.search(clean):
@@ -416,6 +467,12 @@ def judge(cmd: str, text: str, exit_code: int | None, exit_trusted: bool | None 
             return cv
         if known and tv is not None and tv[0] == "pass":
             return tv
+        if runner in {None, "tsc", "vite"} and (
+                _reported_failure("pytest", clean, lines) or _reported_failure("unittest", clean, lines)
+                or _NODE_FAILED_COUNT.search(clean)):
+            # A wrapper (`bash run_tests.sh`, `python run.py`) whose test run failed but which exits 0 itself, for
+            # example through `| tee` (such a run was a PASSED receipt and was reused).
+            return "unknown", "exit 0, but the output reports failed tests"
         return "pass", "exit 0 and Ruff clean report" if report_needed else "exit 0"
     if known:
         if tv is None:

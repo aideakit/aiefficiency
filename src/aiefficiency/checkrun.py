@@ -30,7 +30,7 @@ import time
 from collections import deque
 
 from . import classify, config, store
-from ._lazy import lazy_module
+from ._lazy import lazy_module, lazy_pattern
 from .paths import cwd_key
 from .redact import named_values, redact
 
@@ -403,9 +403,9 @@ def ignored_changes(before, after) -> list[str]:
 # a probe or measurement reports its own criteria on one output line, `AIEFF-RESULT: pass=2 fail=2` or
 # `AIEFF-RESULT: {"pass": 2, "fail": 2}`; the last such line counts. The run still ends as it ended (exit 0 is "the
 # script finished"); the receipt and its result line then say how many criteria were met.
-_MEASURE_LINE = re.compile(r"^[ \t]*AIEFF-RESULT:[ \t]*(.+?)\s*$", re.MULTILINE)
-_MEASURE_PAIR = re.compile(r"^pass=(\d{1,9})[ \t,]+fail=(\d{1,9})$")
-_MEASURE_NOTE = re.compile(r"measurement result: pass=(\d+) fail=(\d+)")
+_MEASURE_LINE = lazy_pattern(r"^[ \t]*AIEFF-RESULT:[ \t]*(.+?)\s*$", re.MULTILINE)
+_MEASURE_PAIR = lazy_pattern(r"^pass=(\d{1,9})[ \t,]+fail=(\d{1,9})$")
+_MEASURE_NOTE = lazy_pattern(r"measurement result: pass=(\d+) fail=(\d+)")
 
 
 def parse_measurement(text: str) -> tuple[int, int] | None:
@@ -711,6 +711,7 @@ def describe(con, row, lines: int = TAIL_LINES, snapshots: dict | None = None, *
     measured = measurement_of(row["note"]) if row["outcome"] == "pass" else None
     item["measurement"] = {"pass": measured[0], "fail": measured[1]} if measured else None
     item["junit_counts"] = junit_counts(con, row)
+    item["load"] = load_of(row)
     if row["outcome"] == "running":
         item["wait_reason"] = _wait_reason(row, live)
         if item["wait_reason"] == "runner_active" and not row["child_pid"]:
@@ -753,8 +754,17 @@ def read_progress_pointer(log: str | None) -> str | None:
 
 
 def progress_of(row, now: float | None = None) -> dict | None:
-    """The last non-empty line of the run's progress file and its age, or None without a progress file."""
+    """The last non-empty line of the run's progress file and its age, or None without a progress file. Without
+    `--progress-file`, a running `run_checks` call shows the pytest log its runner writes."""
     path = read_progress_pointer(row["out_file"])
+    if path is None and row["outcome"] == "running" and row["source"] == "run":
+        from . import project_receipts
+
+        try:
+            path = project_receipts.live_pytest_log(row["cmd_key"] or "", row["cwd"] or "", row["t_start"] or 0.0,
+                                                    now or time.time())
+        except Exception:  # noqa: BLE001 - a display detail never hides the receipt
+            path = None
     if path is None:
         return None
     try:
@@ -825,7 +835,8 @@ def wait_reason_text(reason: str, ahead: str = "", *, progress: bool = False) ->
         return ("The check has not started: it waits for the machine slot (heavy checks run one at a time on this "
                 f"computer; light checks are not held). {ahead or 'Ahead of it: another heavy run'}.")
     return {
-        "runner_active": "The check runner is alive. Progress is unknown.",
+        "runner_active": "The check runner is alive. Progress is unknown: start a long check with `aieff run "
+                         "--progress-file <log> -- <command>` (a file the check appends to) to see its last line here.",
         "runner_starting": "Waiting for the check runner to register.",
         "cancellation_pending": "A cancellation request is pending.",
         "unknown": "Wait reason unknown.",
@@ -891,6 +902,8 @@ def render(d: dict, now: float | None = None, own_run: bool = False) -> str:
     else:
         lines.append(f"ran {_ago(d['started'], now)}, took {_dur(d['duration_ms'])}, by {by}"
                      + (" in the background" if d["background"] else ""))
+        if text := load_text(d.get("load")):
+            lines.append(text)
     lines.append(f"project state at start: {d['project_state_at_start']}")
     v = d["validity"]
     word = {"holds": "HOLDS for the current files", "changed_since": "does NOT describe the current files",
@@ -903,6 +916,11 @@ def render(d: dict, now: float | None = None, own_run: bool = False) -> str:
                      f"current files is unverified: {v['detail']}")
     elif word:
         lines.append(f"result {word}: {v['detail']}")
+    if v["state"] == "unknown" and any(gap in v["detail"] for gap in NAMED_INPUT_GAPS):
+        # In one project 23 probe runs over a data folder ended "validity unknown" with only `--force` known to agents.
+        lines.append("To make the next receipt of this check checkable, name that file or folder: `aieff run --input "
+                     "<path> -- <command>` (repeatable; its content is hashed into the receipt). Keep `--force` when "
+                     "the check also depends on something not on disk (a service, a model, the network).")
     if d["note"]:
         lines.append(f"note: {d['note']}")
     if d["log"]:
@@ -924,6 +942,11 @@ def render(d: dict, now: float | None = None, own_run: bool = False) -> str:
             "before another full run."
         )
     return "\n".join(lines)
+
+
+# fingerprint.input_gap notes that `aieff run --input` resolves: the command names a path the snapshot does not cover.
+NAMED_INPUT_GAPS = ("command names a Git-ignored input", "command names an input excluded by the project snapshot",
+                    "command names an input outside the project")
 
 
 def exit_for(d: dict) -> int:
@@ -1165,7 +1188,7 @@ def _mask_values(text: str, values: tuple[str, ...]) -> str:
 #    PYTHONCASEOK / PYTHONPLATLIBDIR (imports), PYTHONWARNDEFAULTENCODING / PYTHONASYNCIODEBUG (warnings, debug mode),
 #    PYTHONBREAKPOINT, PYTHON_GIL; uv also UV_* (environment, index and Python selection) and the content of the
 #    UV_ENV_FILE files. A pytest mode that reads .pytest_cache (--lf, --sw ...) in PYTEST_ADDOPTS, `-o addopts=` or an
-#    ini file's addopts turns route (a) off like the same option on the command line: the cache
+#    ini file's addopts turns built-in reuse off like the same option on the command line: the cache
 #    is not hashed, since a pass after a failure rewrites it and would void every such receipt.
 #    PYTHONIOENCODING counts by what it does (fingerprint.python_stdio, 1.5.4): the Claude Code PowerShell tool sets
 #    utf-8:surrogateescape, the UTF-8 mode default, while the hook process never has it; ascii does change what
@@ -1185,11 +1208,14 @@ _NODE_ENV = ("NODE_OPTIONS", "NODE_PATH", "NODE_ENV")
 _CARGO_ENV = ("RUSTFLAGS", "RUSTDOCFLAGS", "RUSTC", "RUSTC_WRAPPER", "RUSTUP_TOOLCHAIN", "RUST_TEST_THREADS",
               "RUST_MIN_STACK")
 DEFAULT_ENV = {"pytest": (_PYTHON_ENV, ()), "unittest": (_PYTHON_ENV, ()), "uv": (_PYTHON_ENV, ("UV_",)),
-               "node": (_NODE_ENV, ()), "npm": (_NODE_ENV, ("NPM_CONFIG_",)), "cargo": (_CARGO_ENV, ("CARGO_",))}
+               "node": (_NODE_ENV, ()), "npm": (_NODE_ENV, ("NPM_CONFIG_",)), "cargo": (_CARGO_ENV, ("CARGO_",)),
+               # The run_checks runner passes its whole environment to pytest, runs ruff, and npm in ui/ with --ui. A
+               # project whose runner also reads settings of its own declares those variables in [[checks.inputs]].
+               "run_checks": ((*_PYTHON_ENV, *_NODE_ENV), ("NPM_CONFIG_", "RUFF_"))}
 # pytest options that read the cache of an earlier run (.pytest_cache is outside the fingerprint) or never end.
 _STATEFUL_PYTEST = {"--lf", "--last-failed", "--ff", "--failed-first", "--nf", "--new-first", "--sw", "--stepwise",
                     "--sw-skip", "--stepwise-skip", "--sw-reset", "--stepwise-reset", "--cache-clear"}
-_STATEFUL_TEXT = re.compile(r"(?<![\w-])(?:" + "|".join(sorted(map(re.escape, _STATEFUL_PYTEST))) + r")(?![\w-])")
+_STATEFUL_TEXT = lazy_pattern(r"(?<![\w-])(?:" + "|".join(sorted(map(re.escape, _STATEFUL_PYTEST))) + r")(?![\w-])")
 # Where pytest finds addopts: the first of these in the folder of its path arguments or above it (a -c file too).
 _PYTEST_INI = ("pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini", "pyproject.toml", "tox.ini", "setup.cfg")
 _UV_RUN_FLAGS = {"--no-sync", "--frozen", "--locked", "--offline"}
@@ -1203,34 +1229,51 @@ def _program_name(word: str) -> str:
 
 
 def default_runner(argv: tuple[str, ...]) -> str | None:
-    """The known runner of a direct call (pytest, unittest, uv, cargo, npm, node), or None."""
+    """The known runner of a direct call (pytest, unittest, uv, cargo, npm, node, run_checks), or None."""
+    runner, never_reused = runner_mode(argv)
+    return None if never_reused else runner
+
+
+def runner_mode(argv: tuple[str, ...]) -> tuple[str | None, str]:
+    """(The known runner of a direct call or None, why its result is never reused or ""). The reason holds for any
+    declaration, `aieff run --input` included: the input is state the snapshot does not see."""
     if not argv:
-        return None
+        return None, ""
+    invocation = classify.parse_run_checks("", os.curdir, tuple(argv))
+    if invocation is not None:
+        # --python runs pytest in an interpreter that the signature of the launching one does not cover. --changed
+        # plans from the newest full_*.junit.xml of the shared receipt store (any full run in any copy changes it):
+        # by its times the run stays on the selection (slow-marked tests included) or becomes `-m "not slow"`.
+        # The runner's own --force asks for a fresh run ("do not reuse a receipt"): a declaration would let
+        # `aieff run` hand back an earlier receipt instead.
+        unseen = any(_run_checks_option(invocation.args, option) for option in ("--python", "--changed", "--force"))
+        return "run_checks", "run_checks --python, --changed or --force is never reused" if unseen else ""
     head, args = _program_name(argv[0]), list(argv[1:])
     if any(a in ("--watch", "--watchAll") for a in args):
-        return None
+        return None, "a watch mode is never reused"
     if head == "uv":
         rest = _uv_rest(args)
-        return "uv" if rest and default_runner(tuple(rest)) in ("pytest", "unittest") else None
+        inner, why = runner_mode(tuple(rest)) if rest else (None, "")
+        return ("uv", why) if inner in ("pytest", "unittest") else (None, "")
     if head == "cargo":
-        return "cargo" if args[:1] == ["test"] else None
+        return ("cargo" if args[:1] == ["test"] else None), ""
     if head == "npm":
-        return "npm" if args[:1] == ["test"] or args[:2] == ["run", "test"] else None
+        return ("npm" if args[:1] == ["test"] or args[:2] == ["run", "test"] else None), ""
     if head == "node":
-        return "node" if args[:1] == ["--test"] else None
+        return ("node" if args[:1] == ["--test"] else None), ""
     if head in ("pytest", "py.test"):
         runner, rest = "pytest", args
     elif classify._PYTHON.fullmatch(head):
         pos = classify._python_target(args)
         if args[pos:pos + 1] != ["-m"] or len(args) <= pos + 1 or args[pos + 1] not in ("pytest", "unittest"):
-            return None
+            return None, ""
         runner, rest = args[pos + 1], args[pos + 2:]
     else:
-        return None
+        return None, ""
     # `-o addopts=--lf` and `-oaddopts=--lf` carry the option inside a value.
     if runner == "pytest" and any(w in _STATEFUL_PYTEST for a in rest for w in a.replace("=", " ").split()):
-        return None
-    return runner
+        return runner, "a pytest option that reads .pytest_cache is never reused"
+    return runner, ""
 
 
 def _uv_rest(args: list[str]) -> list[str]:
@@ -1253,6 +1296,22 @@ def _pytest_config_files(args: list[str], cwd: str) -> list[str]:
     """Files pytest may take addopts from: a -c/--config-file file, and the ini candidates of the folder of every path
     argument and of cwd, each up to the filesystem root (pytest starts at the common folder of its path arguments and
     climbs past the project root; reading every candidate errs on the safe side)."""
+    files, starts = _pytest_starts(args, cwd)
+    seen = set()
+    for here in starts:
+        while os.path.normcase(here) not in seen:
+            seen.add(os.path.normcase(here))
+            files += [os.path.join(here, name) for name in _PYTEST_INI]
+            parent = os.path.dirname(here)
+            if parent == here:
+                break
+            here = parent
+    return files
+
+
+def _pytest_starts(args: list[str], cwd: str) -> tuple[list[str], list[str]]:
+    """(The -c/--config-file files, the folders pytest may start its configuration search from: cwd and the folder of
+    every path argument)."""
     files, starts = [], [os.path.abspath(cwd)]
     for i, a in enumerate(args):
         value = None
@@ -1270,25 +1329,77 @@ def _pytest_config_files(args: list[str], cwd: str) -> list[str]:
                 starts.append(os.path.abspath(path))
             elif os.path.isfile(path):
                 starts.append(os.path.dirname(os.path.abspath(path)))
-    seen = set()
-    for here in starts:
-        while os.path.normcase(here) not in seen:
-            seen.add(os.path.normcase(here))
-            files += [os.path.join(here, name) for name in _PYTEST_INI]
+    return files, starts
+
+
+_PYTEST_SECTION = {"pyproject.toml": lazy_pattern(r"^\s*\[tool\.pytest(?:\.ini_options)?\]", re.MULTILINE),
+                   "tox.ini": lazy_pattern(r"^\s*\[pytest\]", re.MULTILINE),
+                   "setup.cfg": lazy_pattern(r"^\s*\[tool:pytest\]", re.MULTILINE)}
+
+
+def _pytest_config_outside(args: list[str], cwd: str, root: str) -> str:
+    """The configuration file outside the project root that pytest would take, or "". pytest uses the first candidate
+    with a pytest section upward from its start folder (else the first pyproject.toml) for addopts, its rootdir and the
+    conftest.py files below that folder; the snapshot covers the project root only (a repository
+    without its own pytest configuration inside a folder with one reused a pass after the outer pytest.ini changed)."""
+    inside = os.path.normcase(os.path.abspath(root)).rstrip("\\/") + os.sep
+    explicit, starts = _pytest_starts(args, cwd)
+    if explicit:  # -c: pytest takes that file and searches no further
+        return next((f for f in explicit if not (os.path.normcase(os.path.abspath(f)) + os.sep).startswith(inside)), "")
+    for start in starts:
+        here, fallback = start, None
+        while True:
+            found = None
+            for name in _PYTEST_INI:
+                path = os.path.join(here, name)
+                if not os.path.isfile(path):
+                    continue
+                if fallback is None and name == "pyproject.toml":
+                    fallback = path
+                section = _PYTEST_SECTION.get(name)
+                try:
+                    if section is not None:
+                        with open(path, encoding="utf-8", errors="replace") as f:
+                            if not section.search(f.read(1 << 20)):
+                                continue
+                except OSError:
+                    pass  # unreadable: on the safe side, it may be the one
+                found = path
+                break
             parent = os.path.dirname(here)
-            if parent == here:
+            if found or parent == here:
                 break
             here = parent
-    return files
+        if found and not (os.path.normcase(os.path.abspath(found)) + os.sep).startswith(inside):
+            return found
+        if not found and fallback and not (os.path.normcase(os.path.abspath(fallback)) + os.sep).startswith(inside):
+            # A pyproject.toml without a pytest section carries no options; it only moves the conftest.py search up
+            # to its folder (pytest's confcutdir), so only a conftest.py between it and the project counts.
+            here, top = os.path.dirname(os.path.abspath(root)), os.path.normcase(os.path.dirname(os.path.abspath(fallback)))
+            while True:
+                if os.path.isfile(conftest := os.path.join(here, "conftest.py")):
+                    return conftest
+                if os.path.normcase(here) == top or os.path.dirname(here) == here:
+                    break
+                here = os.path.dirname(here)
+    return ""
 
 
 def _pytest_reads_cache(direct: tuple[str, ...], runner: str, cwd: str, root: str) -> str:
     """Why a built-in pytest declaration does not apply: a cache-reading mode outside the command line."""
-    if runner == "uv" and default_runner(tuple(_uv_rest(list(direct[1:])))) != "pytest" or runner not in ("pytest", "uv"):
+    if runner == "run_checks":
+        # The runner starts pytest in the selected root with its environment, on its --tests paths or the whole suite.
+        invocation = classify.parse_run_checks("", cwd, direct)
+        args, cwd = [a for a in (invocation.args if invocation else ()) if not a.startswith("-")], root
+    elif runner == "uv" and default_runner(tuple(_uv_rest(list(direct[1:])))) != "pytest" or runner not in ("pytest", "uv"):
         return ""
+    else:
+        args = _pytest_args(direct)
     if _STATEFUL_TEXT.search(os.environ.get("PYTEST_ADDOPTS", "")):
         return "PYTEST_ADDOPTS selects a pytest mode that reads .pytest_cache"
-    for path in _pytest_config_files(_pytest_args(direct), cwd):
+    if outside := _pytest_config_outside(args, cwd, root):
+        return f"pytest takes its configuration from {outside}, outside the project"
+    for path in _pytest_config_files(args, cwd):
         try:
             with open(path, encoding="utf-8", errors="replace") as f:
                 text = f.read(1024 * 1024)
@@ -1302,7 +1413,7 @@ def _pytest_reads_cache(direct: tuple[str, ...], runner: str, cwd: str, root: st
 
 
 def _default_inputs(cfg, direct: tuple[str, ...] | None):
-    """The built-in declaration of route (a), or None (declarations present, opted out, not a known runner)."""
+    """The built-in declaration (reuse without [[checks.inputs]]), or None (declarations present, opted out, not a known runner)."""
     if not direct or cfg.check_inputs or not cfg.default_inputs:
         return None
     runner = default_runner(direct)
@@ -1384,6 +1495,52 @@ def _hashed_runner(cwd: str, invocation: classify.RunChecksInvocation | None, ro
     return folder if fingerprint.same_git_repository(os.path.dirname(folder), root) else None
 
 
+def _run_checks_option(args, option: str) -> list[str | None]:
+    """Each use of a run_checks option, also abbreviated as argparse allows (`--bas`), with its value (None: none
+    follows). Any prefix counts, on the safe side: the runner has one option per such prefix."""
+    found: list[str | None] = []
+    for i, arg in enumerate(args):
+        if arg == "--":
+            break
+        name, eq, value = arg.partition("=")
+        if len(name) > 2 and name.startswith("--") and option.startswith(name):
+            found.append(value if eq else args[i + 1] if i + 1 < len(args) else None)
+    return found
+
+
+def _run_checks_tools(invocation: classify.RunChecksInvocation, root: str) -> str | None:
+    """What run_checks runs with outside its interpreter and the selected tree; None when it cannot be read.
+    ruff, npm and node come from PATH; ui/node_modules is Git-ignored (in linked worktrees a junction to the main
+    copy's); hygiene compares with merge-base HEAD master or with --base in every mode, and HEAD is in the snapshot,
+    so the commits master and --base name are the rest."""
+    from . import fingerprint
+
+    parts = []
+    for tool in ("ruff", "npm", "node"):
+        found = shutil.which(tool)
+        real = os.path.normcase(os.path.realpath(found)) if found else ""
+        parts.append(f"{tool}:{real}|{fingerprint._sig(real) if real else 'missing'}")
+    modules = os.path.join(root, "ui", "node_modules")
+    parts.append(f"ui/node_modules|{fingerprint._sig(os.path.join(modules, '.package-lock.json'))}|"
+                 f"{fingerprint._sig(modules)}")
+    deadline = time.perf_counter() + fingerprint.EXTERNAL_BUDGET_S
+    for folder in sorted(fingerprint._node_external_dirs(os.path.join(root, "ui"))):
+        digest = fingerprint._tree_stat_digest(folder, deadline)
+        if digest is None:
+            return None
+        parts.append(f"ext:{os.path.normcase(folder)}|{digest}")
+    bases = [value for value in _run_checks_option(invocation.args, "--base") if value is not None]
+    if any(value.startswith("-") for value in bases):
+        return None
+    for rev in ("master", *bases):
+        try:
+            out = fingerprint._git(root, "rev-parse", "--verify", "-q", rev + "^{commit}")
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        parts.append(f"rev:{rev}|{out.returncode}|{out.stdout.decode('ascii', 'replace').strip()}")
+    return "\n".join(parts)
+
+
 def _with_runner(fp, folder: str):
     from copy import copy
 
@@ -1427,9 +1584,16 @@ def _input_coverage(fp, cfg, cwd: str, command: str, argv: tuple[str, ...] | Non
                     invocation: classify.RunChecksInvocation | None = None, named: tuple[str, ...] = ()):
     from . import fingerprint
 
+    named_runner = ""
     if named and inputs is None:
         # `aieff run --input` states the command's inputs: the project snapshot plus the named paths. No environment
-        # variable counts, as with any declaration without `env`.
+        # variable counts, as with any declaration without `env`. It adds files; it never lifts a refusal of the
+        # built-in declaration (before, `--input` re-enabled reuse of `--lf` and `run_checks --force`).
+        runner, never_reused = runner_mode(tuple(argv or ()))
+        if never_reused or runner == "uv" and (os.environ.get("UV_WORKING_DIR") or os.environ.get("UV_PROJECT")):
+            return fingerprint.Fingerprint(fp.root, fp.kind, None,
+                                           note=never_reused or "uv runs the project of another folder"), ""
+        named_runner = runner or ""
         inputs = config.CheckInputs(tuple(argv or ()), ".", (), ())
 
     input_argv = argv
@@ -1452,15 +1616,21 @@ def _input_coverage(fp, cfg, cwd: str, command: str, argv: tuple[str, ...] | Non
     builtin = inputs is not None and bool(inputs.runner)
     if builtin and not fp.git_ignored_complete:
         return fingerprint.Fingerprint(fp.root, fp.kind, None, note="too many Git-ignored entries to check"), ""
-    reason = _pytest_reads_cache(inputs.argv, inputs.runner, cwd, fp.root) if builtin else ""
+    reason = _pytest_reads_cache(inputs.argv, inputs.runner if builtin else named_runner, cwd, fp.root) \
+        if builtin or named_runner else ""
     if reason:
         return fingerprint.Fingerprint(fp.root, fp.kind, None, note=reason), ""
     if inputs is None:
         env, note = "", "no unique input declaration for this command and working directory"
     else:
         program = fingerprint.env_signature(command, cwd, fp.root, argv)
+        if program and builtin and inputs.runner == "run_checks":
+            called = invocation or classify.parse_run_checks("", cwd, inputs.argv)
+            tools = _run_checks_tools(called, fp.root) if called else None
+            program = hashlib.sha256(f"{program}\0{tools}".encode("utf-8", "surrogateescape")).hexdigest() \
+                if tools is not None else ""
         extra = _builtin_files(inputs.runner, cwd) if builtin else ()
-        stdio = builtin and inputs.runner in ("pytest", "unittest", "uv")
+        stdio = builtin and inputs.runner in ("pytest", "unittest", "uv", "run_checks")
         env, note = fingerprint.input_signature(program, fp.root, inputs.files, inputs.env, inputs.optional_env, extra,
                                                 stdio, named)
     ignored = fp.ignored_digest() if builtin else ""
@@ -1649,7 +1819,15 @@ def execute(con, run_id: int, spec: RunSpec) -> dict:
     argv = None if spec.shell else tuple(spec.argv)
     decision: dict = {}  # the slot record of this run (record_slot_run), filled by _take_machine_slot
     try:
-        slot, slot_note = _take_machine_slot(run_id, spec, cfg_start, green_median(con, row), decision)
+        from . import machine_slot
+
+        # Only a check that may take the slot reads the repository's history when its own folder has too little.
+        candidate = machine_slot.slot_class(spec.display, argv, spec.cwd, cfg_start, heavy=spec.heavy) is not None
+    except Exception:  # noqa: BLE001 - classification must never stop the check
+        candidate = False
+    history = green_median(con, row, int(getattr(cfg_start, "slot_min_runs", 3)) if candidate else 0)
+    try:
+        slot, slot_note = _take_machine_slot(run_id, spec, cfg_start, history, decision)
     except _SlotStop as stop:
         store.write_retry(con, "UPDATE runs SET outcome='interrupted', verdict=?, t_end=?, duration_ms=0, note=? "
                           "WHERE id=? AND outcome='running'", (stop.how, time.time(), redact(stop.note)[:300], run_id))
@@ -1697,17 +1875,114 @@ class _SlotStop(Exception):
 GREEN_MEDIAN_RUNS = 20  # the median of the same command counts at most this many latest green runs
 
 
-def green_median(con, row) -> tuple[float | None, int]:
-    """(median seconds, count) of the latest green runs of this receipt's command (its loose key) in its project,
-    without this receipt; (None, 0) when there are none. Durations exclude any wait for the machine slot."""
+HISTORY_SCAN = 3000  # newest green receipts read when the history widens to the repository (~25 ms on 5 000 receipts)
+IDENTITY_LOOKUPS = 2  # other existing folders per search whose identity may cost a git process (physical copies)
+# An absolute Windows path (drive or UNC) as a word or an option's value (--basetemp=E:/x).
+_ABS_PATH = lazy_pattern(r"(?<![\w.:/\\-])(?:[A-Za-z]:[\\/]|\\\\)[^\s\"';|&<>]*")
+
+
+def history_key(loose: str, root: str) -> str:
+    """The loose key with absolute paths made comparable across folders of one repository (1.9.4): a path inside the
+    check's own folder becomes relative to it (the same test file in another worktree is the same work). An absolute
+    path outside it that is an option's value (`--basetemp X`, `--junitxml=X`) keeps only a file name with an
+    extension (report.xml) and drops its folders, which differ from run to run and say nothing about the work. Any
+    other path outside it (a program, a script, a test folder elsewhere) is kept whole: dropping its folders
+    made E:/bench/a/run.py and E:/bench/b/run.py one piece of work."""
+    base = os.path.normcase(os.path.abspath(root)).rstrip("\\/") if root else ""
+
+    def local(m: re.Match) -> str:
+        path = os.path.normcase(m.group(0)).rstrip("\\/")
+        if base and (path == base or path.startswith(base + os.sep)):
+            return path[len(base):].lstrip(os.sep).replace(os.sep, "/") or "."
+        before = m.string[:m.start()].rstrip("\"'")
+        words = before.split()
+        if not (before.endswith("=") or (before[-1:].isspace() and words and words[-1].startswith("-"))):
+            return path.replace("\\", "/")
+        name = path.replace("\\", "/").rsplit("/", 1)[-1]
+        return "<abs>/" + name if os.path.splitext(name)[1] else "<abs>"
+
+    return _ABS_PATH.sub(local, loose)
+
+
+def git_common_dir(root: str) -> str | None:
+    """The shared Git directory of `root`, read from its `.git` (a folder; or a file `gitdir: …` whose folder names
+    `commondir`, as in a linked worktree) without starting git; None when `root` has no readable `.git`."""
+    dot = os.path.join(root, ".git")
+    if os.path.isdir(dot):
+        return os.path.normcase(os.path.abspath(dot))
     try:
-        values = sorted(r[0] / 1000 for r in con.execute(
+        with open(dot, encoding="utf-8") as f:
+            text = f.read().strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    if not text.startswith("gitdir:"):
+        return None
+    gitdir = os.path.abspath(os.path.join(root, text[len("gitdir:"):].strip()))
+    try:
+        with open(os.path.join(gitdir, "commondir"), encoding="utf-8") as f:
+            return os.path.normcase(os.path.abspath(os.path.join(gitdir, f.read().strip())))
+    except (OSError, UnicodeDecodeError):
+        return os.path.normcase(gitdir)  # a submodule or a plain gitdir link: a repository of its own
+
+
+def _repository_green_runs(con, row, limit: int) -> list[float]:
+    """Durations (s) of the latest green runs of the same work (history_key) in this folder or another folder of the
+    same repository, without this receipt. Same repository: the same shared Git directory (git_common_dir: linked
+    worktrees, read from files), else for at most IDENTITY_LOOKUPS other existing folders the same speed.repo_identity
+    ([project] id, else root commits: physical copies; it may start git). A folder that no longer exists counts only
+    by its recorded path."""
+    from .speed import repo_identity
+
+    mine = history_key(row["loose_key"] or "", row["root"] or "")
+    own = os.path.normcase(os.path.abspath(row["root"])) if row["root"] else ""
+    own_common = git_common_dir(row["root"]) if row["root"] else None
+    ident: list = []  # this folder's identity, read once and only when needed
+    lookups = 0
+    same: dict[str, bool] = {}
+    out: list[float] = []
+    for r in con.execute("SELECT root, loose_key, duration_ms FROM runs WHERE outcome='pass' AND duration_ms>0 "
+                         "AND id<>? ORDER BY t_end DESC LIMIT ?", (row["id"], HISTORY_SCAN)):
+        if not r["root"] or history_key(r["loose_key"] or "", r["root"]) != mine:
+            continue
+        folder = os.path.normcase(os.path.abspath(r["root"]))
+        if folder not in same:
+            common = git_common_dir(r["root"])
+            if folder == own or (own_common and common == own_common):
+                same[folder] = True
+            elif lookups < IDENTITY_LOOKUPS and os.path.isdir(r["root"]):
+                lookups += 1
+                if not ident:
+                    ident.append(repo_identity(row["root"]))
+                same[folder] = ident[0] is not None and repo_identity(r["root"]) == ident[0]
+            else:
+                same[folder] = False
+        if same[folder]:
+            out.append(r["duration_ms"] / 1000)
+            if len(out) >= limit:
+                break
+    return out
+
+
+def green_median(con, row, min_runs: int = 0) -> tuple[float | None, int]:
+    """(median seconds, count) of the latest green runs of this receipt's command (its loose key) in its folder,
+    without this receipt; (None, 0) when there are none. Durations exclude any wait for the machine slot. With fewer
+    than `min_runs` there, the latest green runs of the same work anywhere in the repository count instead (1.9.4:
+    a new worktree, or a command with a per-run path such as --basetemp, had no history and so no ETA)."""
+    try:
+        values = [r[0] / 1000 for r in con.execute(
             "SELECT duration_ms FROM runs WHERE root=? AND loose_key=? AND outcome='pass' AND id<>? AND duration_ms>0 "
-            "ORDER BY t_end DESC LIMIT ?", (row["root"], row["loose_key"], row["id"], GREEN_MEDIAN_RUNS)))
+            "ORDER BY t_end DESC LIMIT ?", (row["root"], row["loose_key"], row["id"], GREEN_MEDIAN_RUNS))]
     except sqlite3.Error:
         return None, 0
+    if len(values) < min_runs:
+        try:
+            wider = _repository_green_runs(con, row, GREEN_MEDIAN_RUNS)
+        except Exception:  # noqa: BLE001 - a wider history is a courtesy; the check starts with its own folder's
+            wider = []
+        values = wider if len(wider) > len(values) else values
     if not values:
         return None, 0
+    values.sort()
     mid = len(values) // 2
     return (values[mid] if len(values) % 2 else (values[mid - 1] + values[mid]) / 2), len(values)
 
@@ -1767,16 +2042,20 @@ def _take_machine_slot(run_id: int, spec: RunSpec, cfg, history: tuple[float | N
         _print_safe(f"[AIEFFICIENCY] {cfg.slot_error}; the [slot] defaults apply.\n")
     side_max_s = float(getattr(cfg, "slot_side_max_s", 120.0))
     side_holder_s = float(getattr(cfg, "slot_side_holder_min", 30.0)) * 60
+    # A measurement (`aieff run --heavy`: a load test, a benchmark) never runs as a side job and holds the machine
+    # alone: nothing starts beside it (machine_slot.holder_info exclusive), whatever its expected run time.
     side_after = side_holder_s if (side_max_s > 0 and side_holder_s > 0 and expected_s is not None
-                                   and expected_s <= side_max_s) else None
+                                   and expected_s <= side_max_s and not spec.heavy) else None
     max_wait_min = float(getattr(cfg, "slot_max_wait_min", 20.0))
 
     def on_wait(state, record, place=None):
         if not spec.background:
             where = f" Place {place[0]} of {place[1]} in the queue." if place else ""
-            shown = machine_slot.holder_text(record) if state == "held by" else machine_slot.waiter_text(record)
+            shown = machine_slot.waiter_text(record) if state == "queued behind" else machine_slot.holder_text(record)
+            alone = " A measurement (--heavy) runs alone: it starts when that side job ends." if state.startswith(
+                "side lane") else ""
             _print_safe(f"[AIEFFICIENCY] check #{run_id} ({mode}) waits for the machine slot: {state} {shown}."
-                        f"{where} Light checks are not affected.\n")
+                        f"{where}{alone} Light checks are not affected.\n")
 
     trace: dict = {}
 
@@ -1789,7 +2068,7 @@ def _take_machine_slot(run_id: int, spec: RunSpec, cfg, history: tuple[float | N
 
     try:
         held = machine_slot.acquire(
-            machine_slot.holder_info(mode, spec.cwd, f"aieff run #{run_id}", expected_s),
+            machine_slot.holder_info(mode, spec.cwd, f"aieff run #{run_id}", expected_s, exclusive=spec.heavy),
             on_wait=on_wait, timeout_s=spec.timeout_s or None,
             promote_after_s=max_wait_min * 60 if max_wait_min > 0 else None, side_lane_after_s=side_after, trace=trace)
     except machine_slot.SlotTimeout as exc:
@@ -1918,6 +2197,77 @@ def _wait_watching(proc, timeout_s: float | None, t0: float, watch: _InputWatch 
             raise _InputsChanged()
 
 
+# --- machine load of a run (1.9.4): every `aieff run`, any project ----------------------------------------------------
+
+def load_sample(job) -> tuple:
+    """(monotonic seconds, machine (idle, total) CPU ticks, the job's CPU ticks, the runner's own CPU ticks) now."""
+    return (time.monotonic(), procwin.system_times(), job.cpu_ticks() if job is not None else None,
+            procwin.own_cpu_ticks())
+
+
+def run_load(start: tuple, end: tuple, cpus: int | None = None) -> dict:
+    """The machine load over a run from two load_sample()s. machine_busy_cores: average busy logical CPUs of the whole
+    machine, the check included (GetSystemTimes). own_cpu_s: CPU seconds of the check's processes, the ended ones
+    included (its kill-on-close job's accounting minus the runner itself). logical_cpus. None where not measured."""
+    cpus = cpus or os.cpu_count()
+    out: dict = {"machine_busy_cores": None, "own_cpu_s": None, "logical_cpus": cpus}
+    _, sys0, job0, me0 = start
+    _, sys1, job1, me1 = end
+    if sys0 and sys1 and cpus and sys1[1] > sys0[1]:
+        idle_share = (sys1[0] - sys0[0]) / (sys1[1] - sys0[1])
+        out["machine_busy_cores"] = round(min(max(cpus * (1 - idle_share), 0.0), float(cpus)), 2)
+    if job0 is not None and job1 is not None:
+        runner = me1 - me0 if me0 is not None and me1 is not None else 0
+        out["own_cpu_s"] = round(max(job1 - job0 - runner, 0) / 1e7, 1)
+    return out
+
+
+def _ticks_s(ticks: int | None) -> float | None:
+    return ticks / 1e7 if ticks is not None else None
+
+
+def _size_of(path: str) -> int | None:
+    try:
+        return os.path.getsize(path)
+    except OSError:
+        return None
+
+
+def load_of(row) -> dict | None:
+    """The receipt's machine load with the check's own share and everything else's (others_cores = the machine's
+    average busy cores minus the check's own average), or None for a receipt without it (older, or a hook's)."""
+    keys = row.keys() if hasattr(row, "keys") else ()
+    busy = row["machine_busy_cores"] if "machine_busy_cores" in keys else None
+    own = row["own_cpu_s"] if "own_cpu_s" in keys else None
+    cpus = row["logical_cpus"] if "logical_cpus" in keys else None
+    if busy is None and own is None:
+        return None
+    wall = (row["duration_ms"] or 0) / 1000
+    own_cores = round(own / wall, 2) if own is not None and wall > 0 else None
+    others = round(max(busy - own_cores, 0.0), 2) if busy is not None and own_cores is not None else None
+    return {"machine_busy_cores": busy, "own_cpu_s": own, "own_cores": own_cores, "others_cores": others,
+            "logical_cpus": cpus}
+
+
+def load_text(load: dict | None, busy_share: float = 0.5) -> str:
+    """One `aieff result` line: the check's own CPU and the machine's other work over the check, with "ran under
+    load" when other work kept at least `busy_share` of the logical CPUs busy on average (a slow run is then no
+    evidence against the check itself). Not in the receipt's note, which stays the same whatever the machine did."""
+    if not load:
+        return ""
+    parts = []
+    if load.get("own_cpu_s") is not None:
+        parts.append(f"this check used {load['own_cpu_s']:g} CPU s"
+                     + (f" (~{load['own_cores']:g} cores on average)" if load.get("own_cores") is not None else ""))
+    cpus = load.get("logical_cpus")
+    if load.get("others_cores") is not None and cpus:
+        parts.append(f"other work ~{load['others_cores']:g} of {cpus} logical CPUs"
+                     + (" (ran under load)" if load["others_cores"] >= busy_share * cpus else ""))
+    elif load.get("machine_busy_cores") is not None and cpus:
+        parts.append(f"machine ~{load['machine_busy_cores']:g} of {cpus} logical CPUs busy")
+    return "machine load: " + "; ".join(parts) if parts else ""
+
+
 def _execute_started(con, run_id, spec, row, job, what, trusted, log_path, flags, cfg_start, argv, slot,
                      slot_note: str = "") -> dict:
     from . import fingerprint
@@ -1936,6 +2286,7 @@ def _execute_started(con, run_id, spec, row, job, what, trusted, log_path, flags
         slot_note = "project state taken after the wait for the machine slot (files changed meanwhile)"
     if row["env"] and (start_env != row["env"] or start_fp.value != row["fp_pre"]):
         store.write_retry(con, "UPDATE runs SET env_post=? WHERE id=? AND outcome='running'", (start_env, run_id))
+    load_start = load_sample(job)
     t0 = time.perf_counter()
     note, outcome, how, code = slot_note, None, "", None
     try:
@@ -1950,6 +2301,8 @@ def _execute_started(con, run_id, spec, row, job, what, trusted, log_path, flags
     secrets = named_values(spec.display) if spec.shell else sensitive_values(tuple(spec.argv))
     pump = _Pump(proc.stdout, log_path, spec.live, secrets)
     pump.start()
+    if slot is not None:  # the queue sees whether this holder still works (`aieff slot`: activity, stall warning)
+        slot.start_beat(lambda: (_ticks_s(job.cpu_ticks()), _size_of(log_path)))
     child_ticks = procwin.child_created_ticks(proc)
     if child_ticks is not None:
         try:
@@ -1978,6 +2331,7 @@ def _execute_started(con, run_id, spec, row, job, what, trusted, log_path, flags
             code = None
     pump.join(timeout=10)
     duration = int((time.perf_counter() - t0) * 1000)
+    load = run_load(load_start, load_sample(job))
     text = _read_tail(log_path, JUDGE_TAIL_BYTES)
     complete_output = not pump.cut and not pump.is_alive() and os.path.getsize(log_path) <= JUDGE_TAIL_BYTES
     if outcome is None:
@@ -2004,9 +2358,15 @@ def _execute_started(con, run_id, spec, row, job, what, trusted, log_path, flags
     if (cfg.enabled and row["fp_pre"] is not None and start_fp.value == row["fp_pre"] and fp_post
             and fp_post != row["fp_pre"] and how != INPUTS_CHANGED):
         own = own_writes(start_fp, end_fp)
-    if own:
-        # Only the check's own output moved: the receipt describes one state, the one at its end. The start value is
-        # replaced by it so the two agree; every other input was the same at both ends.
+    created = sorted(set(own) & set(ignored_changes(start_fp, end_fp))) if own else []
+    if created:
+        # A Git-ignored file the check created is an input of the next run (a generated cache, a test database): this
+        # run did not see it, so the receipt keeps its start state and is not reused on the end state.
+        note = (note + "; " if note else "") + redact(
+            f"files the check itself created: {shown_paths(created)}; its result holds for the files before them")
+    elif own:
+        # Only the check's own build output moved: the receipt describes one state, the one at its end. The start value
+        # is replaced by it so the two agree; every other input was the same at both ends.
         note = (note + "; " if note else "") + redact(
             f"files written by the check itself are not counted as a change: {shown_paths(own)}")
         row_fp_pre = fp_post
@@ -2044,9 +2404,11 @@ def _execute_started(con, run_id, spec, row, job, what, trusted, log_path, flags
     store.write_retry(con,
                       "UPDATE runs SET outcome=?, verdict=?, exit_code=?, t_end=?, duration_ms=?, out_hash=?, "
                       "out_tail=?, fp_post=?, env_post=?, note=?, cancel_requested=NULL,duration_source='runner', "
-                      "fp_pre=COALESCE(?, fp_pre) WHERE id=? AND outcome='running'",
+                      "fp_pre=COALESCE(?, fp_pre), machine_busy_cores=?, own_cpu_s=?, logical_cpus=? "
+                      "WHERE id=? AND outcome='running'",
                       (outcome, how, code, time.time(), duration, _h(stable_text(text)), tail, fp_post,
-                       env_post, note or None, row_fp_pre, run_id))
+                       env_post, note or None, row_fp_pre, load["machine_busy_cores"], load["own_cpu_s"],
+                       load["logical_cpus"], run_id))
     analyse(con, run_id, cfg)
     return describe(con, con.execute("SELECT * FROM runs WHERE id=?", (run_id,)).fetchone())
 

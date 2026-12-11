@@ -9,26 +9,28 @@ import os
 import re
 import stat
 import subprocess
+import time
 from collections import Counter, defaultdict
 from datetime import datetime
 from itertools import takewhile
 from pathlib import Path
 
 from . import classify, results
+from ._lazy import lazy_pattern
 
 SOURCE = "project.run_checks"
 MAX_RECEIPT_BYTES = 4 * 1024 * 1024
 MAX_SUMMARY_CHARS = 32_000
 CLOCK_RESOLUTION_S = 1  # The runner writes timezone-aware timestamps to whole seconds.
-_RECEIPT = re.compile(r"(full|changed|tests)_([0-9a-f]{40}|[0-9a-f]{64})_\d{8}T\d{6}_\d{6}\.json")
-_NATIVE_COMMAND = re.compile(r"(?:\brun_checks\.py\b|\s-m\s+scripts\.run_checks\b)", re.IGNORECASE)
-_SUMMARY = re.compile(r"(GREEN(?:-PARTIAL)?|RED|INCOMPLETE) tree=([0-9a-f]{7}) (full|changed|tests): (.*); receipt=(.+)")
+_RECEIPT = lazy_pattern(r"(full|changed|tests)_([0-9a-f]{40}|[0-9a-f]{64})_\d{8}T\d{6}_\d{6}\.json")
+_NATIVE_COMMAND = lazy_pattern(r"(?:\brun_checks\.py\b|\s-m\s+scripts\.run_checks\b)", re.IGNORECASE)
+_SUMMARY = lazy_pattern(r"(GREEN(?:-PARTIAL)?|RED|INCOMPLETE) tree=([0-9a-f]{7}) (full|changed|tests): (.*); receipt=(.+)")
 _SUMMARY_START = ("GREEN tree=", "GREEN-PARTIAL tree=", "RED tree=", "INCOMPLETE tree=")
-_TEXT_DETAILS = re.compile(r".+, (?:\d+\.\ds|(?:\d+h)?\d+m\d{2}s)")
+_TEXT_DETAILS = lazy_pattern(r".+, (?:\d+\.\ds|(?:\d+h)?\d+m\d{2}s)")
 _REUSED_PREFIX = "already verified: "
 _WAIT_PREFIX = tuple(f"waiting: {lock} {state} " for lock in ("full-run machine lock", "machine lock (parallel run)",
                                                               "fast-door lock") for state in ("held by", "queued behind"))
-_SELECTION_METHOD = re.compile(r"[a-zA-Z0-9_.-]{1,48}")
+_SELECTION_METHOD = lazy_pattern(r"[a-zA-Z0-9_.-]{1,48}")
 _TEST_COUNTS = ("tests", "passed", "failed", "errors", "skipped")
 _RUN_MODES = {"--full", "--changed", "--tests"}
 # --no-guards: the runner adds no guard tests and records no `guards` field.
@@ -410,7 +412,7 @@ def _check_receipt_directory(folder: Path) -> None:
 
 
 TREE_RECEIPTS_MAX = 64
-_TREE = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+_TREE = lazy_pattern(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 
 def tree_receipts(root: str, repository: str) -> tuple[str, list[dict]] | None:
@@ -447,6 +449,187 @@ def tree_receipts(root: str, repository: str) -> tuple[str, list[dict]] | None:
     return trees[0], found
 
 
+_LIVE_LOG = lazy_pattern(r"(full|changed|tests|fail-fast)_(?:[0-9a-f]{40}|[0-9a-f]{64})_(\d{8}T\d{6}_\d{6})(.*)\."
+                       r"(?:pytest\.log|pytest-fail-fast)")
+LIVE_LOG_SLACK_S = 2.0  # the runner names its files with local time to the microsecond, after `aieff run` starts
+
+
+def live_pytest_log(command: str, cwd: str, started: float, now: float) -> str | None:
+    """The pytest log a running `run_checks.py` writes, for `aieff result` without `--progress-file` (before, such
+    runs showed "Progress is unknown" while this log grew). The runner names it
+    `<mode>_<tree>_<local time>.pytest.log` in the shared receipt folder once it starts pytest, so the one log of
+    this mode begun after this run started, without a finished receipt, is this run's. None when there is none or
+    more than one (another run of the same mode is going), or the call is not a recognized run_checks call."""
+    call = classify.parse_run_checks(command, cwd) if _NATIVE_COMMAND.search(command or "") else None
+    flags = _runner_options(call.args) if call else None
+    if not flags or "--receipts-dir" in command:  # parse_run_checks drops output options from call.args
+        return None  # Another folder (also the runner's receipts env variable, unseen here) is never guessed.
+    mode = "fail-fast" if "--fail-fast" in flags else next(iter(flags.keys() & _RUN_MODES)).removeprefix("--")
+    repository = results.repo_common_dir(cwd)
+    if not repository:
+        return None
+    folder = _receipt_directory(repository)
+    runs: dict[str, tuple[float, Path]] = {}
+    try:
+        _check_receipt_directory(folder)
+        for path in folder.glob(f"{mode}_*.pytest*"):
+            match = _LIVE_LOG.fullmatch(path.name)
+            if match is None or match[1] != mode:
+                continue
+            begun = datetime.strptime(match[2], "%Y%m%dT%H%M%S_%f").timestamp()
+            stem = path.name[:match.end(2)]
+            receipt = f"full_{stem.removeprefix('fail-fast_')}" if mode == "fail-fast" else stem
+            if not started - LIVE_LOG_SLACK_S <= begun <= now or (folder / f"{receipt}.json").exists():
+                continue
+            mtime = path.stat().st_mtime
+            if stem not in runs or mtime > runs[stem][0]:
+                runs[stem] = (mtime, path)
+    except (OSError, ValueError, RuntimeError):
+        return None
+    return str(next(iter(runs.values()))[1]) if len(runs) == 1 else None
+
+
+RECEIPT_CACHE_MAX_ENTRIES = 1024
+RECEIPT_CACHE_MAX_BYTES = 16 * 1024 * 1024
+RECEIPT_CACHE_RACY_NS = 2_000_000_000  # a file written this close to the read may still change within its clock tick
+_RECEIPT_CACHE_SCHEMA = 1
+_MISS = object()
+
+
+_RECORD_KEYS = frozenset((
+    "source_id", "file", "worktree", "mode", "tree", "started", "finished", "duration_s", "workers", "verdict",
+    "outcome_reasons", "partial", "selection", "ui", "slow_recovery", "pytest", "pytest_status", "wait_s", "wait_source",
+    "door", "wait_observed", "correlation", "native_run_ids", "possible_native_run_ids"))  # what _normalized_record builds
+
+
+def _entry_is_sound(entry) -> bool:
+    """A stored entry has the shape _candidate_entry writes; anything else (a hand-edited or half-written file that is
+    still valid JSON) is read again instead of failing the hook."""
+    record = entry["record"]
+    return (isinstance(record, dict) and record.keys() == _RECORD_KEYS and isinstance(record["worktree"], str)
+            and isinstance(record["selection"], dict) and isinstance(record["partial"], bool)
+            and (record["pytest"] is None or isinstance(record["pytest"], dict))
+            and type(entry["ended"]) is float and entry.keys() == {"record", "ended", "fail_fast", "workers_set",
+                                                                    "clean", "base"}
+            and all(type(entry[flag]) is bool for flag in ("fail_fast", "workers_set", "clean")))
+
+
+class _ReceiptCache:
+    """What last_comparable_run learned from each receipt file, kept between calls (reading and
+    validating up to 512 receipts took 0.5 s of a 1 s hook before a direct run_checks call). An entry holds only what
+    follows from the file itself: its name, its bytes and the repository (in source_id); the worktree, mode, flags and
+    `now` of a call are applied afterwards, on every call. An entry stands for the file only while the file's identity
+    (mode, size, mtime, inode, device, attributes) is the same and its mtime lay RECEIPT_CACHE_RACY_NS before the read
+    that made it. One JSON file per receipt folder and mode in <state>/cache/receipts/, outside the per-generation
+    state files: a new release starts empty, and a lost, broken or oversized file only costs a read."""
+
+    def __init__(self, folder: Path, mode: str):
+        from . import __version__
+        from .paths import state_dir_str
+
+        name = hashlib.sha1(os.path.normcase(str(folder)).encode("utf-8", "surrogatepass")).hexdigest()[:16]
+        self.path = os.path.join(state_dir_str(), "cache", "receipts", f"{name}-{mode}.json")
+        self.stamp = f"{_RECEIPT_CACHE_SCHEMA}:{__version__}"
+        self.old: dict | None = None
+        self.new: dict = {}
+        self.dirty = False
+
+    def _loaded(self) -> dict:
+        if self.old is None:
+            self.old = {}
+            try:
+                if os.stat(self.path).st_size <= RECEIPT_CACHE_MAX_BYTES:
+                    with open(self.path, encoding="utf-8") as f:
+                        data = json.load(f)
+                    if isinstance(data, dict) and data.get("v") == self.stamp and isinstance(data.get("files"), dict):
+                        self.old = data["files"]
+            except (OSError, ValueError, RecursionError):
+                pass
+        return self.old
+
+    @staticmethod
+    def key(info) -> list[int]:
+        return [info.st_mode, info.st_size, info.st_mtime_ns, info.st_ino, info.st_dev,
+                getattr(info, "st_file_attributes", 0)]
+
+    def get(self, name: str, key: list[int]):
+        """The stored entry (None inside means a receipt that is never a candidate), or a miss."""
+        try:
+            stored_key, entry = self._loaded()[name]
+            if stored_key != key:
+                return _MISS
+            if entry is not None and not _entry_is_sound(entry):
+                return _MISS
+            self.new[name] = [stored_key, entry]
+            return entry
+        except (KeyError, TypeError, ValueError):
+            return _MISS
+
+    def put(self, name: str, key: list[int], entry: dict | None, checked_ns: int) -> None:
+        if key[2] < checked_ns - RECEIPT_CACHE_RACY_NS:
+            self.new[name] = [key, entry]
+            self.dirty = True
+
+    def save(self) -> None:
+        if self.old is None or len(self.new) > RECEIPT_CACHE_MAX_ENTRIES:
+            return
+        if not self.dirty and self.new.keys() == self.old.keys():
+            return
+        tmp = f"{self.path}.{os.getpid()}.tmp"
+        try:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"v": self.stamp, "files": self.new}, f, separators=(",", ":"))
+            os.replace(tmp, self.path)
+        except (OSError, ValueError, TypeError, RecursionError):  # another call holds or replaced the file: the next one writes it
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
+
+def _candidate_entry(path: Path, match: re.Match, repository: str, cache: _ReceiptCache | None):
+    """The part of one receipt that does not depend on the call, as last_comparable_run needs it: None for a receipt
+    that is never a candidate (unreadable, unsupported, or neither green nor red), else {"record", "ended", "fail_fast",
+    "workers_set", "clean", "base"}. Raises what _read_receipt raises when the file cannot be read now."""
+    key = checked_ns = None
+    if cache is not None:
+        try:
+            checked_ns = time.time_ns()
+            key = cache.key(path.lstat())
+        except OSError:
+            cache = None  # _read_receipt reports the same failure below
+        else:
+            entry = cache.get(path.name, key)
+            if entry is not _MISS:
+                return entry
+    entry = None
+    try:
+        try:
+            data = _read_receipt(path)
+        except (json.JSONDecodeError, UnicodeDecodeError, TypeError):
+            data = {}  # the file was read whole and is not a JSON object: that stays so until the file changes
+        except OSError:
+            return None  # not cached: a lock or a sharing violation may be gone on the next call
+        if data.get("verdict") in ("green", "red"):
+            record, _, ended = _normalized_record(data, match, repository)
+            options = data.get("options")
+            if isinstance(options, dict):
+                base = options.get("base")
+                entry = {"record": record, "ended": ended, "fail_fast": options.get("fail_fast") is True,
+                         "workers_set": options.get("workers") is not None, "clean": data.get("clean") is True,
+                         "base": base if isinstance(base, str) else None}
+    except (OSError, ValueError, TypeError, OverflowError, RuntimeError):
+        entry = None
+    if cache is not None:
+        try:
+            if cache.key(path.lstat()) == key:  # the file did not change while it was read
+                cache.put(path.name, key, entry, checked_ns)
+        except OSError:
+            pass
+    return entry
+
+
 def last_comparable_run(root: str, cwd: str, flags: dict, repository: str, now: float) -> dict | None:
     """Find a finalized attempt on the selected worktree with a comparable runner mode."""
     mode, = flags.keys() & _RUN_MODES
@@ -479,26 +662,29 @@ def last_comparable_run(root: str, cwd: str, flags: dict, repository: str, now: 
         return None
     prior = None
     completed = now - 30 * 86400
+    try:
+        cache = _ReceiptCache(folder, mode[2:])
+    except (OSError, ValueError, ImportError):  # the cache never fails a call
+        cache = None
     for path in paths[:512]:
         match = _RECEIPT.fullmatch(path.name)
         if match is None:
             continue
         try:
-            data = _read_receipt(path)
-            if _path_key(data.get("copy")) != worktree or data.get("verdict") not in ("green", "red"):
+            entry = _candidate_entry(path, match, repository, cache)
+            if entry is None or entry["record"]["worktree"] != worktree:
                 continue
-            record, _, ended = _normalized_record(data, match, repository)
-            options = data.get("options")
-            if (not completed < ended <= now or not isinstance(options, dict) or not record["pytest"]
+            record, ended = entry["record"], entry["ended"]
+            if (not completed < ended <= now or not record["pytest"]
                     or not record["pytest"]["tests"] or record["selection"]["requested_mode"] != mode[2:]):
                 continue
             if any(record[key] is not (flag in flags) for key, flag in (("ui", "--ui"), ("slow_recovery", "--slow-recovery"))):
                 continue
-            if record["partial"] or options.get("fail_fast") is True:
+            if record["partial"] or entry["fail_fast"]:
                 continue  # a run stopped early (--fail-fast) says nothing about how long the check takes
             if expected_workers is None:
                 # Only a full run has a fixed default. Other modes can select workers from current test history.
-                if mode != "--full" or options.get("workers") is not None:
+                if mode != "--full" or entry["workers_set"]:
                     continue
             elif record["workers"] != expected_workers:
                 continue
@@ -506,12 +692,14 @@ def last_comparable_run(root: str, cwd: str, flags: dict, repository: str, now: 
                 continue
             if test_set is not None and record["selection"]["target_set_id"] != test_set:
                 continue
-            if tree is not None and (data.get("clean") is not True or tree != record["tree"]
-                                     or options.get("base") != base or record["selection"].get("complete") is not True):
+            if tree is not None and (not entry["clean"] or tree != record["tree"]
+                                     or entry["base"] != base or record["selection"].get("complete") is not True):
                 continue
             prior, completed = record, ended
         except (OSError, ValueError, TypeError, OverflowError, RuntimeError):
             continue
+    if cache is not None:
+        cache.save()
     return prior
 
 

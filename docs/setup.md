@@ -45,7 +45,7 @@ Optionally, copy the two agent profiles (`aiefficiency-advisor`, read-only, and 
 
 ## 2. Connect a project
 
-Open the project root in your coding client. The installed hooks already apply there. In a project that has tests and no `.aiefficiency.toml`, the rules block asks the agent to make the two changes below before its first long or full check and to tell you which files it created. Review them, or write them yourself as shown. The examples below use a project with pytest available in the Python environment that runs its tests.
+Open the project root in your coding client. The installed hooks already apply there. For a new project the rules block points the agent to this section, so in a project that has tests and no `.aiefficiency.toml` an agent that follows it makes the two changes below before its first long or full check. Review them, or write them yourself as shown. The examples below use a project with pytest available in the Python environment that runs its tests.
 
 Add this entry to the project's `.gitignore` to keep the generated reports out of tracked files.
 
@@ -95,7 +95,7 @@ For a baseline or a required full check, use `aieff run -- python -m pytest -q -
 
 `aieff run` prints the receipt number and outcome. Open that receipt with `aieff result 42`, substituting the number from your run. Check whether it still applies to your files and environment before sharing it with another agent. Use `aieff wait 42 --timeout 170` for a receipt that is still running.
 
-For a benchmark or load test, use `aieff run --heavy -- <command>`. Declared full checks and parallel pytest runs normally participate in the machine slot automatically. `aieff slot` shows the holder and waiting checks.
+For a benchmark or load test, use `aieff run --heavy -- <command>`: it holds the machine alone, with no side check beside it. Declared full checks and parallel pytest runs normally participate in the machine slot automatically. `aieff slot` shows the holder, its activity and the waiting checks.
 
 ## 4. How agents are called
 
@@ -128,10 +128,11 @@ When the lead's next shell call shows the request line, the lead starts the suba
 ```powershell
 aieff advisor-record --case <case id> --file <file with the final message> --model <model> --effort <effort> --tokens <input>,<cache_read>,<cache_write>,<output> --duration <seconds>
 aieff advisor-record --case <case id> --declined "<why>"
-aieff advisor-record --case <case id> --proposal 2 --status done
+aieff advisor-record --case <case id> --proposal 2 --status applied --evidence <commit|#N|#N,#M>
+aieff advisor-record --case <case id> --proposal 3 --status declined --reason "<why>"
 ```
 
-The answer is kept verbatim as `advisor_<request>.md` next to the report (`--answer` is accepted as another name for `--file`). The model, effort, tokens and duration are recorded as the lead reports them; the clients do not confirm them to AIEFFICIENCY. Use `unknown` for model or effort and leave out `--tokens` when the client does not show them; the report then says the cost is unknown. Tokens are stored by kind and never summed. A declined request does not count against the rate limits, and its checks do not trigger another request. After acting on a proposal, mark it `done`, `measured` or `not-done` so the next advisor sees it.
+The answer is kept verbatim as `advisor_<request>.md` next to the report (`--answer` is accepted as another name for `--file`). The model, effort, tokens and duration are recorded as the lead reports them; the clients do not confirm them to AIEFFICIENCY. Use `unknown` for model or effort and leave out `--tokens` when the client does not show them; the report then says the cost is unknown. Tokens are stored by kind and never summed. A declined request does not count against the rate limits, and its checks do not trigger another request. After acting on a proposal, mark it `applied` with evidence (a commit, or receipts `#N,#M` before and after, from which AIEFFICIENCY writes a verdict), `declined` or `escalated` with a reason, or `not-done`, so the next advisor sees it; `measured` is written only by AIEFFICIENCY. The answer's `PRIORITY` block becomes the repository's [priority task](usage.md#priority-tasks), resolved with `aieff tasks resolve`.
 
 For the earlier behaviour, set `advisor = "background"` with `model` and `effort` (Claude model families only). Then verify that `claude --version` runs in the environment used by the coding client and that Claude Code is signed in.
 

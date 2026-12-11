@@ -181,7 +181,7 @@ def test_ignored_check_output_listed_in_fingerprint_ignore_keeps_the_hold(git_pr
 
 
 def test_declared_inputs_do_not_check_ignored_files(git_project):
-    """Control: an explicit [[checks.inputs]] declaration names its inputs; the ignored-file check is route (a) only."""
+    """Control: an explicit [[checks.inputs]] declaration names its inputs; the ignored-file check applies to built-in reuse only."""
     from conftest import declare_inputs
 
     declare_inputs(git_project, ["python", "-m", "pytest", "-q"])

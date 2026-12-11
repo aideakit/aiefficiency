@@ -172,6 +172,100 @@ def test_large_documents_read_again_and_again_are_counted_but_source_code_is_not
         ("plan.md", 5, {"main": 5, "Read": 3, "shell": 2})]
 
 
+def _repo(path, name):
+    """A folder with a `.git` directory: enough for the re-read grouping, which looks at the file system only."""
+    (path / name / ".git").mkdir(parents=True)
+    return path / name
+
+
+def _linked_worktree(main, folder, *, commondir=True):
+    """A worktree folder as `git worktree add` leaves it: a `.git` file pointing into `<main>/.git/worktrees/<name>`."""
+    folder.mkdir(parents=True)
+    gitdir = main / ".git" / "worktrees" / folder.name
+    gitdir.mkdir(parents=True)
+    (folder / ".git").write_text(f"gitdir: {gitdir.as_posix()}\n", encoding="utf-8")
+    if commondir:
+        (gitdir / "commondir").write_text("../..\n", encoding="utf-8")
+    return folder
+
+
+def test_same_named_documents_of_two_repositories_are_two_rows_each_with_its_own_size(homes, tmp_path):
+    ours, other = _repo(tmp_path, "OURS"), _repo(tmp_path, "OTHER")
+    (ours / "WORKLOG.md").write_text("x" * 30_000, encoding="utf-8")
+    (other / "WORKLOG.md").write_text("x" * 90_000, encoding="utf-8")
+    main = Transcript(homes, ours, "s-main")
+    for i in range(5):
+        main.tool(i * 10, "Read", {"file_path": str(ours / "WORKLOG.md")})
+        main.tool(i * 10 + 1, "Read", {"file_path": str(other / "WORKLOG.md")})
+    rep = _build(ours)
+    rows = {r["repo"]: r for r in rep["rereads"]}
+    assert sorted(rows) == ["OTHER", "OURS"]
+    assert [(r["file"], r["path"], r["reads"], r["paths"]) for r in rows.values()] == [("worklog.md", "worklog.md", 5, 1)] * 2
+    assert (rows["OURS"]["bytes"], rows["OURS"]["own_repo"]) == (30_000, True)
+    assert (rows["OTHER"]["bytes"], rows["OTHER"]["own_repo"]) == (90_000, False)
+    text = losses.render(rep)
+    assert "worklog.md (OTHER): 5 reads" in text and "worklog.md: 5 reads" in text    # only the other repository is named
+
+
+def test_copies_of_one_file_in_worktrees_of_one_repository_are_one_document(homes, tmp_path):
+    ours = _repo(tmp_path, "OURS")
+    second = _linked_worktree(ours, tmp_path / "wt-a")
+    third = _linked_worktree(ours, tmp_path / "wt-b", commondir=False)    # main folder found two levels up instead
+    (ours / "docs").mkdir()
+    for folder, size in ((ours, 30_000), (second, 25_000), (third, 40_000)):
+        (folder / "docs").mkdir(exist_ok=True)
+        (folder / "docs" / "PLAN.md").write_text("x" * size, encoding="utf-8")
+    main = Transcript(homes, ours, "s-main")
+    for i, folder in enumerate((ours, second, third, ours, second)):
+        main.tool(i * 10, "Read", {"file_path": str(folder / "docs" / "PLAN.md")})
+    (row,) = _build(ours)["rereads"]
+    assert (row["repo"], row["path"], row["reads"], row["paths"], row["bytes"]) == ("OURS", "docs/plan.md", 5, 3, 40_000)
+    assert row["own_repo"] is True and row["edited_in_window"] is False
+
+
+def test_an_edit_in_a_worktree_marks_the_document_as_edited_in_the_main_folder_too(homes, tmp_path):
+    ours = _repo(tmp_path, "OURS")
+    second = _linked_worktree(ours, tmp_path / "wt-a")
+    for folder in (ours, second):
+        (folder / "PLAN.md").write_text("x" * 30_000, encoding="utf-8")
+    main = Transcript(homes, ours, "s-main")
+    for i in range(5):
+        main.tool(i * 10, "Read", {"file_path": str(ours / "PLAN.md")})
+    main.tool(100, "Edit", {"file_path": str(second / "PLAN.md"), "old_string": "a", "new_string": "b"})
+    (row,) = _build(ours)["rereads"]
+    assert row["edited_in_window"] is True
+
+
+def test_a_document_outside_any_repository_is_its_own_row(homes, tmp_path):
+    ours = _repo(tmp_path, "OURS")
+    notes = tmp_path / "loose"
+    notes.mkdir()
+    (notes / "notes.md").write_text("x" * 30_000, encoding="utf-8")
+    (ours / "notes.md").write_text("x" * 30_000, encoding="utf-8")
+    main = Transcript(homes, ours, "s-main")
+    for i in range(5):
+        main.tool(i * 10, "Read", {"file_path": str(notes / "notes.md")})
+        main.tool(i * 10 + 1, "Read", {"file_path": str(ours / "notes.md")})
+    rep = _build(ours)
+    rows = {r["repo"]: r for r in rep["rereads"]}
+    assert set(rows) == {None, "OURS"}
+    assert (rows[None]["own_repo"], rows[None]["reads"], rows[None]["paths"]) == (False, 5, 1)
+    assert rows[None]["path"].endswith("loose/notes.md") and rows["OURS"]["path"] == "notes.md"
+    assert "notes.md (outside a repository): 5 reads" in losses.render(rep)
+
+
+def test_a_project_outside_any_repository_owns_the_documents_under_it(homes, tmp_path):
+    project = tmp_path / "proj"
+    project.mkdir()
+    (project / "PLAN.md").write_text("x" * 30_000, encoding="utf-8")
+    main = Transcript(homes, project, "s-main")
+    for i in range(5):
+        main.tool(i * 10, "Read", {"file_path": str(project / "PLAN.md")})
+    rep = _build(project)
+    assert [(r["repo"], r["own_repo"]) for r in rep["rereads"]] == [(None, True)]
+    assert "outside a repository" not in losses.render(rep)
+
+
 def test_owner_time_and_notification_waits_are_reported_apart_from_losses(homes, tmp_path):
     project = tmp_path / "proj"
     project.mkdir()

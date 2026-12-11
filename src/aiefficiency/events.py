@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-import json
 import math
 import os
-import re
+
+from . import _fastjson
+from ._lazy import lazy_pattern
 
 SHELL_TOOLS = {"bash", "powershell", "shell", "exec_command", "local_shell", "shell_command"}
 READ_TOOLS = {"read"}
@@ -21,18 +22,13 @@ _EVENT_KIND = {
     "subagentstart": "subagentstart",
 }
 
-_CODEX_HEADER = re.compile(
-    r"\AChunk ID: [^\r\n]+\r?\nWall time: ([^\r\n]+)\r?\n"
-    r"Process exited with code (-?\d+)\r?\n"
-    r"(?:Original token count: \d+\r?\n)?(?:Final output|Output):(?:\r?\n|\Z)"
-)
-_CODEX_PENDING = re.compile(
-    r"\AChunk ID: [^\r\n]+\r?\nWall time: [^\r\n]+\r?\nProcess running with session ID \d+(?:\r?\n|\Z)"
-)
-_FAILURE_HEADER = re.compile(r"\AExit code:?\s*(-?\d+)(?:\r?\n|\Z)")
-_ID = re.compile(r"[\w.:-]{1,192}", re.ASCII)
+# 1.9.9 (hook cost): an ordinary command's hook reads its event without importing re (about 12 ms a process). The
+# Codex output header, an identifier and a wall time are read by hand below; each comment gives the expression the
+# code replaces, and tests/test_hook_cost_199.py compares the two on generated text.
+_FAILURE_HEADER = lazy_pattern(r"\AExit code:?\s*(-?\d+)(?:\r?\n|\Z)")
+_ID_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.:-")
 # Leading blanks of one line only: `^\s*` also crossed line breaks, so whitespace-only output took quadratic time.
-_TRUNCATED = re.compile(r"(?im)^[^\S\n]*+(?:\[\.\.\. .*cut|.*output (?:was )?truncated|…\d+ tokens truncated…)")
+_TRUNCATED = lazy_pattern(r"(?im)^[^\S\n]*+(?:\[\.\.\. .*cut|.*output (?:was )?truncated|…\d+ tokens truncated…)")
 
 # Codex runs every shell command with this table over its own environment (codex-cli 0.172, unified exec), while the
 # hook process it starts has none of it. Kept in events.py (1.8.9) so Codex fast-path exits never import detectors.
@@ -60,7 +56,105 @@ class codex_shell_env:
 
 
 def identifier(value) -> str | None:
-    return value if isinstance(value, str) and _ID.fullmatch(value) and value != "unknown" else None
+    # re.fullmatch(r"[\w.:-]{1,192}", value, re.ASCII)
+    return (value if isinstance(value, str) and 0 < len(value) <= 192 and _ID_CHARS.issuperset(value)
+            and value != "unknown" else None)
+
+
+def _line_end(text: str, start: int) -> tuple[int, int] | None:
+    r"""`[^\r\n]+\r?\n` at `start`: (end of the content, start of the next line), else None."""
+    end = start
+    size = len(text)
+    while end < size and text[end] not in "\r\n":
+        end += 1
+    if end == start or end == size:
+        return None
+    if text[end] == "\n":
+        return end, end + 1
+    return (end, end + 2) if text.startswith("\n", end + 1) else None
+
+
+def _digits_end(text: str, start: int) -> int:
+    r"""`\d+` at `start`: the end of the digits (`start` itself when there are none)."""
+    end = start
+    size = len(text)
+    while end < size and text[end].isdecimal():
+        end += 1
+    return end
+
+
+def _break_end(text: str, pos: int) -> int | None:
+    r"""`(?:\r?\n|\Z)` at `pos`: the end of the match, else None."""
+    if text.startswith("\n", pos):
+        return pos + 1
+    if text.startswith("\r\n", pos):
+        return pos + 2
+    return pos if pos == len(text) else None
+
+
+def _codex_lines(text: str) -> tuple[str, int] | None:
+    r"""`\AChunk ID: [^\r\n]+\r?\nWall time: ([^\r\n]+)\r?\n`: (wall time, start of the third line), else None."""
+    if not text.startswith("Chunk ID: ") or (first := _line_end(text, 10)) is None:
+        return None
+    pos = first[1]
+    if not text.startswith("Wall time: ", pos) or (second := _line_end(text, pos + 11)) is None:
+        return None
+    return text[pos + 11:second[0]], second[1]
+
+
+def codex_header(text: str) -> tuple[str, str, int] | None:
+    r"""The header Codex puts before a finished command's output: (wall time, exit code, end of the header), else None.
+
+    \AChunk ID: [^\r\n]+\r?\nWall time: ([^\r\n]+)\r?\nProcess exited with code (-?\d+)\r?\n
+    (?:Original token count: \d+\r?\n)?(?:Final output|Output):(?:\r?\n|\Z)
+    """
+    if (lines := _codex_lines(text)) is None:
+        return None
+    wall, pos = lines
+    if not text.startswith("Process exited with code ", pos):
+        return None
+    start = pos + 25
+    end = _digits_end(text, start + 1 if text.startswith("-", start) else start)
+    if end == start or text[start:end] == "-" or (pos := _break_end(text, end)) is None or pos == end:
+        return None
+    code = text[start:end]
+    if text.startswith("Original token count: ", pos):
+        count_end = _digits_end(text, pos + 22)
+        after = _break_end(text, count_end)
+        if count_end > pos + 22 and after is not None and after != count_end:
+            pos = after
+    for label in ("Final output:", "Output:"):
+        if text.startswith(label, pos):
+            end = _break_end(text, pos + len(label))
+            return (wall, code, end) if end is not None else None
+    return None
+
+
+def codex_pending(text: str) -> bool:
+    r"""\AChunk ID: [^\r\n]+\r?\nWall time: [^\r\n]+\r?\nProcess running with session ID \d+(?:\r?\n|\Z)"""
+    if (lines := _codex_lines(text)) is None or not text.startswith("Process running with session ID ", lines[1]):
+        return False
+    start = lines[1] + 32
+    end = _digits_end(text, start)
+    return end > start and _break_end(text, end) is not None
+
+
+def wall_seconds(wall: str) -> str | None:
+    r"""re.fullmatch(r"(\d{1,8}(?:\.\d{1,9})?) seconds?", wall): its group 1, else None."""
+    number = wall[:-8] if wall.endswith(" seconds") else wall[:-7] if wall.endswith(" second") else ""
+    whole, dot, fraction = number.partition(".")
+    if not whole.isdecimal() or len(whole) > 8 or (dot and not (fraction.isdecimal() and len(fraction) <= 9)):
+        return None
+    return number
+
+
+def output_truncated(text: str) -> bool:
+    """_TRUNCATED.search(text). Every alternative of that expression holds `truncated`, or `[... ` and `cut`, and none
+    of their letters has a second lower-case form, so text without them is decided here."""
+    lowered = text.lower()
+    if "truncated" not in lowered and not ("[... " in text and "cut" in lowered):
+        return False
+    return _TRUNCATED.search(text) is not None
 
 class Event:
     """One hook event; tool is shell | read | edit | other."""
@@ -107,8 +201,13 @@ def _tool_kind(name: str) -> str:
 
 
 def parse_exit_code(text: str) -> int | None:
-    header = _CODEX_HEADER.match(text) or _FAILURE_HEADER.match(text)
-    return int(header.group(2 if header.re is _CODEX_HEADER else 1)) if header else None
+    header = codex_header(text)
+    if header:
+        return int(header[1])
+    if not text.startswith("Exit code"):
+        return None
+    header = _FAILURE_HEADER.match(text)
+    return int(header.group(1)) if header else None
 
 
 def _response_text(resp) -> str:
@@ -128,6 +227,8 @@ def _response_text(resp) -> str:
         if parts:
             return "\n".join(parts)
     try:
+        import json
+
         return json.dumps(resp, ensure_ascii=False, sort_keys=True)
     except (TypeError, ValueError):
         return str(resp)
@@ -177,7 +278,7 @@ def from_payload(payload: dict, client: str, cli_event: str = "") -> Event:
         resp = payload.get("tool_response")
         if isinstance(resp, str) and resp.lstrip().startswith("{"):
             try:
-                parsed = json.loads(resp)
+                parsed = _fastjson.loads(resp)
                 if isinstance(parsed, dict):
                     resp = parsed
             except ValueError:
@@ -208,14 +309,14 @@ def from_payload(payload: dict, client: str, cli_event: str = "") -> Event:
             if client == "claude" and isinstance(resp, dict) and "stdout" in resp and "stderr" in resp and not ev.interrupted:
                 ev.exit_code = 0  # Claude reports nonzero exits as PostToolUseFailure.
             elif client == "codex" and isinstance(resp, str):
-                header = _CODEX_HEADER.match(resp)
+                header = codex_header(resp)
                 if header:
-                    ev.exit_code = int(header.group(2))
-                    seconds = re.fullmatch(r"(\d{1,8}(?:\.\d{1,9})?) seconds?", header.group(1))
+                    ev.exit_code = int(header[1])
+                    seconds = wall_seconds(header[0])
                     if ev.duration_ms is None and seconds:
-                        ev.duration_ms, ev.duration_source = round(float(seconds[1]) * 1000), "client_wall"
-                    ev.response_text = resp[header.end():]
-                elif _CODEX_PENDING.match(resp):
+                        ev.duration_ms, ev.duration_source = round(float(seconds) * 1000), "client_wall"
+                    ev.response_text = resp[header[2]:]
+                elif codex_pending(resp):
                     ev.output_complete = False
     elif kind == "postfail":
         err = str(payload.get("error") or "")
@@ -228,6 +329,6 @@ def from_payload(payload: dict, client: str, cli_event: str = "") -> Event:
             # No "Exit code N" header: the call was denied, rejected, interrupted or cut off by the tool's own
             # timeout, so no exit code was observed. An invented exit 1 recorded a FAIL.
             ev.output_complete = False
-    if kind in ("post", "postfail") and _TRUNCATED.search(ev.response_text):
+    if kind in ("post", "postfail") and output_truncated(ev.response_text):
         ev.output_complete = False
     return ev

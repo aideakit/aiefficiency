@@ -22,7 +22,21 @@ import time
 from collections import deque
 from typing import NamedTuple
 
-from .results import repo_common_dir, repo_info
+
+def repo_common_dir(root: str, *, env=None) -> str:
+    """results.repo_common_dir, with results imported on the first call: it pulls in ast, xml and dataclasses (about
+    14 ms), and the long-check question of an `aieff run` hook needs none of them."""
+    from . import results
+
+    return results.repo_common_dir(root, env=env)
+
+
+def repo_info(root: str) -> dict:
+    """results.repo_info, with results imported on the first call (see repo_common_dir)."""
+    from . import results
+
+    return results.repo_info(root)
+
 
 COMMIT_WINDOW_S = 20 * 60
 COMMITS_ACTIVE = 2
@@ -642,20 +656,30 @@ def expected_s(con, project: str, loose: str) -> float | None:
     return vals[len(vals) // 2] / 1000 if vals else None
 
 
+def long_check(con, project: str, loose: str, cfg) -> tuple[float | None, bool]:
+    """(usual duration in seconds, whether the check is long). Long: usually at least long_check_minutes, or the
+    project's full check ([checks] full). Under parallel work the same full check took 22 min against a 9-min
+    median of quiet days, so the median alone missed it. One indexed query, no snapshot: callers ask it before
+    they take one."""
+    from . import checkrun
+
+    exp = expected_s(con, project, loose)
+    full = str((cfg.checks or {}).get("full") or "")
+    is_full = bool(full) and checkrun.keys_for(full)[3] == loose
+    return exp, is_full or (exp is not None and exp >= cfg.long_check_minutes * 60)
+
+
 def stale_reasons(con, root: str, project: str, loose: str, changed_files: int, cfg, now: float | None = None,
                   exclude_run: int = 0) -> tuple[float | None, list[str]]:
     """(usual duration in seconds, reasons) when a long check may be outdated before it ends; reasons [] otherwise."""
     from . import checkrun
-    from .results import _git, _text
 
     now = now or time.time()
-    exp = expected_s(con, project, loose)
-    # Long: usually at least long_check_minutes, or the project's full check ([checks] full). Under parallel work the
-    # same full check took 22 min against a 9-min median of quiet days, so the median alone missed it.
-    full = str((cfg.checks or {}).get("full") or "")
-    is_full = bool(full) and checkrun.keys_for(full)[3] == loose
-    if not is_full and (exp is None or exp < cfg.long_check_minutes * 60):
+    exp, long = long_check(con, project, loose, cfg)
+    if not long:
         return exp, []
+    from .results import _git, _text  # not for a short check: results costs about 10 ms to import
+
     info = repo_info(root)
     branch = info.get("branch") or ""
     reasons = []
@@ -725,8 +749,17 @@ def _recent_full_failures(con, repository: str, now: float) -> list[str]:
         " WHERE marked.id IS NULL AND m.repo=? AND m.t>? AND m.t<=? "
         "AND m.ingest_status='complete' AND r.outcome='fail' AND t.outcome='fail' "
         "AND m.receipt LIKE '%full_%' AND t.seconds>0 AND t.seconds<10 "
-        "AND t.file<>'' ORDER BY m.t DESC, r.id DESC, t.test LIMIT 100",
-        (repository, now - 86400, now),
+        "AND t.file<>'' "
+        # A test that passed in a later run of the same repository is fixed: the advice once named a failure for
+        # two more runs after three later runs had passed the test. JUnit may leave the file empty there.
+        "AND NOT EXISTS (SELECT 1 FROM run_meta m2 JOIN tests p ON p.run_id=m2.run_id WHERE m2.repo=m.repo "
+        "AND m2.t>m.t AND m2.t<=? AND m2.ingest_status='complete' AND p.test=t.test AND p.outcome='pass') "
+        # Nor after a later green full run: the fix may rename the test, which then never passes under its old name
+        # (a renamed parametrised case was named for three more runs after a green full run no longer had it).
+        "AND NOT EXISTS (SELECT 1 FROM run_meta m3 JOIN runs r3 ON r3.id=m3.run_id WHERE m3.repo=m.repo "
+        "AND m3.t>m.t AND m3.t<=? AND m3.ingest_status='complete' AND m3.receipt LIKE '%full_%' AND r3.outcome='pass') "
+        "ORDER BY m.t DESC, r.id DESC, t.test LIMIT 100",
+        (repository, now - 86400, now, now, now),
     )
     failures = {}
     for row in rows:
@@ -819,12 +852,14 @@ def start_advice(con, root: str, project: str, loose: str, fp, cfg, *,
     (--tests, --changed) the recent failures are named once per session and failure set (`session`): on the real
     database 149 of 325 selective runs in 7 days would have repeated it, 4 shows remain."""
     trace = [] if trace is None else trace
-    from . import classify, project_receipts, results
+    from . import classify
 
     lines = []
     flags = None
     now = time.time()
     if "run_checks" in command.casefold() and fp.kind == "git":
+        from . import project_receipts, results  # about 10 ms to import: only the project runner's own checks use them
+
         call = classify.parse_run_checks(command, cwd, argv)
         flags = project_receipts._runner_options(call.args) if call else None
         if flags:

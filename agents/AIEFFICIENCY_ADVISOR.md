@@ -31,7 +31,8 @@ Typical call: the lead agent of a session (Claude Code or Codex) after AIEFFICIE
 | the project runner's own receipts | `aieff report --repository --project-receipts --project <root>` |
 | where agents lost time (waits, queues, stopped runs, hangs, compactions) | `aieff report --losses --project <root> --days 1` |
 | tests no check runs | `aieff report --never-run --project <root>` |
-| new and vanished tests of two checks with their times, and the shared tests whose time or outcome changed, per file | `aieff report --compare <N> <M>` (`--json` for the numbers); never a script of your own for this |
+| new and vanished tests of two checks with their times, the shared tests whose time or outcome changed, per file; the steps that changed and AIEFFICIENCY's verdict (`helped`, `not visible`, `worse`, `insufficient data`) | `aieff report --compare <N> <M>` (`--json` for the numbers); never a script of your own for this |
+| the repository's priority tasks and their verdicts | `aieff tasks --project <root>` (`--json`) |
 | who holds or waits for the machine slot now | `aieff slot` |
 | one receipt and whether it still holds | `aieff result <N>`; in the project receipt, `machine_load` (busy cores at the start) and `lock.waited_s` (time queued before the run) are measured facts |
 | what the project calls targeted and full checks | `aieff plan --project <root>` and the project's `.aiefficiency.toml` |
@@ -54,5 +55,23 @@ Typical call: the lead agent of a session (Claude Code or Codex) after AIEFFICIE
 
    **Failed checks.** The cheapest step after a failed check comes before any speed idea: rerun the exact failed test IDs alone on the same tree and keep both results; a pass marks an unstable test, a fail a defect. After a fix, run the failed and affected tests, not a new full check. Propose pytest's `--lf`, `--ff` or `--sw` only where the project's runner keeps pytest's cache, and never as proof: a pass assembled from parts run on different code proves nothing for the final tree. A stop-on-first-failure mode (`--maxfail=1`) is a diagnostic option for working runs; adding it to a project's runner is an **owner decision**, and the merge gate stays one full passing check on the final tree.
 
-   **Earlier proposals.** A candidate that repeats an earlier proposal of the series still marked not done keeps its row with the mark «repeat, not done since <time>» (the time from the task's list) and says what changed since, or is dropped. A proposal the lead has no power to carry out (the machine slot, a change of AIEFFICIENCY, a merge gate, another project) is not a table row: it goes in one line addressed to the owner or the maintainer.
-5. **Report** to the caller, in the caller's language: the direct answer in one or two sentences; a table of up to five proposals that survived step 4, ranked by saving and confidence (fewer is a valid answer), with the six columns **Change, Evidence, Estimated gain, Coverage and assumptions, Decision owner, First measurement**; the recommended order; for each unverified estimate the narrowest measurement that would settle it (exact command); the evidence pointers. Finish with one line `Not verified: ...` that lists what you did not check and why. `aieff advisor-record --file` checks the table and that line, and warns when either is missing.
+   **Earlier proposals.** The task lists them with their remedy ids and what became of them (applied with its evidence and AIEFFICIENCY's verdict, declined or escalated with the reason, not done). A candidate that repeats an earlier proposal still marked not done keeps its earlier id and its row, with the mark «repeat, not done since <time>» (the time from the task's list) in the Estimated gain cell, never in the Change cell, and says what changed since; or it is dropped. An applied remedy with the verdict `not visible` or `worse` is evidence about that remedy: say so before proposing it again. A proposal the lead has no power to carry out (the machine slot, a change of AIEFFICIENCY, a merge gate, another project) is not a table row: it goes in one line addressed to the owner or the maintainer.
+5. **Report** to the caller, in the caller's language: the direct answer in one or two sentences; a table of up to five proposals that survived step 4, ranked by saving and confidence (fewer is a valid answer), with the six columns **Change, Evidence, Estimated gain, Coverage and assumptions, Decision owner, First measurement**; the recommended order; for each unverified estimate the narrowest measurement that would settle it (exact command); the evidence pointers. Then write one line `Not verified: ...` that lists what you did not check and why, and end with the PRIORITY block. `aieff advisor-record --file` checks the table, that line and the PRIORITY block, and warns when one is missing. Done when every row has a number with its basis and a decider, and the PRIORITY block names one remedy or `none`.
+
+## Remedy ids and the PRIORITY block (1.9.7)
+
+Each Change cell starts with the remedy's id in square brackets: 3-48 lowercase Latin letters, digits and hyphens, naming the change, not the problem (`[fresh-pytest-tmp] Give each pytest run a fresh temporary root`). An idea proposed before keeps its earlier id, whatever its new wording: AIEFFICIENCY recognises a repeat by the id.
+
+The report ends with the PRIORITY block: the one remedy the lead should apply before the next full check. AIEFFICIENCY makes it a task of the repository, shown to the lead until it is resolved (`aieff tasks`), and writes the verdict once the lead names receipts before and after. Fields, one per line:
+
+```text
+PRIORITY: <the remedy id from the table>
+Action: <what the lead changes, one imperative sentence>
+Decider: lead | owner | maintainer
+Verify: <the narrowest check that shows the remedy works>
+Metric: step:<step name> | tests_total | wall | failures:<test id or file>
+Expected: <the saving per run and how you computed it>   (optional)
+Supersedes: <the id of an earlier open task this one replaces>   (optional)
+```
+
+Pick the remedy with the most minutes saved per day that the lead may apply. `Metric` is the narrow quantity it changes: a step's time (`step:pytest` for the tail after JUnit), the summed test time, the wall time (only for savings well above the series noise), or the failures of a named unstable test (`failures:<test>`, judged by its failures in the next full checks). A remedy that runs fewer checks before a merge, moves tests out of a gate, changes a rule or needs an AIEFFICIENCY change has `Decider: owner` or `maintainer`; the task then goes to the owner. When nothing in the table is the lead's to apply, write `PRIORITY: none` and why. A block with an error creates no task: the lead records a corrected block.

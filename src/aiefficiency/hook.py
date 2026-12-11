@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import _thread
-import json
 import os
 import sys
 import time
@@ -151,6 +150,8 @@ def _shape(value, depth: int = 0):
     if isinstance(value, str):
         if value.lstrip()[:1] in ("{", "["):
             try:
+                import json
+
                 return {"json": _shape(json.loads(value), depth + 1)}
             except ValueError:
                 pass
@@ -161,6 +162,8 @@ def _shape(value, depth: int = 0):
 def _record_shape(payload: dict, client: str, cli_event: str) -> None:
     """AIEFF_DEBUG_PAYLOAD=1: append the payload's shape to <state>/payload-shapes.jsonl, at most 1 MB."""
     try:
+        import json
+
         path = os.path.join(state_dir_str(), "payload-shapes.jsonl")
         if os.path.exists(path) and os.path.getsize(path) > 1_000_000:
             return
@@ -193,7 +196,7 @@ def _refresh_lesson_words() -> None:
 
 
 def _record_early_exit(ev, t0: float, what: str) -> None:
-    """Measure early exits with AIEFF_MEASURE_EARLY=1, or 1-in-N random sampling (plan 1.3) without a shared counter."""
+    """Measure early exits with AIEFF_MEASURE_EARLY=1, or 1-in-N random sampling without a shared counter."""
     elapsed_ms = (time.perf_counter() - t0) * 1000
     try:
         measure_all = os.environ.get("AIEFF_MEASURE_EARLY") == "1"
@@ -219,9 +222,9 @@ def _record_early_exit(ev, t0: float, what: str) -> None:
 
 def _run(client: str, cli_event: str, raw: str) -> tuple[dict | None, str]:
     t0 = time.perf_counter()
-    from . import events
+    from . import _fastjson, events
 
-    payload = json.loads(raw) if raw.strip() else {}
+    payload = _fastjson.loads(raw) if raw.strip() else {}  # 1.9.9: json imports re, about 12 ms a hook process
     if not isinstance(payload, dict):
         return None, "bad-payload"
     if os.environ.get("AIEFF_DEBUG_PAYLOAD") == "1":
@@ -340,12 +343,32 @@ def _run(client: str, cli_event: str, raw: str) -> tuple[dict | None, str]:
         if (ev.kind in ("post", "postfail") and decision.action != "duplicate"
                 and (note := _speed_hook(ev.session, ev.agent))):  # 1.7.6: the lead's speed report is ready
             decision.context = "\n".join(filter(None, (decision.context, note)))
+        if (ev.kind == "pre" and not ev.agent and decision.action != "duplicate" and not decision.deny_reason
+                and (note := _task_hook(con, plan, decision))):  # 1.9.7: before a check command
+            decision.context = "\n".join(filter(None, (decision.context, note)))
         wrapped_run = aieff_run or post_run
         cwd = plan.eff if plan else wrapped_run[0] if wrapped_run else project_check_cwd
         _timing(con, ev, t0, decision.action, (plan.root, plan.kind) if plan else decision.scope, cwd, decision.run_id)
     finally:
         con.close()
     return render(decision, ev), decision.action
+
+
+def _task_hook(con, plan, decision) -> str | None:
+    """1.9.7: the repository's open priority task before a check command of the main agent;
+    one file check when no repository has a task (ordinary commands never get here: the screen ends them first)."""
+    try:
+        if not os.path.isfile(os.path.join(state_dir_str(), "speed", "tasks.json")):
+            return None
+        root, kind = (plan.root, plan.kind) if plan else (decision.scope or (None, None))
+        if not root:
+            return None
+        from .tasks import repo_line
+
+        return repo_line(root, kind, con)
+    except Exception as exc:  # noqa: BLE001 - a reminder never breaks the hook
+        _log_error(exc)
+        return None
 
 
 def _speed_hook(session: str, agent: str) -> str | None:
@@ -443,6 +466,8 @@ def _main(client: str, cli_event: str) -> int:
             _ACTIVE["stdin_s"] = time.monotonic() - _ACTIVE["t0"]
         out, _ = run(client, cli_event, raw)
         if out is not None:
+            import json
+
             data = json.dumps(out, ensure_ascii=True)
             _ACTIVE["writing"] = True
             if sys.stdout is not None:

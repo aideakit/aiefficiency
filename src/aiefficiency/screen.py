@@ -26,9 +26,10 @@ notice for the session's main agent in <state>/speed (hook._speed_hook delivers 
 
 from __future__ import annotations
 
-import json
 import os
 import time
+
+from . import _fastjson
 
 _REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -88,7 +89,10 @@ def default_global_lessons() -> str:
 
 def full_path_reason(ev) -> str | None:
     """None: an ordinary shell command, the hook may exit at once. Else a short reason for the full path. Never
-    raises: an error of the screen itself sends the event to the full path."""
+    raises: an error of the screen itself sends the event to the full path. AIEFF_SCREEN=0 switches the screen off
+    (a mechanism on every command has a switch): every shell event takes the full path."""
+    if os.environ.get("AIEFF_SCREEN") == "0":
+        return "screen-off"
     try:
         return _reason(ev)
     except Exception as exc:  # noqa: BLE001 - rule 5: what the screen cannot decide takes the full path
@@ -312,11 +316,43 @@ def _move_patterns():
     return _MOVE_RES
 
 
+_MOVE_VERBS = ("cd", "chdir", "pushd", "push-location", "set-location", "sl", "popd", "pop-location")
+_MOVE_OPTIONS = ("-C", "--cwd", "--directory")
+
+
+def _may_move(text: str, lowered: str) -> bool:
+    """False only when neither expression of _move_patterns can match (1.9.9, hook cost: `-c` inside `Get-Content`
+    or `sl` inside `also` made the screen import re, about 12 ms). A move verb must stand between the characters the
+    first expression asks for; a folder option, in the case the third one asks for, stands after a character that is
+    neither of a word nor `-` and before a blank or `=`. Text whose casefolded form has another length is left to the
+    expressions."""
+    if len(lowered) != len(text):
+        return True
+    size = len(text)
+    for option in _MOVE_OPTIONS:
+        at = text.find(option)
+        while at != -1:
+            end = at + len(option)
+            before = text[at - 1] if at else " "
+            if not (before.isalnum() or before in "_-") and end < size and text[end] in " \t=":
+                return True
+            at = text.find(option, at + 1)
+    for verb in _MOVE_VERBS:
+        at = lowered.find(verb)
+        while at != -1:
+            end = at + len(verb)
+            if ((at == 0 or text[at - 1].isspace() or text[at - 1] in ";&|({")
+                    and (end == size or text[end].isspace() or text[end] in ";&|)}")):
+                return True
+            at = lowered.find(verb, at + 1)
+    return False
+
+
 def _move_targets(text: str) -> list[str] | str:
     """Folders the command moves to, in order; "unknown" when one cannot be read cheaply (`cd` alone, `cd -`, `cd $X`,
     a `popd` without a `pushd` before it, too many moves)."""
     lowered = text.casefold()
-    if not any(word in lowered for word in _MOVE_HINTS):
+    if not any(word in lowered for word in _MOVE_HINTS) or not _may_move(text, lowered):
         return []
     move_re, move_flag_re, dir_opt_re, target_re = _move_patterns()
     targets: list[str] = []
@@ -380,7 +416,13 @@ def _lesson_reason(folded: str, state: str) -> str | None:
     except OSError:
         return "unknown:lesson-words"
     try:
-        data = json.loads(raw)
+        text = raw
+        if raw[:1] == b"{" and b"\x00" not in raw:  # what json.loads reads as UTF-8 without a byte order mark
+            try:
+                text = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                pass
+        data = _fastjson.loads(text)
         recorded, rules, global_path = data["sources"], data["rules"], data["global"]
         if (not isinstance(recorded, dict) or not isinstance(rules, list) or not isinstance(global_path, str)
                 or os.path.normcase(os.path.abspath(global_path)) != os.path.normcase(os.path.abspath(default_global_lessons()))):
@@ -454,6 +496,8 @@ def _json_names(folder: str) -> list[str] | None:
 
 def notice_key(session: str) -> str:
     """speed_agent._key(session) = attribution.digest(session)[:16], without importing hashlib's OpenSSL part."""
+    import json
+
     try:
         from _sha2 import sha256  # built into CPython on Windows; hashlib's import loads OpenSSL (about 7 ms)
     except ImportError:  # pragma: no cover - other builds
@@ -481,7 +525,7 @@ def _speed_reason(ev, state: str) -> str | None:
     return None
 
 
-# --- sampled measurement of early exits (plan 1.3) ------------------------------------------------------------------
+# --- sampled measurement of early exits ---------------------------------------------------------------------------
 
 def sample_every() -> int:
     """AIEFF_SAMPLE_EVERY: one early exit in this many writes a measurements row (default 50; 0 = none)."""

@@ -160,6 +160,20 @@ def receipt_facts(path) -> dict:
     return out
 
 
+def load_facts(path, row) -> dict:
+    """receipt_facts of the run's project receipt; when that gives no machine load (every project without its own
+    runner receipts), the runner's own measurement (1.9.4): the logical CPUs other work kept busy on average during the
+    check, its own processes left out (checkrun.load_of)."""
+    rf = receipt_facts(path)
+    if rf.get("busy_cores") is None and row is not None:
+        from .checkrun import load_of
+
+        load = load_of(row)
+        if load and load.get("others_cores") is not None and load.get("logical_cpus"):
+            rf = {**rf, "busy_cores": load["others_cores"], "cpus": float(load["logical_cpus"]), "load_source": "runner"}
+    return rf
+
+
 def load_share(rf: dict) -> float | None:
     busy, cpus = rf.get("busy_cores"), rf.get("cpus")
     return round(busy / cpus, 3) if busy is not None and cpus else None
@@ -222,8 +236,9 @@ def slowdown(con, run_id: int, full_loose: str | None = None, busy_share: float 
     """The check's wall time against the median of the last green checks of its family in the same repository (the
     project without Git) at the same worker count, over SLOWDOWN_WINDOW_S; None without a family or with fewer than
     SLOWDOWN_PRIOR_MIN of them. The advisor runs on a red check or a slowdown, not on a normal green series. Checks
-    that started under load (receipt `machine_load` at least busy_share of the logical CPUs) stay out of the median,
-    and such a check is marked `loaded`: it is not a reason for the advisor by itself."""
+    that started under load (receipt `machine_load` at least busy_share of the logical CPUs; without it, since 1.9.4,
+    the runner's average load of other work during the check, load_facts) stay out of the median, and such a check is
+    marked `loaded`: it is not a reason for the advisor by itself."""
     row = con.execute("SELECT r.*, m.wall_s, m.workers, m.repo, m.receipt FROM runs r JOIN run_meta m ON m.run_id=r.id WHERE r.id=?",
                       (run_id,)).fetchone()
     if row is None or not row["t_end"]:
@@ -233,7 +248,7 @@ def slowdown(con, run_id: int, full_loose: str | None = None, busy_share: float 
         return None
     since = row["t_end"] - SLOWDOWN_WINDOW_S
     cond, params = _scope(con, row, row, since)
-    own = receipt_facts(row["receipt"])
+    own = load_facts(row["receipt"], row)
     prior, skipped = [], 0
     for r in con.execute(
             f"SELECT r.*, m.wall_s, m.workers, m.receipt FROM runs r JOIN run_meta m ON m.run_id=r.id WHERE {cond} "
@@ -242,7 +257,7 @@ def slowdown(con, run_id: int, full_loose: str | None = None, busy_share: float 
         if row["workers"] and r["workers"] and r["workers"] != row["workers"]:
             continue
         if family(r, full_loose) == fam:
-            if is_loaded(receipt_facts(r["receipt"]), busy_share):
+            if is_loaded(load_facts(r["receipt"], r), busy_share):
                 skipped += 1
                 continue
             prior.append(_wall(r, r))
@@ -289,7 +304,7 @@ def facts(con, run_id: int) -> dict | None:
     wall = _wall(meta, row)
     sim = replay([t[2] for t in tests], workers or 1) if tests else None
     replay_gap = round(wall - sim, 1) if sim is not None and wall else None
-    rf = receipt_facts(meta["receipt"])
+    rf = load_facts(meta["receipt"], row)
     outside = round(wall - rf["pytest_s"], 1) if rf.get("pytest_s") is not None and wall else None
     first = next((i for i, t in enumerate(tests) if t[3] == "fail"), None)
     from .checkrun import EXPECTED_RED_JOIN
@@ -594,8 +609,9 @@ def render_markdown(a: dict, title: str = "", agent: str | None = None, agent_no
     out += ["", ("The vs. median column compares wall time with the median of at least three earlier passing checks of "
                  "the same kind and worker count in the repository. Parentheses show the median in minutes; a dash means "
                  "there is nothing to compare with or the check was targeted. \"Under load\" means the check started "
-                 f"with at least {_f(100 * a.get('busy_share', BUSY_SHARE), 0)}% of the CPUs busy (receipt "
-                 "`machine_load`): it stays out of the medians and does not count as a slowdown. \"Outside pytest "
+                 f"with at least {_f(100 * a.get('busy_share', BUSY_SHARE), 0)}% of the CPUs busy (the project receipt's "
+                 "`machine_load`, else the machine's average load from other work during the check, as measured by "
+                 "`aieff run`): it stays out of the medians and does not count as a slowdown. \"Outside pytest "
                  "step\" is wall time minus the receipt's pytest step; \"After JUnit\" is pytest time after the JUnit "
                  "report was written (cleanup); \"Gap to model\" is observed time minus the replay of recorded test "
                  "times, which is the model's error, not time outside pytest.")]

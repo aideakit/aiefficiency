@@ -47,6 +47,8 @@ long_check_minutes = 10        # advice before a check that usually runs at leas
 common_window_hours = 48       # how far back to look for the same failures on other branches
 review_dirs = []               # folders of running reviews, from the repository's main folder, e.g. ["Artifacts/reviews/*"]
 review_active_minutes = 15     # a review folder written within this time counts as a running review
+durations_notice = true        # one line on where a finished long check's time went, once a day per repository and
+                               # session, and the cost of a red one an unstable test caused; false: neither line
 
 [watch]                        # while an `aieff run` check runs (1.8.3)
 interval_seconds = 30          # compare the project snapshot with the start this often; 0 turns polling off
@@ -59,6 +61,7 @@ advisor = "lead"               # 1.8.4: the session's lead starts it in its own 
                                # starts Claude Code itself with model, effort and timeout_minutes below
 minutes = 7.0                  # long-check threshold
 slowdown_factor = 1.3          # compare with the median of previous comparable passes
+busy_load_pct = 50             # a check run with at least this share of the CPUs busy is "under load": out of medians
 min_gap_minutes = 60.0         # minimum time between Advisor starts per repository
 daily_agent_runs = 2           # maximum starts per repository in a rolling 24-hour window
 report_dir = "Artifacts/AIEFFICIENCY"
@@ -76,6 +79,7 @@ side_holder_min = 30           # ...expected to run at least this long, in minut
 [checks]                       # project policy for `aieff plan`; keys go before [[checks.rule]] and [[checks.inputs]]
 full = ""                      # the complete check, e.g. "uv run pytest -q"
 full_when = []                 # changed paths that call for the complete check, e.g. ["pyproject.toml", "src/core/**"]
+targeted_first = true          # with [[checks.rule]]: advise its targeted checks before the full check when none ran
 default_inputs = true          # reuse direct calls of known runners without a declaration (see below)
 
 [[checks.rule]]                # any number of rules
@@ -156,7 +160,7 @@ The local speed job runs after a qualifying completed check with a recorded sess
 
 With `agent = true` (the default since 1.8.5), a report can trigger the Advisor. It runs only for an unexpected failed check it has not reviewed or a qualifying slowdown, subject to the gap and rolling limit.
 
-With `advisor = "lead"` (the default since 1.8.4), AIEFFICIENCY starts no model itself. It writes a task file with the measured facts, marks the report as waiting, and shows the lead of the session that ran the check one request line on its next shell or wait call. The lead starts a new read-only `aiefficiency-advisor` subagent of its own client (Codex or Claude Code; see [agents](../agents/README.md)) with a model and effort it chooses, then records the final message verbatim with `aieff advisor-record` (see [setup](setup.md#the-advisor)). The model, effort, token counts by kind and duration are kept as reported by the lead. Each request gets a fresh advisor; its task file lists the earlier proposals of the series with their status (done, measured, not done), and their answers stay in the report folder as `advisor_<request>.md`. The request counts against the limits; a declined one gives its count back. While a request waits, later long checks of the session refresh its task without a second count, and the line is repeated only for a new reason.
+With `advisor = "lead"` (the default since 1.8.4), AIEFFICIENCY starts no model itself. It writes a task file with the measured facts, marks the report as waiting, and shows the lead of the session that ran the check one request line on its next shell or wait call. The lead starts a new read-only `aiefficiency-advisor` subagent of its own client (Codex or Claude Code; see [agents](../agents/README.md)) with a model and effort it chooses, then records the final message verbatim with `aieff advisor-record` (see [setup](setup.md#the-advisor)). The model, effort, token counts by kind and duration are kept as reported by the lead. Each request gets a fresh advisor; its task file lists the earlier proposals of the series with their remedy ids and status (applied, declined, escalated, not done, and the measured verdict of an applied one), and their answers stay in the report folder as `advisor_<request>.md`. The request counts against the limits; a declined one gives its count back. While a request waits, later long checks of the session refresh its task without a second count, and the line is repeated only for a new reason.
 
 With `advisor = "background"`, AIEFFICIENCY runs the Advisor itself through an authenticated Claude Code CLI with `model` and `effort`. The model receives the report context and may read local source through the Claude Code read tools. Set `agent = false` to keep the reports local. Set `report = false` to stop automatic speed reports. `aieff report --speed --run <id>` still reads recorded data on request.
 
@@ -176,6 +180,7 @@ The slowdown comparison uses 3–10 comparable passing checks from the preceding
 | `AIEFF_TOOL_USE_ID` | the client's tool call id, when a wrapper passes it; links an `aieff run` receipt to that call |
 | `AIEFF_DEBUG_PAYLOAD=1` | append the shape of each hook payload (no values) to `state\payload-shapes.jsonl`, up to 1 MB |
 | `AIEFF_MEASURE_EARLY=1` | also time the fast path for commands that are not checks, for `aieff report` |
+| `AIEFF_SCREEN=0` | turn off the text screen: every shell command takes the hook's full path (for diagnosis; slower) |
 | `AIEFF_MACHINE_LOCK` | use a specific shared lock file for the machine slot |
 | `AIEFF_MACHINE_SLOT=off` | bypass the slot for this invocation and its children |
 | `AIEFF_RUN_CHECKS_OWNS_SLOT=1` | let a compatible `run_checks` wrapper acquire the shared slot itself |

@@ -1,198 +1,189 @@
-<svg width="991pt" height="639pt"
- viewBox="0.00 0.00 991.00 639.00" xmlns="http://www.w3.org/2000/svg">
-<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(18 621.32)">
+<svg width="993pt" height="598pt"
+ viewBox="0.00 0.00 993.00 598.00" xmlns="http://www.w3.org/2000/svg">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(21.6 576)">
 <title>AIEFFICIENCY architecture</title>
 <g id="clust1" class="cluster">
 <title>cluster_agents</title>
-<path fill="none" stroke="#57606a" stroke-dasharray="5,2" d="M617,-482.52C617,-482.52 906,-482.52 906,-482.52 912,-482.52 918,-488.52 918,-494.52 918,-494.52 918,-572.54 918,-572.54 918,-578.54 912,-584.54 906,-584.54 906,-584.54 617,-584.54 617,-584.54 611,-584.54 605,-578.54 605,-572.54 605,-572.54 605,-494.52 605,-494.52 605,-488.52 611,-482.52 617,-482.52"/>
-<text xml:space="preserve" text-anchor="middle" x="670.38" y="-567.25" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Specialised agents</text>
+<path fill="#f6f8fa" stroke="#f6f8fa" d="M560,-442.75C560,-442.75 817,-442.75 817,-442.75 823,-442.75 829,-448.75 829,-454.75 829,-454.75 829,-534.4 829,-534.4 829,-540.4 823,-546.4 817,-546.4 817,-546.4 560,-546.4 560,-546.4 554,-546.4 548,-540.4 548,-534.4 548,-534.4 548,-454.75 548,-454.75 548,-448.75 554,-442.75 560,-442.75"/>
+<text xml:space="preserve" text-anchor="middle" x="654.25" y="-531" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.00" fill="#59636e">Specialised agents, started by the lead</text>
 </g>
 <g id="clust2" class="cluster">
 <title>cluster_runtime</title>
-<path fill="none" stroke="#0969da" stroke-dasharray="5,2" d="M20,-96.52C20,-96.52 909,-96.52 909,-96.52 915,-96.52 921,-102.52 921,-108.52 921,-108.52 921,-434.52 921,-434.52 921,-440.52 915,-446.52 909,-446.52 909,-446.52 20,-446.52 20,-446.52 14,-446.52 8,-440.52 8,-434.52 8,-434.52 8,-108.52 8,-108.52 8,-102.52 14,-96.52 20,-96.52"/>
-<text xml:space="preserve" text-anchor="middle" x="779.12" y="-106.72" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Deployed runtime (Python standard library)</text>
+<path fill="#f6f8fa" stroke="#f6f8fa" d="M20,-88.4C20,-88.4 827,-88.4 827,-88.4 833,-88.4 839,-94.4 839,-100.4 839,-100.4 839,-399.75 839,-399.75 839,-405.75 833,-411.75 827,-411.75 827,-411.75 20,-411.75 20,-411.75 14,-411.75 8,-405.75 8,-399.75 8,-399.75 8,-100.4 8,-100.4 8,-94.4 14,-88.4 20,-88.4"/>
+<text xml:space="preserve" text-anchor="middle" x="139.38" y="-98.25" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="12.00" fill="#59636e">Deployed runtime, Python standard library only</text>
 </g>
 <g id="node1" class="node">
 <title>agent</title>
-<path fill="#f6f8fa" stroke="#57606a" stroke-width="1.4" d="M522.34,-545.04C522.34,-545.04 321.67,-545.04 321.67,-545.04 315.67,-545.04 309.67,-539.04 309.67,-533.04 309.67,-533.04 309.67,-506.52 309.67,-506.52 309.67,-500.52 315.67,-494.52 321.67,-494.52 321.67,-494.52 522.34,-494.52 522.34,-494.52 528.34,-494.52 534.34,-500.52 534.34,-506.52 534.34,-506.52 534.34,-533.04 534.34,-533.04 534.34,-539.04 528.34,-545.04 522.34,-545.04"/>
-<text xml:space="preserve" text-anchor="middle" x="422" y="-525.99" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">AI agent: Claude Code or Codex</text>
-<text xml:space="preserve" text-anchor="middle" x="422" y="-506.48" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">the lead and its subagents</text>
+<path fill="#fbefff" stroke="#c297ff" stroke-width="1.2" d="M500.27,-507.15C500.27,-507.15 249.73,-507.15 249.73,-507.15 243.73,-507.15 237.72,-501.15 237.72,-495.15 237.72,-495.15 237.72,-468.75 237.72,-468.75 237.72,-462.75 243.72,-456.75 249.72,-456.75 249.72,-456.75 500.27,-456.75 500.27,-456.75 506.27,-456.75 512.27,-462.75 512.27,-468.75 512.27,-468.75 512.27,-495.15 512.27,-495.15 512.27,-501.15 506.27,-507.15 500.27,-507.15"/>
+<text xml:space="preserve" text-anchor="start" x="349.5" y="-487.6" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="bold" font-size="13.00" fill="#1f2328">AI agent</text>
+<text xml:space="preserve" text-anchor="start" x="253.12" y="-467.95" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">Claude Code or Codex: the lead and its subagents</text>
 </g>
 <g id="node2" class="node">
 <title>advisor</title>
-<path fill="#f6f8fa" stroke="#57606a" stroke-width="1.4" d="M690.59,-545.04C690.59,-545.04 629.41,-545.04 629.41,-545.04 623.41,-545.04 617.41,-539.04 617.41,-533.04 617.41,-533.04 617.41,-506.52 617.41,-506.52 617.41,-500.52 623.41,-494.52 629.41,-494.52 629.41,-494.52 690.59,-494.52 690.59,-494.52 696.59,-494.52 702.59,-500.52 702.59,-506.52 702.59,-506.52 702.59,-533.04 702.59,-533.04 702.59,-539.04 696.59,-545.04 690.59,-545.04"/>
-<text xml:space="preserve" text-anchor="middle" x="660" y="-525.99" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Advisor</text>
-<text xml:space="preserve" text-anchor="middle" x="660" y="-506.48" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">read&#45;only</text>
+<path fill="#fbefff" stroke="#c297ff" stroke-width="1.2" d="M628.02,-507.15C628.02,-507.15 573.98,-507.15 573.98,-507.15 567.98,-507.15 561.98,-501.15 561.98,-495.15 561.98,-495.15 561.98,-468.75 561.98,-468.75 561.98,-462.75 567.98,-456.75 573.98,-456.75 573.98,-456.75 628.02,-456.75 628.02,-456.75 634.02,-456.75 640.02,-462.75 640.02,-468.75 640.02,-468.75 640.02,-495.15 640.02,-495.15 640.02,-501.15 634.02,-507.15 628.02,-507.15"/>
+<text xml:space="preserve" text-anchor="start" x="577.38" y="-487.6" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="bold" font-size="13.00" fill="#1f2328">Advisor</text>
+<text xml:space="preserve" text-anchor="start" x="577.38" y="-467.95" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">read&#45;only</text>
 </g>
 <g id="edge5" class="edge">
 <title>agent&#45;&gt;advisor</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" stroke-dasharray="5,2" d="M534.73,-519.78C559.93,-519.78 585.51,-519.78 606.93,-519.78"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="606.81,-522.59 614.81,-519.79 606.81,-516.99 606.81,-522.59"/>
-<text xml:space="preserve" text-anchor="middle" x="575.88" y="-528.43" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">lead starts</text>
-</g>
-<g id="node3" class="node">
-<title>maintainer</title>
-<path fill="#f6f8fa" stroke="#57606a" stroke-width="1.4" d="M894.09,-545.04C894.09,-545.04 739.91,-545.04 739.91,-545.04 733.91,-545.04 727.91,-539.04 727.91,-533.04 727.91,-533.04 727.91,-506.52 727.91,-506.52 727.91,-500.52 733.91,-494.52 739.91,-494.52 739.91,-494.52 894.09,-494.52 894.09,-494.52 900.09,-494.52 906.09,-500.52 906.09,-506.52 906.09,-506.52 906.09,-533.04 906.09,-533.04 906.09,-539.04 900.09,-545.04 894.09,-545.04"/>
-<text xml:space="preserve" text-anchor="middle" x="817" y="-525.99" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Maintainer</text>
-<text xml:space="preserve" text-anchor="middle" x="817" y="-506.48" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">fixes AIEFFICIENCY cases</text>
-</g>
-<g id="edge6" class="edge">
-<title>agent&#45;&gt;maintainer</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" stroke-dasharray="5,2" d="M463.56,-545.64C518.5,-576.49 618.21,-620.91 702.5,-595.54 731.24,-586.9 759.41,-568.43 780.61,-551.89"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="782.35,-554.09 786.85,-546.9 778.85,-549.71 782.35,-554.09"/>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" stroke-dasharray="5,2" d="M512.72,-481.95C522,-481.95 531.28,-481.95 540.56,-481.95"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="540.34,-484.05 546.34,-481.95 540.34,-479.85 540.34,-484.05"/>
 </g>
 <g id="node4" class="node">
 <title>cli</title>
-<path fill="#f6f8fa" stroke="#0969da" stroke-width="2" d="M272.09,-432.52C272.09,-432.52 33.91,-432.52 33.91,-432.52 27.91,-432.52 21.91,-426.52 21.91,-420.52 21.91,-420.52 21.91,-394 21.91,-394 21.91,-388 27.91,-382 33.91,-382 33.91,-382 272.09,-382 272.09,-382 278.09,-382 284.09,-388 284.09,-394 284.09,-394 284.09,-420.52 284.09,-420.52 284.09,-426.52 278.09,-432.52 272.09,-432.52"/>
-<text xml:space="preserve" text-anchor="middle" x="153" y="-413.46" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">aieff CLI</text>
-<text xml:space="preserve" text-anchor="middle" x="153" y="-393.96" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">run · result · wait · slot · report · update</text>
+<path fill="#ddf4ff" stroke="#54aeff" stroke-width="1.2" d="M219.53,-395.75C219.53,-395.75 36.47,-395.75 36.47,-395.75 30.47,-395.75 24.47,-389.75 24.47,-383.75 24.47,-383.75 24.47,-357.35 24.47,-357.35 24.47,-351.35 30.47,-345.35 36.47,-345.35 36.47,-345.35 219.53,-345.35 219.53,-345.35 225.53,-345.35 231.53,-351.35 231.53,-357.35 231.53,-357.35 231.53,-383.75 231.53,-383.75 231.53,-389.75 225.53,-395.75 219.53,-395.75"/>
+<text xml:space="preserve" text-anchor="start" x="102.88" y="-376.2" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="bold" font-size="13.00" fill="#1f2328">aieff CLI</text>
+<text xml:space="preserve" text-anchor="start" x="39.88" y="-356.55" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">run · result · wait · slot · report · tasks</text>
 </g>
 <g id="edge1" class="edge">
 <title>agent&#45;&gt;cli</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M361.3,-493.84C320.35,-477.02 266.2,-454.77 223.37,-437.18"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="224.7,-434.7 216.23,-434.25 222.57,-439.88 224.7,-434.7"/>
-<text xml:space="preserve" text-anchor="middle" x="338.48" y="-460.17" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">shell: aieff …</text>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M319.26,-456.26C281.06,-439.34 230.34,-416.88 190.72,-399.33"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="191.82,-397.52 185.49,-397.01 190.12,-401.36 191.82,-397.52"/>
+<text xml:space="preserve" text-anchor="middle" x="282.79" y="-424.3" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">aieff …</text>
 </g>
 <g id="node5" class="node">
 <title>h_pre</title>
-<path fill="#f6f8fa" stroke="#0969da" stroke-width="2" d="M511.09,-432.52C511.09,-432.52 320.92,-432.52 320.92,-432.52 314.92,-432.52 308.92,-426.52 308.92,-420.52 308.92,-420.52 308.92,-394 308.92,-394 308.92,-388 314.92,-382 320.92,-382 320.92,-382 511.09,-382 511.09,-382 517.09,-382 523.09,-388 523.09,-394 523.09,-394 523.09,-420.52 523.09,-420.52 523.09,-426.52 517.09,-432.52 511.09,-432.52"/>
-<text xml:space="preserve" text-anchor="middle" x="416" y="-413.46" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">PreToolUse</text>
-<text xml:space="preserve" text-anchor="middle" x="416" y="-393.96" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">shell command, agent launch¹</text>
+<path fill="#ddf4ff" stroke="#54aeff" stroke-width="1.2" d="M421.52,-395.75C421.52,-395.75 268.48,-395.75 268.48,-395.75 262.48,-395.75 256.48,-389.75 256.48,-383.75 256.48,-383.75 256.48,-357.35 256.48,-357.35 256.48,-351.35 262.48,-345.35 268.48,-345.35 268.48,-345.35 421.52,-345.35 421.52,-345.35 427.52,-345.35 433.52,-351.35 433.52,-357.35 433.52,-357.35 433.52,-383.75 433.52,-383.75 433.52,-389.75 427.52,-395.75 421.52,-395.75"/>
+<text xml:space="preserve" text-anchor="start" x="310.12" y="-376.2" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="bold" font-size="13.00" fill="#1f2328">PreToolUse</text>
+<text xml:space="preserve" text-anchor="start" x="271.88" y="-356.55" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">shell command, agent launch¹</text>
 </g>
 <g id="edge2" class="edge">
 <title>agent&#45;&gt;h_pre</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M420.65,-493.98C419.84,-479.01 418.79,-459.71 417.9,-443.21"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="420.7,-443.17 417.47,-435.33 415.11,-443.47 420.7,-443.17"/>
-<text xml:space="preserve" text-anchor="middle" x="454.23" y="-460.17" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">hook events</text>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M368.27,-456.4C363.94,-440.63 358.29,-420.01 353.64,-403.04"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="355.76,-402.86 352.15,-397.63 351.71,-403.97 355.76,-402.86"/>
+<text xml:space="preserve" text-anchor="middle" x="391.42" y="-424.3" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">hook events</text>
 </g>
 <g id="node6" class="node">
 <title>h_post</title>
-<path fill="#f6f8fa" stroke="#0969da" stroke-width="2" d="M683.71,-432.52C683.71,-432.52 560.29,-432.52 560.29,-432.52 554.29,-432.52 548.29,-426.52 548.29,-420.52 548.29,-420.52 548.29,-394 548.29,-394 548.29,-388 554.29,-382 560.29,-382 560.29,-382 683.71,-382 683.71,-382 689.71,-382 695.71,-388 695.71,-394 695.71,-394 695.71,-420.52 695.71,-420.52 695.71,-426.52 689.71,-432.52 683.71,-432.52"/>
-<text xml:space="preserve" text-anchor="middle" x="622" y="-413.46" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">PostToolUse</text>
-<text xml:space="preserve" text-anchor="middle" x="622" y="-393.96" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">PostToolUseFailure¹</text>
+<path fill="#ddf4ff" stroke="#54aeff" stroke-width="1.2" d="M593.9,-395.75C593.9,-395.75 470.1,-395.75 470.1,-395.75 464.1,-395.75 458.1,-389.75 458.1,-383.75 458.1,-383.75 458.1,-357.35 458.1,-357.35 458.1,-351.35 464.1,-345.35 470.1,-345.35 470.1,-345.35 593.9,-345.35 593.9,-345.35 599.9,-345.35 605.9,-351.35 605.9,-357.35 605.9,-357.35 605.9,-383.75 605.9,-383.75 605.9,-389.75 599.9,-395.75 593.9,-395.75"/>
+<text xml:space="preserve" text-anchor="start" x="493.75" y="-376.2" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="bold" font-size="13.00" fill="#1f2328">PostToolUse</text>
+<text xml:space="preserve" text-anchor="start" x="473.5" y="-356.55" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">and PostToolUseFailure¹</text>
 </g>
 <g id="edge3" class="edge">
 <title>agent&#45;&gt;h_post</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M466.88,-493.98C496.78,-477.46 536.24,-455.66 567.87,-438.18"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="569.2,-440.64 574.85,-434.32 566.5,-435.74 569.2,-440.64"/>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M410.23,-456.4C433.99,-439.85 465.43,-417.94 490.41,-400.53"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="491.52,-402.31 495.25,-397.16 489.12,-398.87 491.52,-402.31"/>
 </g>
 <g id="node7" class="node">
 <title>h_start</title>
-<path fill="#f6f8fa" stroke="#0969da" stroke-width="2" d="M894.84,-432.52C894.84,-432.52 733.16,-432.52 733.16,-432.52 727.16,-432.52 721.16,-426.52 721.16,-420.52 721.16,-420.52 721.16,-394 721.16,-394 721.16,-388 727.16,-382 733.16,-382 733.16,-382 894.84,-382 894.84,-382 900.84,-382 906.84,-388 906.84,-394 906.84,-394 906.84,-420.52 906.84,-420.52 906.84,-426.52 900.84,-432.52 894.84,-432.52"/>
-<text xml:space="preserve" text-anchor="middle" x="814" y="-413.46" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">SessionStart · PreCompact</text>
-<text xml:space="preserve" text-anchor="middle" x="814" y="-393.96" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">SubagentStart¹</text>
+<path fill="#ddf4ff" stroke="#54aeff" stroke-width="1.2" d="M811.02,-395.75C811.02,-395.75 642.98,-395.75 642.98,-395.75 636.98,-395.75 630.98,-389.75 630.98,-383.75 630.98,-383.75 630.98,-357.35 630.98,-357.35 630.98,-351.35 636.98,-345.35 642.98,-345.35 642.98,-345.35 811.02,-345.35 811.02,-345.35 817.02,-345.35 823.02,-351.35 823.02,-357.35 823.02,-357.35 823.02,-383.75 823.02,-383.75 823.02,-389.75 817.02,-395.75 811.02,-395.75"/>
+<text xml:space="preserve" text-anchor="start" x="646.38" y="-376.2" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="bold" font-size="13.00" fill="#1f2328">SessionStart · PreCompact</text>
+<text xml:space="preserve" text-anchor="start" x="680.5" y="-356.55" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">and SubagentStart¹</text>
 </g>
 <g id="edge4" class="edge">
 <title>agent&#45;&gt;h_start</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M531.35,-493.84C584.93,-480.94 650.21,-464.21 708,-446.52 717.81,-443.52 728.05,-440.14 738.13,-436.67"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="738.84,-439.39 745.47,-434.11 737,-434.1 738.84,-439.39"/>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M468.1,-456.22C513.55,-443.69 568.9,-427.77 618,-411.75 630.21,-407.76 643.1,-403.27 655.57,-398.77"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="655.95,-400.87 660.88,-396.85 654.52,-396.92 655.95,-400.87"/>
+</g>
+<g id="node3" class="node">
+<title>maintainer</title>
+<path fill="#fbefff" stroke="#c297ff" stroke-width="1.2" d="M802.65,-507.15C802.65,-507.15 677.35,-507.15 677.35,-507.15 671.35,-507.15 665.35,-501.15 665.35,-495.15 665.35,-495.15 665.35,-468.75 665.35,-468.75 665.35,-462.75 671.35,-456.75 677.35,-456.75 677.35,-456.75 802.65,-456.75 802.65,-456.75 808.65,-456.75 814.65,-462.75 814.65,-468.75 814.65,-468.75 814.65,-495.15 814.65,-495.15 814.65,-501.15 808.65,-507.15 802.65,-507.15"/>
+<text xml:space="preserve" text-anchor="start" x="707" y="-487.6" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="bold" font-size="13.00" fill="#1f2328">Maintainer</text>
+<text xml:space="preserve" text-anchor="start" x="680.75" y="-467.95" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">fixes AIEFFICIENCY cases</text>
 </g>
 <g id="node8" class="node">
 <title>receipts</title>
-<path fill="#f6f8fa" stroke="#0969da" stroke-width="2" d="M430.46,-320C430.46,-320 287.54,-320 287.54,-320 281.54,-320 275.54,-314 275.54,-308 275.54,-308 275.54,-281.49 275.54,-281.49 275.54,-275.49 281.54,-269.49 287.54,-269.49 287.54,-269.49 430.46,-269.49 430.46,-269.49 436.46,-269.49 442.46,-275.49 442.46,-281.49 442.46,-281.49 442.46,-308 442.46,-308 442.46,-314 436.46,-320 430.46,-320"/>
-<text xml:space="preserve" text-anchor="middle" x="359" y="-300.94" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">checkrun + verdict</text>
-<text xml:space="preserve" text-anchor="middle" x="359" y="-281.44" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">receipts and outcomes</text>
+<path fill="#ddf4ff" stroke="#54aeff" stroke-width="1.2" d="M391.65,-304.35C391.65,-304.35 272.35,-304.35 272.35,-304.35 266.35,-304.35 260.35,-298.35 260.35,-292.35 260.35,-292.35 260.35,-265.95 260.35,-265.95 260.35,-259.95 266.35,-253.95 272.35,-253.95 272.35,-253.95 391.65,-253.95 391.65,-253.95 397.65,-253.95 403.65,-259.95 403.65,-265.95 403.65,-265.95 403.65,-292.35 403.65,-292.35 403.65,-298.35 397.65,-304.35 391.65,-304.35"/>
+<text xml:space="preserve" text-anchor="start" x="275.75" y="-284.8" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="bold" font-size="13.00" fill="#1f2328">checkrun + verdict</text>
+<text xml:space="preserve" text-anchor="start" x="276.12" y="-265.15" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">receipts and outcomes</text>
+</g>
+<g id="edge6" class="edge">
+<title>cli&#45;&gt;receipts</title>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M184.55,-344.77C210.75,-333.29 241.98,-319.6 268.93,-307.79"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="269.51,-309.83 274.16,-305.5 267.83,-305.98 269.51,-309.83"/>
 </g>
 <g id="edge7" class="edge">
-<title>cli&#45;&gt;receipts</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M200,-381.05C230.85,-364.5 271.33,-342.78 303.72,-325.4"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="304.74,-328.03 310.47,-321.78 302.09,-323.1 304.74,-328.03"/>
-</g>
-<g id="edge8" class="edge">
 <title>h_pre&#45;&gt;receipts</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M403.07,-381.19C395.12,-365.78 384.85,-345.87 376.22,-329.14"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="378.94,-328.3 372.78,-322.47 373.96,-330.87 378.94,-328.3"/>
-<text xml:space="preserve" text-anchor="middle" x="432.91" y="-347.65" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">earlier receipt?</text>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M341.45,-345.12C339.97,-334.96 338.23,-323.02 336.66,-312.16"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="338.77,-312.14 335.83,-306.51 334.62,-312.75 338.77,-312.14"/>
 </g>
 <g id="node9" class="node">
 <title>detect</title>
-<path fill="#f6f8fa" stroke="#0969da" stroke-width="2" d="M652.84,-320C652.84,-320 479.17,-320 479.17,-320 473.17,-320 467.17,-314 467.17,-308 467.17,-308 467.17,-281.49 467.17,-281.49 467.17,-275.49 473.17,-269.49 479.17,-269.49 479.17,-269.49 652.84,-269.49 652.84,-269.49 658.84,-269.49 664.84,-275.49 664.84,-281.49 664.84,-281.49 664.84,-308 664.84,-308 664.84,-314 658.84,-320 652.84,-320"/>
-<text xml:space="preserve" text-anchor="middle" x="566" y="-300.94" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">classify + fingerprint</text>
-<text xml:space="preserve" text-anchor="middle" x="566" y="-281.44" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">is it a check, input snapshot</text>
+<path fill="#ddf4ff" stroke="#54aeff" stroke-width="1.2" d="M583.65,-304.35C583.65,-304.35 440.35,-304.35 440.35,-304.35 434.35,-304.35 428.35,-298.35 428.35,-292.35 428.35,-292.35 428.35,-265.95 428.35,-265.95 428.35,-259.95 434.35,-253.95 440.35,-253.95 440.35,-253.95 583.65,-253.95 583.65,-253.95 589.65,-253.95 595.65,-259.95 595.65,-265.95 595.65,-265.95 595.65,-292.35 595.65,-292.35 595.65,-298.35 589.65,-304.35 583.65,-304.35"/>
+<text xml:space="preserve" text-anchor="start" x="448.25" y="-284.8" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="bold" font-size="13.00" fill="#1f2328">classify + fingerprint</text>
+<text xml:space="preserve" text-anchor="start" x="443.75" y="-265.15" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">is it a check? input snapshot</text>
+</g>
+<g id="edge8" class="edge">
+<title>h_pre&#45;&gt;detect</title>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M391.08,-344.88C412.16,-333.6 437.26,-320.16 459.12,-308.46"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="460.02,-310.36 464.32,-305.68 458.04,-306.66 460.02,-310.36"/>
 </g>
 <g id="edge9" class="edge">
-<title>h_pre&#45;&gt;detect</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M451.55,-381.24C461.15,-374.41 471.51,-366.97 481,-360 495.6,-349.29 511.46,-337.38 525.48,-326.75"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="526.82,-329.25 531.5,-322.18 523.43,-324.79 526.82,-329.25"/>
-</g>
-<g id="edge10" class="edge">
 <title>h_post&#45;&gt;receipts</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M568.8,-381.03C542.55,-368.83 510.3,-354.22 481,-342 466.8,-336.09 451.55,-330.05 436.81,-324.38"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="438.02,-321.84 429.54,-321.6 436.02,-327.08 438.02,-321.84"/>
-<text xml:space="preserve" text-anchor="middle" x="538.45" y="-347.65" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">record</text>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M476.55,-344.77C450.98,-333.33 420.52,-319.72 394.17,-307.94"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="395.06,-306.04 388.73,-305.51 393.35,-309.87 395.06,-306.04"/>
 </g>
 <g id="node10" class="node">
 <title>signals</title>
-<path fill="#f6f8fa" stroke="#0969da" stroke-width="2" d="M834.21,-320C834.21,-320 701.79,-320 701.79,-320 695.79,-320 689.79,-314 689.79,-308 689.79,-308 689.79,-281.49 689.79,-281.49 689.79,-275.49 695.79,-269.49 701.79,-269.49 701.79,-269.49 834.21,-269.49 834.21,-269.49 840.21,-269.49 846.21,-275.49 846.21,-281.49 846.21,-281.49 846.21,-308 846.21,-308 846.21,-314 840.21,-320 834.21,-320"/>
-<text xml:space="preserve" text-anchor="middle" x="768" y="-300.94" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">signals + detectors</text>
-<text xml:space="preserve" text-anchor="middle" x="768" y="-281.44" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">card, lessons, repeats</text>
+<path fill="#ddf4ff" stroke="#54aeff" stroke-width="1.2" d="M755.52,-304.35C755.52,-304.35 632.48,-304.35 632.48,-304.35 626.48,-304.35 620.48,-298.35 620.48,-292.35 620.48,-292.35 620.48,-265.95 620.48,-265.95 620.48,-259.95 626.48,-253.95 632.48,-253.95 632.48,-253.95 755.52,-253.95 755.52,-253.95 761.52,-253.95 767.52,-259.95 767.52,-265.95 767.52,-265.95 767.52,-292.35 767.52,-292.35 767.52,-298.35 761.52,-304.35 755.52,-304.35"/>
+<text xml:space="preserve" text-anchor="start" x="635.88" y="-284.8" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="bold" font-size="13.00" fill="#1f2328">signals + detectors</text>
+<text xml:space="preserve" text-anchor="start" x="642.62" y="-265.15" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">card, lessons, repeats</text>
+</g>
+<g id="edge10" class="edge">
+<title>h_post&#45;&gt;signals</title>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M576.7,-344.88C597.15,-333.6 621.5,-320.16 642.7,-308.46"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="643.47,-310.43 647.71,-305.69 641.44,-306.75 643.47,-310.43"/>
 </g>
 <g id="edge11" class="edge">
-<title>h_post&#45;&gt;signals</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M655.13,-381.19C676.43,-365.06 704.26,-344 726.95,-326.82"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="728.49,-329.16 733.18,-322.1 725.11,-324.7 728.49,-329.16"/>
-</g>
-<g id="edge12" class="edge">
 <title>h_start&#45;&gt;signals</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M803.56,-381.19C797.21,-365.93 789.01,-346.23 782.09,-329.6"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="784.81,-328.85 779.15,-322.54 779.64,-331 784.81,-328.85"/>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M717.98,-345.12C714.19,-334.86 709.74,-322.79 705.7,-311.85"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="707.75,-311.32 703.7,-306.42 703.81,-312.78 707.75,-311.32"/>
 </g>
 <g id="node11" class="node">
 <title>slot</title>
-<path fill="#f6f8fa" stroke="#0969da" stroke-width="2" d="M239.21,-198.01C239.21,-198.01 52.79,-198.01 52.79,-198.01 46.79,-198.01 40.79,-192.01 40.79,-186.01 40.79,-186.01 40.79,-159.49 40.79,-159.49 40.79,-153.49 46.79,-147.49 52.79,-147.49 52.79,-147.49 239.21,-147.49 239.21,-147.49 245.21,-147.49 251.21,-153.49 251.21,-159.49 251.21,-159.49 251.21,-186.01 251.21,-186.01 251.21,-192.01 245.21,-198.01 239.21,-198.01"/>
-<text xml:space="preserve" text-anchor="middle" x="146" y="-178.95" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">machine_slot</text>
-<text xml:space="preserve" text-anchor="middle" x="146" y="-159.45" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">one heavy check per machine</text>
+<path fill="#ddf4ff" stroke="#54aeff" stroke-width="1.2" d="M192.4,-189.5C192.4,-189.5 41.6,-189.5 41.6,-189.5 35.6,-189.5 29.6,-183.5 29.6,-177.5 29.6,-177.5 29.6,-151.1 29.6,-151.1 29.6,-145.1 35.6,-139.1 41.6,-139.1 41.6,-139.1 192.4,-139.1 192.4,-139.1 198.4,-139.1 204.4,-145.1 204.4,-151.1 204.4,-151.1 204.4,-177.5 204.4,-177.5 204.4,-183.5 198.4,-189.5 192.4,-189.5"/>
+<text xml:space="preserve" text-anchor="start" x="77.62" y="-169.95" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="bold" font-size="13.00" fill="#1f2328">machine_slot</text>
+<text xml:space="preserve" text-anchor="start" x="45" y="-150.3" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">one heavy check per machine</text>
 </g>
-<g id="edge13" class="edge">
+<g id="edge12" class="edge">
 <title>receipts&#45;&gt;slot</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M314.35,-268.59C280.69,-249.63 234.43,-223.57 198.91,-203.56"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="200.65,-201.33 192.31,-199.84 197.9,-206.21 200.65,-201.33"/>
-<text xml:space="preserve" text-anchor="middle" x="295.2" y="-235.13" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">aieff run</text>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M284.82,-253.38C251.07,-235.67 205.6,-211.8 170.5,-193.38"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="171.84,-191.71 165.55,-190.78 169.88,-195.43 171.84,-191.71"/>
 </g>
 <g id="node12" class="node">
 <title>speed</title>
-<path fill="#f6f8fa" stroke="#0969da" stroke-width="2" d="M429.33,-198.01C429.33,-198.01 288.67,-198.01 288.67,-198.01 282.67,-198.01 276.67,-192.01 276.67,-186.01 276.67,-186.01 276.67,-159.49 276.67,-159.49 276.67,-153.49 282.67,-147.49 288.67,-147.49 288.67,-147.49 429.33,-147.49 429.33,-147.49 435.33,-147.49 441.33,-153.49 441.33,-159.49 441.33,-159.49 441.33,-186.01 441.33,-186.01 441.33,-192.01 435.33,-198.01 429.33,-198.01"/>
-<text xml:space="preserve" text-anchor="middle" x="359" y="-178.95" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">speed</text>
-<text xml:space="preserve" text-anchor="middle" x="359" y="-159.45" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">report, advisor request</text>
+<path fill="#ddf4ff" stroke="#54aeff" stroke-width="1.2" d="M422.4,-189.5C422.4,-189.5 241.6,-189.5 241.6,-189.5 235.6,-189.5 229.6,-183.5 229.6,-177.5 229.6,-177.5 229.6,-151.1 229.6,-151.1 229.6,-145.1 235.6,-139.1 241.6,-139.1 241.6,-139.1 422.4,-139.1 422.4,-139.1 428.4,-139.1 434.4,-145.1 434.4,-151.1 434.4,-151.1 434.4,-177.5 434.4,-177.5 434.4,-183.5 428.4,-189.5 422.4,-189.5"/>
+<text xml:space="preserve" text-anchor="start" x="290" y="-169.95" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="bold" font-size="13.00" fill="#1f2328">speed + tasks</text>
+<text xml:space="preserve" text-anchor="start" x="245" y="-150.3" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">report, advisor request, priority task</text>
 </g>
-<g id="edge14" class="edge">
+<g id="edge13" class="edge">
 <title>receipts&#45;&gt;speed</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M359,-268.59C359,-251.23 359,-227.92 359,-208.75"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="361.8,-208.84 359,-200.84 356.2,-208.84 361.8,-208.84"/>
-<text xml:space="preserve" text-anchor="middle" x="390.12" y="-235.13" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">long check</text>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M332,-253.38C332,-236.92 332,-215.14 332,-197.36"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="334.1,-197.67 332,-191.67 329.9,-197.67 334.1,-197.67"/>
+<text xml:space="preserve" text-anchor="middle" x="358.62" y="-223.5" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">long check</text>
 </g>
 <g id="node13" class="node">
 <title>db</title>
-<path fill="#f6f8fa" stroke="#0969da" stroke-width="2" d="M688.84,-201.17C688.84,-204.65 644.54,-207.48 590,-207.48 535.46,-207.48 491.17,-204.65 491.17,-201.17 491.17,-201.17 491.17,-144.34 491.17,-144.34 491.17,-140.85 535.46,-138.02 590,-138.02 644.54,-138.02 688.84,-140.85 688.84,-144.34 688.84,-144.34 688.84,-201.17 688.84,-201.17"/>
-<path fill="none" stroke="#0969da" stroke-width="2" d="M688.84,-201.17C688.84,-197.69 644.54,-194.85 590,-194.85 535.46,-194.85 491.17,-197.69 491.17,-201.17"/>
-<text xml:space="preserve" text-anchor="middle" x="590" y="-178.95" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">Local SQLite state</text>
-<text xml:space="preserve" text-anchor="middle" x="590" y="-159.45" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="14.00" fill="#1f2328">receipts, signals, test results</text>
+<path fill="#ddf4ff" stroke="#54aeff" stroke-width="1.2" d="M689.77,-192.65C689.77,-196.13 643.71,-198.95 587,-198.95 530.29,-198.95 484.23,-196.13 484.23,-192.65 484.23,-192.65 484.23,-135.95 484.23,-135.95 484.23,-132.47 530.29,-129.65 587,-129.65 643.71,-129.65 689.77,-132.47 689.77,-135.95 689.77,-135.95 689.77,-192.65 689.77,-192.65"/>
+<path fill="none" stroke="#54aeff" stroke-width="1.2" d="M689.77,-192.65C689.77,-189.17 643.71,-186.35 587,-186.35 530.29,-186.35 484.23,-189.17 484.23,-192.65"/>
+<text xml:space="preserve" text-anchor="start" x="554.38" y="-169.95" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-weight="bold" font-size="13.00" fill="#1f2328">Local state</text>
+<text xml:space="preserve" text-anchor="start" x="499.62" y="-150.3" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">SQLite, snapshot and receipt caches</text>
+</g>
+<g id="edge14" class="edge">
+<title>receipts&#45;&gt;db</title>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M387.96,-253.38C422.47,-238.11 467.32,-218.27 505.7,-201.28"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="506.14,-203.38 510.77,-199.03 504.44,-199.54 506.14,-203.38"/>
 </g>
 <g id="edge15" class="edge">
-<title>receipts&#45;&gt;db</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M407.43,-268.59C438.9,-252.24 480.55,-230.61 516.12,-212.13"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="516.99,-214.83 522.8,-208.66 514.41,-209.86 516.99,-214.83"/>
+<title>detect&#45;&gt;db</title>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M528.46,-253.38C537.75,-239.41 549.58,-221.6 560.18,-205.66"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="561.83,-206.97 563.4,-200.81 558.33,-204.65 561.83,-206.97"/>
 </g>
 <g id="edge16" class="edge">
-<title>detect&#45;&gt;db</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M571.03,-268.59C573.95,-254 577.71,-235.2 581.11,-218.19"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="583.85,-218.75 582.68,-210.36 578.36,-217.66 583.85,-218.75"/>
+<title>signals&#45;&gt;db</title>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M670.52,-253.38C657.03,-239.16 639.78,-220.97 624.47,-204.82"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="626.15,-203.54 620.5,-200.63 623.11,-206.43 626.15,-203.54"/>
 </g>
 <g id="edge17" class="edge">
-<title>signals&#45;&gt;db</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M730.69,-268.59C707.22,-252.77 676.42,-232.01 649.62,-213.94"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="651.27,-211.68 643.07,-209.53 648.14,-216.32 651.27,-211.68"/>
-</g>
-<g id="edge18" class="edge">
 <title>speed&#45;&gt;db</title>
-<path fill="none" stroke="#57606a" stroke-width="1.3" d="M442.02,-172.75C454.84,-172.75 467.66,-172.75 480.48,-172.75"/>
-<polygon fill="#57606a" stroke="#57606a" stroke-width="1.3" points="480.32,-175.55 488.32,-172.75 480.32,-169.95 480.32,-175.55"/>
+<path fill="none" stroke="#8c959f" stroke-width="1.1" d="M434.6,-164.3C448.54,-164.3 462.48,-164.3 476.42,-164.3"/>
+<polygon fill="#8c959f" stroke="#8c959f" stroke-width="1.1" points="476.05,-166.4 482.05,-164.3 476.05,-162.2 476.05,-166.4"/>
 </g>
 <g id="node14" class="node">
 <title>note</title>
-<text xml:space="preserve" text-anchor="middle" x="590" y="-47.41" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">¹ Claude Code only. Codex hooks: PreToolUse, PostToolUse, SessionStart, PreCompact.</text>
-<text xml:space="preserve" text-anchor="middle" x="590" y="-29.41" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">Shell hooks pass a text screen first: an ordinary command leaves before Git or the database is opened (1 call in 50 is timed).</text>
-<text xml:space="preserve" text-anchor="middle" x="590" y="-11.41" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="13.00" fill="#1f2328">Hooks never start agents: the lead starts the advisor and the maintainer.</text>
+<text xml:space="preserve" text-anchor="start" x="375.88" y="-40.2" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">¹ Claude Code only; Codex has PreToolUse, PostToolUse, SessionStart and PreCompact.</text>
+<text xml:space="preserve" text-anchor="start" x="238.62" y="-25.2" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">An ordinary shell command leaves at a text screen, before Git, the database or Python&#39;s json load (re only for a command that changes folders).</text>
+<text xml:space="preserve" text-anchor="start" x="413.38" y="-10.2" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="11.00" fill="#59636e">Hooks never start agents: the lead starts the advisor and the maintainer.</text>
 </g>
 </g>
 </svg>

@@ -18,7 +18,7 @@ calc.py: added a median() function
 [AIEFFICIENCY] check #1: RUNNING; exit code 3 means no result yet, not a failure
 command: python run_tests.py   (in <demo>\demo-repo)
 started <time> (just now) by claude session agent-A, running 12 s
-The check runner is alive. Progress is unknown.
+The check runner is alive. Progress is unknown: start a long check with `aieff run --progress-file <log> -- <command>` (a file the check appends to) to see its last line here.
 project state at start: git HEAD 057a6ad2 + 0 changed/untracked path(s)
 note: project files changed while it runs, 10 s after its start: calc.py
 log: <demo>\aieff-state\out\<project-id>\run-1.log
@@ -30,6 +30,7 @@ log: <demo>\aieff-state\out\<project-id>\run-1.log
 run outcome: PASSED; JUnit: 4 passed (reuse validity is a separate line below)
 command: python run_tests.py   (in <demo>\demo-repo)
 ran <time> (just now), took 20 s, by claude session agent-A in the background
+machine load: this check used 0.3 CPU s (~0.01 cores on average); other work ~9 of 16 logical CPUs (ran under load)
 project state at start: git HEAD 057a6ad2 + 0 changed/untracked path(s)
 result does not describe a single state: project state changed or became unreadable during the check
 note: project files changed while it ran: calc.py (first seen 10 s after its start)
@@ -46,6 +47,7 @@ generated xml file: reports\junit.xml
 run outcome: PASSED; JUnit: 4 passed (reuse validity is a separate line below)
 command: python run_tests.py   (in <demo>\demo-repo)
 ran <time> (just now), took 20 s, by claude session agent-C
+machine load: this check used 0.4 CPU s (~0.02 cores on average); other work ~6.95 of 16 logical CPUs
 project state at start: git HEAD 057a6ad2 + 1 changed/untracked path(s)
 result HOLDS for the current files: files and declared inputs unchanged since it ran (git HEAD 057a6ad2 + 1 changed/untracked path(s))
 log: <demo>\aieff-state\out\<project-id>\run-2.log

@@ -158,7 +158,7 @@ def test_ignored_changes_names_the_files_of_one_run():
 
 
 def test_ignored_scan_stops_at_its_entry_limit(git_project, monkeypatch):
-    """P1: the walk stops at the limit instead of listing the whole folder; the value of route (a) is then unknown."""
+    """P1: the walk stops at the limit instead of listing the whole folder; the value of built-in reuse is then unknown."""
     monkeypatch.setattr(fingerprint, "MAX_GIT_IGNORED", 50)
     _ignore(git_project, "big/")
     (git_project / "big").mkdir()

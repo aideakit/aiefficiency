@@ -283,6 +283,12 @@ def load_state() -> dict:
     for num_key in ("last_checked_at", "last_attempt_at", "backoff_until", "notified_at", "snoozed_until"):
         val = base[num_key]
         base[num_key] = float(val) if isinstance(val, (int, float)) and val >= 0 else 0.0
+    # A past event stamped in the future (a clock set back, a hand-edited file) would stop the automatic check
+    # until that time.
+    future = time.time() + 60
+    for num_key in ("last_checked_at", "last_attempt_at", "notified_at"):
+        if base[num_key] > future:
+            base[num_key] = 0.0
     if not isinstance(base["latest"], dict):
         base["latest"] = None
     return base
@@ -1000,16 +1006,15 @@ def _pid_probably_alive(pid: int, created_s: float | None = None) -> bool:
         if alive is None:
             return True  # access denied (e.g. sandbox): conservatively treat as live
         if created_s is not None and created_s > 0:
-            actual_created = procwin.created_at(pid)
+            actual_created = procwin.created_of(pid)
             if actual_created is not None and abs(actual_created - created_s) > 2.0:
                 return False  # Windows PID reuse: different process now holds this PID
         return True
     except Exception:  # noqa: BLE001
-        try:
-            os.kill(pid, 0)
-            return True
-        except OSError:
-            return False
+        # Unknown counts as running (the safe side). Never os.kill(pid, 0): on Windows signal 0 is CTRL_C_EVENT,
+        # sent to the console process group `pid` (an earlier call of a missing procwin.created_at sent every
+        # recorded creation time here).
+        return True
 
 
 def active_checks(*, home: Path | None = None) -> list[dict]:
@@ -1365,7 +1370,9 @@ def _restore_git_ref(home: Path, prev_branch: str | None, prev_head: str) -> Non
                             capture_output=True, text=True, timeout=30, check=False)
         if r1.returncode != 0:
             raise RuntimeError(f"git checkout {prev_branch} failed: {(r1.stderr or r1.stdout).strip()[:160]}")
-        r2 = subprocess.run(["git", "-C", str(home), "reset", "--hard", prev_head],
+        # --keep, not --hard: the update moved HEAD by a fast-forward that kept the user's edits of files it did not
+        # change, and the way back keeps them too (--hard threw them away).
+        r2 = subprocess.run(["git", "-C", str(home), "reset", "--keep", prev_head],
                             capture_output=True, text=True, timeout=30, check=False)
         if r2.returncode != 0:
             raise RuntimeError(f"git reset {prev_head} failed: {(r2.stderr or r2.stdout).strip()[:160]}")
@@ -1554,6 +1561,7 @@ def perform_update(
         rules_snapshot: dict[Path, bytes | None] = {}
         git_prev: tuple[str | None, str] | None = None
         actual_sha: str | None = None
+        keep_backup = restore_failed = False
 
         try:
             use_git = install_info["kind"] == "git-official"
@@ -1648,7 +1656,10 @@ def perform_update(
                 st["snoozed_until"] = 0.0
                 st["last_error"] = None
 
-            _update_state_atomic(_clear_notice)
+            try:  # the update is in place and checked: a busy notice cache must not roll it back
+                _update_state_atomic(_clear_notice)
+            except Exception:  # noqa: BLE001, S110 - the next background check rewrites the notice state
+                pass
 
             return {
                 "ok": True,
@@ -1662,7 +1673,7 @@ def perform_update(
                 "rollback_command": "aieff rollback",
                 "release_url": release["url"],
             }
-        except Exception as exc:  # noqa: BLE001
+        except BaseException as exc:  # Ctrl+C during deploy rolls back too, then goes on
             rb_notes: list[str] = []
             if rules_modified and rules_snapshot:
                 try:
@@ -1679,7 +1690,10 @@ def perform_update(
                         _restore_managed_code(root, backup_dir, backup_manifest)
                         rb_notes.append("code restored")
                 except Exception as restore_exc:  # noqa: BLE001
-                    rb_notes.append(f"code restore error: {restore_exc}")
+                    restore_failed = True  # the install is not back where it was, whatever else was undone
+                    keep_backup = backup_dir.is_dir()  # the only full copy of the previous code
+                    rb_notes.append(f"code restore error: {restore_exc}"
+                                    + (f"; previous code kept in {backup_dir}" if keep_backup else ""))
             if switched_runtime:
                 try:
                     rb = _run_home_cli(root, ["rollback"], timeout=60.0)
@@ -1689,13 +1703,15 @@ def perform_update(
                         rb_notes.append(f"rollback exit {rb.returncode}: {(rb.stderr or rb.stdout).strip()[:160]}")
                 except Exception as rb_exc:  # noqa: BLE001
                     rb_notes.append(f"rollback error: {rb_exc}")
+            if not isinstance(exc, Exception):
+                raise
             return {
                 "ok": False,
                 "error": str(exc),
-                "rolled_back": switched_runtime or code_modified or rules_modified,
+                "rolled_back": not restore_failed and (switched_runtime or code_modified or rules_modified),
                 "rollback_info": "; ".join(rb_notes) if rb_notes else None,
             }
         finally:
             shutil.rmtree(staging_parent, ignore_errors=True)
-            if backup_dir.is_dir():
+            if backup_dir.is_dir() and not keep_backup:
                 shutil.rmtree(backup_dir, ignore_errors=True)

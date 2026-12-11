@@ -65,7 +65,10 @@ CREATE INDEX IF NOT EXISTS slot_runs_t ON slot_runs(t);
 # t_end = when the slot was given back (the end of the check), lane main|side|none, mode full|heavy, promoted by
 # [slot] max_wait_min, outcome ran|timeout|interrupted|bypass, bypass slot_off|nested|nested_tree|light_history|
 # unavailable with its reason. A new table only: the migration keeps every existing row. Rows expire with RETENTION_DAYS.
-SCHEMA_VERSION = 10
+# Version 11 (1.9.4): the machine load of every `aieff run` (checkrun.run_load) in runs: machine_busy_cores (average busy
+# logical CPUs of the whole machine over the check), own_cpu_s (CPU seconds of the check's processes) and logical_cpus.
+# New columns only, NULL in older rows and in hook receipts.
+SCHEMA_VERSION = 11
 # Columns added after schema version 1; applied when missing (older databases keep their rows).
 # Version 5 (check receipts): source 'hook' (NULL in older rows) or 'run' (`aieff run`); the runner's pid and
 # creation time (liveness without PID reuse); label/scope given by the caller; bg = started detached;
@@ -153,7 +156,9 @@ def _migrate(con: sqlite3.Connection) -> None:
     additions = {
         "runs": ADDED_COLUMNS | ACTOR_COLUMNS | {"child_pid": "INTEGER", "runner_created_ticks": "INTEGER",
                                                 "child_created_ticks": "INTEGER", "duration_source": "TEXT",
-                                                "invocation_key": "TEXT", "independent": "INTEGER"},
+                                                "invocation_key": "TEXT", "independent": "INTEGER",
+                                                "machine_busy_cores": "REAL", "own_cpu_s": "REAL",
+                                                "logical_cpus": "INTEGER"},
         "signals": ACTOR_COLUMNS | {"tool_use_id": "TEXT", "cwd_key": "TEXT"},
         "measurements": ACTOR_COLUMNS | {
             "agent": "TEXT", "tool_use_id": "TEXT", "worktree": "TEXT", "activity_key": "TEXT",

@@ -4,12 +4,12 @@ Generated from `aieff <command> --help` of this version. Everyday commands run t
 
 ```text
 usage: aieff [-h] [--version]
-             {install,uninstall,status,doctor,disable,enable,gc,backup,slot,deploy,rollback,restore-state,report,context,mark,speed-job,advisor-record,ingest,rules,run,result,wait,plan,cancel,watchdog,update,lesson} ...
+             {install,uninstall,status,doctor,disable,enable,gc,backup,slot,deploy,rollback,restore-state,report,context,mark,speed-job,advisor-record,tasks,ingest,rules,run,result,wait,plan,cancel,watchdog,update,lesson} ...
 
 AIEFFICIENCY: efficiency signals for coding agents
 
 positional arguments:
-  {install,uninstall,status,doctor,disable,enable,gc,backup,slot,deploy,rollback,restore-state,report,context,mark,speed-job,advisor-record,ingest,rules,run,result,wait,plan,cancel,watchdog,update,lesson}
+  {install,uninstall,status,doctor,disable,enable,gc,backup,slot,deploy,rollback,restore-state,report,context,mark,speed-job,advisor-record,tasks,ingest,rules,run,result,wait,plan,cancel,watchdog,update,lesson}
     install             add hooks (and the rules block) for Claude Code and/or Codex
     uninstall           remove our hooks (and the rules block); other settings stay
     status              installation, trust, database and recent errors
@@ -32,6 +32,8 @@ positional arguments:
                         background)
     advisor-record      put the final message of the Advisor subagent you started (after an AIEFFICIENCY
                         request notice) into the speed report, or decline it
+    tasks               the repository's priority tasks from the speed advisor's PRIORITY blocks (1.9.7):
+                        list them, take one, resolve it
     ingest              read per-test results (junit, project receipt) of finished checks again
     rules               project rules: what Claude and Codex load (check) or add @AGENTS.md (connect)
     run                 run a check and keep a receipt (outcome, who, when, on which files); reuses a
@@ -73,11 +75,11 @@ options:
   --scope SCOPE         what the check covers (e.g. 'tests/test_api.py only'), kept in the receipt
   --live                also print the output while it runs (it always goes to the log)
   --heavy               a load-sensitive or machine-wide heavy check (load test, benchmark, big suite): wait
-                        for the machine slot first; full checks and parallel pytest runs take it
-                        automatically
+                        for the machine slot first and hold the machine alone (never a side job, and none
+                        beside it); full checks and parallel pytest runs take the slot anyway
   --expect MIN          expected run time in minutes, used when the command has no green history: shown to
-                        the slot's queue and, when short ([slot] side_max_s), makes the check eligible for
-                        the side lane
+                        the slot's queue and, when short ([slot] side_max_s), makes a check without --heavy
+                        eligible for the side lane
   --input PATH          a file or folder the check reads that the project snapshot does not cover (an
                         ignored Artifacts/ or Temp/ folder, a fixture outside the project); repeatable. Its
                         content is hashed (SHA-256) into the receipt, so reuse and validity are known
@@ -269,8 +271,10 @@ options:
 ### aieff advisor-record
 
 ```text
-usage: aieff advisor-record [-h] --case CASE [--file ANSWER | --declined DECLINED | --proposal PROPOSAL]
-                            [--status {done,measured,not-done}] [--model MODEL] [--effort EFFORT]
+usage: aieff advisor-record [-h] --case CASE [--file ANSWER | --declined DECLINED | --proposal PROPOSAL |
+                            --priority-file PRIORITY_FILE]
+                            [--status {applied,declined,escalated,not-done,done,measured}]
+                            [--evidence EVIDENCE] [--reason REASON] [--model MODEL] [--effort EFFORT]
                             [--client CLIENT] [--tokens TOKENS] [--duration DURATION]
 
 options:
@@ -280,14 +284,45 @@ options:
                         file with the advisor's final message, recorded verbatim ('-': standard input)
   --declined DECLINED   why you will not run the advisor for this request
   --proposal PROPOSAL   with --status: number of an earlier proposal of this series
-  --status {done,measured,not-done}
-                        with --proposal: what became of that proposal
+  --priority-file PRIORITY_FILE
+                        file with a corrected PRIORITY block for the case's last recorded answer (its own
+                        block had an error and created no task)
+  --status {applied,declined,escalated,not-done,done,measured}
+                        with --proposal: what became of that proposal (applied needs --evidence; declined
+                        and escalated need --reason; done is the old word for applied without evidence;
+                        measured is written by AIEFFICIENCY)
+  --evidence EVIDENCE   with --status applied: a commit hash, #N or #N,#M (receipts before and after;
+                        AIEFFICIENCY writes the verdict)
+  --reason REASON       with --status declined or escalated: why, or what the owner decides
   --model MODEL         the model you set for the advisor (default: unknown)
   --effort EFFORT       the reasoning effort you set (default: unknown)
   --client CLIENT       codex or claude (default: the client that ran the check)
   --tokens TOKENS       the advisor's tokens by kind as your client shows them:
-                        input,cache_read,cache_write,output (four whole numbers)
+                        input,cache_read,cache_write,output (four whole numbers), or unknown
   --duration DURATION   the advisor's run time in seconds
+```
+
+### aieff tasks
+
+```text
+usage: aieff tasks [-h] [--project PROJECT] [--all] [--applied] [--evidence EVIDENCE] [--declined WHY]
+                   [--escalated WHAT] [--json]
+                   [{list,take,resolve}] [task]
+
+positional arguments:
+  {list,take,resolve}
+  task                 with take and resolve: the task id (the remedy id)
+
+options:
+  -h, --help           show this help message and exit
+  --project PROJECT    any folder of the repository (default: the current folder)
+  --all                list the tasks of every repository
+  --applied            resolve: the remedy is applied (needs --evidence)
+  --evidence EVIDENCE  with --applied: a commit hash, #N, or #N,#M (receipts before and after; AIEFFICIENCY
+                       writes the verdict)
+  --declined WHY       resolve: you will not apply it (only the session that took it)
+  --escalated WHAT     resolve: what the owner decides
+  --json
 ```
 
 ### aieff ingest
@@ -306,7 +341,7 @@ options:
 ### aieff rules
 
 ```text
-usage: aieff rules [-h] [--json] {check,connect} [paths ...]
+usage: aieff rules [-h] [--json] [--tasks] [--dry-run] {check,connect} [paths ...]
 
 positional arguments:
   {check,connect}
@@ -315,6 +350,9 @@ positional arguments:
 options:
   -h, --help       show this help message and exit
   --json
+  --tasks          with connect: keep the AIEFFICIENCY priority-tasks block in AGENTS.md (created if
+                   missing)
+  --dry-run        with connect --tasks: show what would change, write nothing
 ```
 
 ### aieff watchdog

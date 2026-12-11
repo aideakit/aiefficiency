@@ -91,31 +91,36 @@ def caller(con, actor: Actor, project: str, folder: str, argv: tuple[str, ...] |
 
     No client passes the tool call ID to the command it runs, so without AIEFF_TOOL_USE_ID the handoff is the only
     pending call of the same session, client, project, folder and argv from the last HANDOFF_S seconds. Two such
-    calls (parallel agents running the same check) leave the caller unknown."""
+    calls (parallel agents running the same check) leave the caller unknown. A command of Claude or Codex without its
+    session variable (in one measured fortnight, 1 022 of 1 804 Codex receipts) takes the session of the only such call of
+    any session of its client."""
     from .events import identifier
 
     call = identifier(os.environ.get("AIEFF_TOOL_USE_ID"))
-    if not (actor.session and argv):
+    if not (argv and (actor.session or actor.client in ("claude", "codex"))):
         return actor
     now = time.time()
     try:
-        con.execute("UPDATE signals SET status='expired' WHERE project=? AND client=? AND session=? "
-                    "AND type='aieff_run_call' AND status='pending' AND t<?",
-                    (project, actor.client, actor.session, now - HANDOFF_S))
+        if actor.session:
+            con.execute("UPDATE signals SET status='expired' WHERE project=? AND client=? AND session=? "
+                        "AND type='aieff_run_call' AND status='pending' AND t<?",
+                        (project, actor.client, actor.session, now - HANDOFF_S))
         row = con.execute(
             "UPDATE signals SET status='used' WHERE id=(SELECT MIN(id) FROM signals WHERE type='aieff_run_call' "
-            "AND status='pending' AND session=? AND client=? AND project=? AND (? IS NULL OR tool_use_id=?) "
+            "AND status='pending' AND (? IS NULL OR session=?) AND client=? AND project=? AND (? IS NULL OR tool_use_id=?) "
             "AND cwd_key=? AND key=? AND t BETWEEN ? AND ? HAVING COUNT(*)=1) "
-            "AND (surface IS NULL OR ? IS NULL OR surface=?) RETURNING agent,agent_role,surface,task_id,turn_id,tool_use_id",
-            (actor.session, actor.client, project, call, call, cwd_key(folder), digest(argv), now - HANDOFF_S, now, actor.surface, actor.surface),
+            "AND (surface IS NULL OR ? IS NULL OR surface=?) "
+            "RETURNING session,agent,agent_role,surface,task_id,turn_id,tool_use_id",
+            (actor.session, actor.session, actor.client, project, call, call, cwd_key(folder), digest(argv),
+             now - HANDOFF_S, now, actor.surface, actor.surface),
         ).fetchone()
     except sqlite3.Error:
         return actor
     if row is None:
         return actor
     role = row["agent_role"] or ("subagent" if row["agent"] else None)
-    return Actor(actor.client, actor.session, row["agent"] or None, role, row["surface"] or actor.surface,
-                 row["task_id"], row["turn_id"], call or row["tool_use_id"])
+    return Actor(actor.client, actor.session or row["session"], row["agent"] or None, role,
+                 row["surface"] or actor.surface, row["task_id"], row["turn_id"], call or row["tool_use_id"])
 
 
 def process_receipt(con, pid: int, created_ticks: int | None) -> dict:

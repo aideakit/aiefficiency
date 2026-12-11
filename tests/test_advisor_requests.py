@@ -5,6 +5,7 @@ repeated in three answers and never done; the advisor wrote its own script to co
 
 import json
 import re
+import sqlite3
 import time
 from pathlib import Path
 
@@ -15,10 +16,16 @@ GOOD = """Red check #{red} is the unstable test_copy0: the same test passed on t
 
 | Change | Evidence | Estimated gain | Coverage and assumptions | Decision owner | First measurement |
 |---|---|---|---|---|---|
-| **Rerun the failed IDs** before a full check | #{red} | 8 min | same coverage | lead | `run_checks --tests x` |
-| 8 workers and the slot | load 60% | 2 min | variation | owner | `aieff slot` |
+| [rerun-failed-first] **Rerun the failed IDs** before a full check | #{red} | 8 min | same coverage | lead | `run_checks --tests x` |
+| [eight-workers-slot] 8 workers and the slot | load 60% | 2 min | variation | owner | `aieff slot` |
 
 Not verified: variation between runs.
+
+PRIORITY: rerun-failed-first
+Action: Rerun the failed IDs on the same tree before a full check.
+Decider: lead
+Verify: `run_checks --tests <failed IDs>` before the full check
+Metric: failures:test_copy0
 """
 
 
@@ -120,8 +127,10 @@ def test_earlier_proposals_are_listed_in_the_next_task_with_their_status(tmp_pat
     _, red2, _, task2, _ = _request(tmp_path, n=2, fail=("test_copy2",), p=p)
     text = task2.read_text(encoding="utf-8")
     assert "Earlier proposals of this series" in text, text
-    assert re.search(r"\| 1 \| \d\d\.\d\d \d\d:\d\d \| Rerun the failed IDs before a full check \| done", text), text
-    assert re.search(r"\| 2 \| \d\d\.\d\d \d\d:\d\d \| 8 workers and the slot \| not done", text), text
+    # 1.9.7: the remedy id column; `done` is read as applied without evidence.
+    assert re.search(r"\| 1 \| rerun-failed-first \| \d\d\.\d\d \d\d:\d\d \| Rerun the failed IDs before a full check \| "
+                     r"applied \(without evidence\)", text), text
+    assert re.search(r"\| 2 \| eight-workers-slot \| \d\d\.\d\d \d\d:\d\d \| 8 workers and the slot \| not done", text), text
     assert "repeat, not done since" in text and "owner or the maintainer" in text, text
     # A repeated idea keeps its first time and number.
     speed_agent.record(case, answer=GOOD.format(red=red2))
@@ -168,3 +177,30 @@ def test_report_compare_lists_new_vanished_and_changed_tests_per_file(tmp_path, 
     role = (Path(__file__).parents[1] / "agents" / "AIEFFICIENCY_ADVISOR.md").read_text(encoding="utf-8")
     assert "aieff report --compare" in role and "aieff slot" in role, role
     assert "machine_load" in role and "lock.waited_s" in role, role
+
+
+def test_report_compare_recovers_missing_file_metadata_in_either_run():
+    from aiefficiency import run_compare
+
+    with sqlite3.connect(":memory:") as con:
+        con.row_factory = sqlite3.Row
+        con.execute("CREATE TABLE runs (id INTEGER)")
+        con.execute("INSERT INTO runs VALUES (1), (2)")
+        con.execute("CREATE TABLE tests (run_id INTEGER, test TEXT, outcome TEXT, seconds REAL, file TEXT)")
+        con.executemany("INSERT INTO tests VALUES (?, ?, 'pass', ?, ?)", [
+            (1, "suite.test_a.TestClass::test_slower", 2.0, "suite/test_a.py"),
+            (1, "suite.test_a.TestClass::test_flat", 3.0, "suite/test_a.py"),
+            (2, "suite.test_a.TestClass::test_slower", 6.0, ""),
+            (2, "suite.test_a.TestClass::test_flat", 3.0, ""),
+            (2, "suite.test_a.TestClass::test_added", 1.0, ""),
+            (2, "suite.test_new::test_added", 4.0, ""),
+        ])
+
+        for before, after, before_s, after_s, event in ((1, 2, 5.0, 10.0, "new"), (2, 1, 10.0, 5.0, "vanished")):
+            report = run_compare.build(con, before, after)
+            files = {f["file"]: f for f in report["files"]}
+            assert files.keys() == {"suite/test_a.py", "suite.test_new"}
+            group = files["suite/test_a.py"]
+            assert (group["before_s"], group["after_s"]) == (before_s, after_s)
+            assert [test["test"] for test in group[event]] == ["suite.test_a.TestClass::test_added"]
+            assert [test["test"] for test in group["changed"]] == ["suite.test_a.TestClass::test_slower"]

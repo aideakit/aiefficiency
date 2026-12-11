@@ -36,6 +36,11 @@ sys.exit(1 if mode == "red" else 0)
 
 def _run(main, target, isolated_state, mode):
     (main / "scripts" / "run_checks.py").write_text(RUNNER, encoding="utf-8")
+    # Since the built-in run_checks declaration a project without declarations knows this receipt's validity; the
+    # note is tested where it stays unknown (opted out here; also --changed, --python, other declarations).
+    for folder in (main, target):
+        with (folder / ".aiefficiency.toml").open("a", encoding="utf-8") as f:
+            f.write("default_inputs = false\n")  # the last table of the fixture's file is [checks]
     env = {**os.environ, "AIEFF_HOME": str(isolated_state.parent), "FAKE_RUNNER_MODE": mode}
     cmd = [sys.executable, "-I", "-B", str(ENTRY), "run", "--force", "--",
            "python", "scripts/run_checks.py", "--full", f"--root={target}"]

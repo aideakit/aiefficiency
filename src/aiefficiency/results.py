@@ -26,10 +26,12 @@ import stat
 import subprocess
 import sys
 import time
-import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
+from ._lazy import lazy_module, lazy_pattern
 from .redact import redact
+
+ET = lazy_module("xml.etree.ElementTree")  # about 4 ms; only reading a JUnit report needs it
 
 RECEIPT_FIELDS = {
     "tree": "tree", "branch": "branch", "clean": "clean", "dirty": "dirty_sha256",
@@ -42,12 +44,12 @@ MAX_JUNIT_BYTES = 64 * 1024 * 1024
 
 def _log_pattern(marker: str, ext: str) -> re.Pattern:
     path = rf"[^\r\n\"'<>|]+?\.{ext}"
-    return re.compile(rf"""(?:{marker})[ \t]*(?:"({path})"|'({path})'|({path})(?=$|[\s;,]))""", re.IGNORECASE)
+    return lazy_pattern(rf"""(?:{marker})[ \t]*(?:"({path})"|'({path})'|({path})(?=$|[\s;,]))""", re.IGNORECASE)
 
 
 _LOG_RECEIPT = _log_pattern(r"\breceipt[=:]", "json")
 _LOG_JUNIT = _log_pattern(r"generated xml file:|\bjunit[=:]", "xml")
-_CMD_JUNIT = re.compile(r"(?:^|\s)--junit-?xml[= ]([^\s\"']+\.xml)(?=$|\s)", re.IGNORECASE)
+_CMD_JUNIT = lazy_pattern(r"(?:^|\s)--junit-?xml[= ]([^\s\"']+\.xml)(?=$|\s)", re.IGNORECASE)
 
 
 def _git(cwd: str, *args: str, data: bytes | None = None, env=None, statuses=(0,)) -> bytes | None:
@@ -66,11 +68,11 @@ def _text(b: bytes | None) -> str:
 
 # --- message signature ------------------------------------------------------------------------------
 
-_SIG_ADDR = re.compile(r"0x[0-9a-fA-F]+")
-_SIG_HEX = re.compile(r"\b[0-9a-fA-F]{8,}\b")
-_SIG_QUOTED_PATH = re.compile(r"""(?P<quote>["'])(?:[A-Za-z]:)?[\\/][^"'\r\n]+(?P=quote)""")
-_SIG_PATH = re.compile(r"(?:[A-Za-z]:)?(?:[\\/][\w.\-~]+){2,}[\\/]?")
-_SIG_NUM = re.compile(r"\d+(?:\.\d+)?")
+_SIG_ADDR = lazy_pattern(r"0x[0-9a-fA-F]+")
+_SIG_HEX = lazy_pattern(r"\b[0-9a-fA-F]{8,}\b")
+_SIG_QUOTED_PATH = lazy_pattern(r"""(?P<quote>["'])(?:[A-Za-z]:)?[\\/][^"'\r\n]+(?P=quote)""")
+_SIG_PATH = lazy_pattern(r"(?:[A-Za-z]:)?(?:[\\/][\w.\-~]+){2,}[\\/]?")
+_SIG_NUM = lazy_pattern(r"\d+(?:\.\d+)?")
 
 
 # A failed assert that compares measured real time with a fixed bound (1.8.3). Under machine load such a test goes red
@@ -79,9 +81,9 @@ _SIG_NUM = re.compile(r"\d+(?:\.\d+)?")
 # of 1000 s or more; a fake clock starts near 0), or an order comparison with a fractional number and the real clock it
 # called (`where ... = <built-in function monotonic>()`). On that project's 955 recorded failures this flags the 5
 # real-time asserts and nothing else; a rule on test names (deadline, timeout) also flagged a fake-clock test, so there is none.
-_RT_DIFF = re.compile(r"\bassert\s+\(?\s*(\d+\.\d+)\s*-\s*\d+\.\d+\s*\)?\s*[<>]=?\s*\d+(?:\.\d+)?")
-_RT_ORDER = re.compile(r"\bassert\b[^\n]*?(?:\d+\.\d+\s*[<>]=?\s*\d|\d\s*[<>]=?\s*\d+\.\d+)")
-_RT_CLOCK = re.compile(r"\b(?:monotonic|perf_counter)(?:_ns)?\b|\btime\.time\b")
+_RT_DIFF = lazy_pattern(r"\bassert\s+\(?\s*(\d+\.\d+)\s*-\s*\d+\.\d+\s*\)?\s*[<>]=?\s*\d+(?:\.\d+)?")
+_RT_ORDER = lazy_pattern(r"\bassert\b[^\n]*?(?:\d+\.\d+\s*[<>]=?\s*\d|\d\s*[<>]=?\s*\d+\.\d+)")
+_RT_CLOCK = lazy_pattern(r"\b(?:monotonic|perf_counter)(?:_ns)?\b|\btime\.time\b")
 CLOCK_READING_MIN = 1000.0
 REALTIME_LISTED = 10
 

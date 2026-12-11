@@ -162,7 +162,7 @@ def test_codex_unknown_exit_is_recorded_without_hold(project):
 
 
 def test_repeat_output_shell_third_time_and_once(project):
-    """Release 1.8.9 (plan v3 R2): ordinary shell posts exit at the screen with no repeat-output advice."""
+    """Release 1.8.9: ordinary shell posts exit at the screen with no repeat-output advice."""
     a = Agent(project)
     for _ in range(4):
         out, act = a.run("git status", stdout="clean")[1]

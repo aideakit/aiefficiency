@@ -83,12 +83,13 @@ from __future__ import annotations
 import os
 import re
 
+from ._lazy import lazy_pattern
 from ._record import frozen_record
 
 PROJECT_CONFIG = ".aiefficiency.toml"
 
-_ENV_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
-_SENSITIVE_NAME = re.compile(
+_ENV_NAME = lazy_pattern(r"[A-Za-z_][A-Za-z0-9_]*")
+_SENSITIVE_NAME = lazy_pattern(
     r"(?:password|passwd|secret|token|credential|(?:api|private|access)[_-]?key|(?:^|[_-])(?:key|auth)(?:$|[_-]))",
     re.IGNORECASE,
 )

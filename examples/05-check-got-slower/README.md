@@ -12,7 +12,7 @@ The rules, from `src/aiefficiency/speed.py` and `config.py`:
 
 - the comparison needs at least 3 earlier passing runs of the declared full check (or `run_checks --full`) from the last 30 days, with per-test results (a JUnit report); it uses at most the 10 newest;
 - a run is a slowdown at `[speed] slowdown_factor` times the median or more (1.3 by default, allowed 1.05 to 10);
-- runs that started with at least `[speed] busy_load_pct` (50%) of the CPUs busy, as recorded in a project runner receipt, stay out of the median and are not called a slowdown;
+- runs on a busy machine stay out of the median and are not called a slowdown: at least `[speed] busy_load_pct` (50%) of the CPUs busy at the start, as recorded in a project runner receipt, or, without such a record, on average during the check from other work, as measured by `aieff run` (1.9.4);
 - the report covers checks of at least `[speed] minutes` (7 by default; any positive value is accepted). There is no fixed seven-minute floor for the report: the demo sets `minutes = 0.25` (15 s). The built-in 420-second floor only lets a declared full check of 7 minutes or more start the background report job when `minutes` is set higher.
 
 The per-test times come from the JUnit file the demo runner writes; it prints `generated xml file: reports\junit.xml`, and AIEFFICIENCY reads the path from the log.

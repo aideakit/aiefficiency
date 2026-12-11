@@ -384,6 +384,16 @@ def test_rule5_unknown_case_and_internal_error_fail_safe(git_project, monkeypatc
     assert screen.full_path_reason(ev_plain) == "unknown:RuntimeError"
 
 
+@pytest.mark.parametrize(("client", "event", "expected_action"), [
+    ("claude", "PreToolUse", "not-verification"), ("codex", "PostToolUse", "shell-post")])
+def test_screen_switch_sends_every_shell_event_to_the_full_path(git_project, tmp_path, client, event, expected_action):
+    """A mechanism on every command has a switch: AIEFF_SCREEN=0 restores the full path."""
+    env = {**_fresh_env(tmp_path), "AIEFF_SCREEN": "0"}
+    payload = _codex_payload(git_project, event, "ls -la") if client == "codex" else _claude_payload(git_project, event, "ls -la")
+    got = _fresh_hook(client, payload, env, ("aiefficiency.detectors",))
+    assert got["out"] is None and got["action"] == expected_action and got["loaded"] == ["aiefficiency.detectors"]
+
+
 # --- Posts: Codex wait-chain marker and speed job/notice ------------------------------------------------------------
 
 def test_codex_wait_chain_marker_opens_resets_and_expires(git_project, isolated_state):
@@ -442,7 +452,7 @@ def test_speed_pending_and_notice_route_post_to_full_path(git_project, isolated_
     assert screen.full_path_reason(ev_sub) is None  # notices go to main agent only
 
 
-# --- Sampled early exits (plan 1.3) & report/session/signals isolation ----------------------------------------------
+# --- Sampled early exits & report/session/signals isolation ----------------------------------------------
 
 def test_sampled_early_exits_reported_separately_and_excluded_from_session_and_loops(git_project, monkeypatch):
     monkeypatch.setenv("AIEFF_SAMPLE_EVERY", "1")

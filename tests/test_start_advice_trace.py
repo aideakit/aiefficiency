@@ -66,6 +66,28 @@ def test_hook_before_aieff_run_records_its_stale_advice_without_a_run_yet(tmp_pa
     assert report.build(1)["start_advice"]["run_unlinked"] == 1, "the receipt is started later by aieff run"
 
 
+def test_hook_before_a_short_aieff_run_takes_no_snapshot(tmp_path, monkeypatch):
+    """The stale advice is for long checks only; the snapshot it needs cost 0.5 s of the hook in a large project
+    (15 advices in 2 059 calls), and `aieff run` takes its own snapshot right after."""
+    from test_checkrun import PY
+
+    from aiefficiency import fingerprint
+
+    p = repo(tmp_path)
+    commit(p, "other.py", "Y = 7\n")
+    commit(p, "other.py", "Y = 8\n")
+    calls = []
+    real = fingerprint.compute
+    monkeypatch.setattr(fingerprint, "compute", lambda *a, **k: calls.append(a) or real(*a, **k))
+    out, action = Agent(p).pre(f'& "{PY}" -I -B C:\\Tools\\AIEFFICIENCY\\runtime\\aieff.py run -- uv run pytest -q')
+    assert (out, action, calls) == (None, "aieff-run", []), "no history: not a long check"
+    con = store.connect()
+    _long_history(con, paths.project_id(str(p)), "uv run pytest")
+    con.close()
+    out, action = Agent(p).pre(f'& "{PY}" -I -B C:\\Tools\\AIEFFICIENCY\\runtime\\aieff.py run -- uv run pytest -q')
+    assert action == "aieff-run-stale" and "may be outdated" in context(out) and len(calls) == 1
+
+
 def test_last_comparable_line_leaves_a_signal_with_its_receipt(check_worktree):  # noqa: F811
     main, target, _ = check_worktree
     folder = main / "Artifacts" / "receipts"

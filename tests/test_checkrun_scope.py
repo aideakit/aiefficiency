@@ -36,7 +36,7 @@ def test_run_checks_from_main_checkout_uses_nested_worktree(git_project, tmp_pat
     assert Path(receipt["cwd"]) == git_project
     assert f"launched in {git_project}" in receipt["tail"]
     assert receipt["project_state_at_start"].startswith("git "), receipt
-    assert receipt["validity"]["state"] == "unknown"
+    assert receipt["validity"]["state"] == "holds", receipt["validity"]  # the built-in run_checks declaration
 
 
 @pytest.mark.parametrize("module", [False, True])

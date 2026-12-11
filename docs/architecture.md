@@ -18,7 +18,7 @@ AIEFFICIENCY is one Python package (`src/aiefficiency`, standard library only) u
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="diagrams/architecture-dark.svg">
-  <img alt="Claude Code and Codex send hook events (PreToolUse, PostToolUse, PostToolUseFailure, SessionStart, PreCompact, SubagentStart) and agents call the aieff CLI. Both run the deployed runtime: checkrun and verdict for receipts, classify and fingerprint for the input snapshot, signals and detectors for the card, lessons and repeats, machine_slot for heavy checks and speed for reports and advisor requests, all over one local SQLite state. The lead agent starts the read-only Advisor and the Maintainer; hooks never start agents." src="diagrams/architecture-light.svg" width="900">
+  <img alt="Claude Code and Codex send hook events (PreToolUse, PostToolUse, PostToolUseFailure, SessionStart, PreCompact, SubagentStart) and agents call the aieff CLI. Both run the deployed runtime: checkrun and verdict for receipts, classify and fingerprint for the input snapshot, signals and detectors for the card, lessons and repeats, machine_slot for heavy checks, and speed and tasks for reports, advisor requests and priority tasks, all over local state: one SQLite database plus caches of snapshots and receipts. An ordinary shell command leaves at a text screen, before Git, the database or Python's json module load (re loads only for a command that changes folders). The lead agent starts the read-only Advisor and the Maintainer; hooks never start agents." src="diagrams/architecture-light.svg" width="900">
 </picture>
 
 | Part | Role |
@@ -26,42 +26,42 @@ AIEFFICIENCY is one Python package (`src/aiefficiency`, standard library only) u
 | Hook launcher `runtime/aieff_hook.py` | The only path written into client settings. It reads `runtime/current`, puts the active release on `sys.path` and runs it. Its text never changes, so Codex approvals survive updates. |
 | CLI launchers `runtime/aieff.py`, `aieff.exe`, `aieff.cmd`, `aieff` | The same for the command line, in forms that work in PowerShell, cmd and Git Bash. `aieff.exe` passes the original command line through unchanged ([Windows launchers](usage.md#windows-launchers)). |
 | Releases `runtime/releases/<version>-<time>-<hash>/` | Copies of the package published by `deploy`. `runtime/current` names the active and the previous release with the state folder each one uses; `rollback` swaps them. A release with a newer database schema gets its own copy of the state, so the previous release can still run on the old one. |
-| State `state/` | `aieff.sqlite3` (WAL mode, short busy timeout), check logs, project lessons, backups, error logs, and `update-state.json`, the shared cache of the release check. |
+| State `state/` | `aieff.sqlite3` (WAL mode, short busy timeout), check logs, project lessons, backups, error logs, `update-state.json` (the shared cache of the release check), `speed/` (speed reports, advisor cases and the repositories' priority tasks) and `cache/` (private copies of Git indexes, file contents read for snapshots and parsed project receipts; an entry is used only while the source's size and times match, and a damaged cache file costs only a fresh read). |
 | Global lessons `knowledge/lessons.jsonl` | Lessons confirmed for all projects. |
 | Managed rules block `rules/agent_rules_block.md` | Written into `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` by `install`. |
 
-The database records only what AIEFFICIENCY itself observes: verification runs and receipts (`runs`), signals, repeat streaks, per-context counters, per-test results (`tests`, `run_meta`), hook and CLI timings (`measurements`; the older `perf` table is still read but no longer written) and, since schema 10 (1.8.9), one row per heavy `aieff run` that decided about the machine slot (`slot_runs`: arrival, start, wait, lane, outcome or bypass reason). Rows older than the retention period (30 days) are removed by a cleanup that runs at most once a day from `SessionStart`, or by `aieff gc`. Per-test rows of passing tests are kept for 2 days (7 days for slow ones); failures and skips for 30 days; all rows of a test that ever failed are kept.
+The database records only what AIEFFICIENCY itself observes: verification runs and receipts (`runs`), signals, repeat streaks, per-context counters, per-test results (`tests`, `run_meta`), hook and CLI timings (`measurements`; the older `perf` table is still read but no longer written) and, since schema 10 (1.8.9), one row per heavy `aieff run` that decided about the machine slot (`slot_runs`: arrival, start, wait, lane, outcome or bypass reason) and, since schema 11 (1.9.4), the machine load of each `aieff run` (`machine_busy_cores`, `own_cpu_s`, `logical_cpus`). Rows older than the retention period (30 days) are removed by a cleanup that runs at most once a day from `SessionStart`, or by `aieff gc`. Per-test rows of passing tests are kept for 2 days (7 days for slow ones); failures and skips for 30 days; all rows of a test that ever failed are kept.
 
 ## What happens on a shell command
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="diagrams/smart-verification-dark.svg">
-  <img alt="Decision flow for a check command: if it is not a check, it runs as usual. If an equal check is running, aieff run waits for it (a shell command runs, or is held with [gate] hold = true). If a passing receipt with the same command, folder, inputs and environment still holds, is fresh and took at least 15 seconds, aieff run returns it and the hook gives advice about it; only with [gate] hold = true is the first repeat held. Otherwise the check runs and a receipt is recorded; files changing during the run make the receipt name them and it is never reused. Use --force for external state." src="diagrams/smart-verification-light.svg" width="900">
+  <img alt="An agent runs a command. A test, build or lint gets a snapshot of its inputs: Git file IDs, declared files and the environment. If it passed before on these inputs, ran 15 s or longer and is at most 6 hours old, aieff run returns the receipt and a plain command gets advice and then runs (held only when a project sets [gate] hold = true); --force runs it again, for example for external state. If the same check is running, aieff run waits for its receipt. Otherwise the check runs and records a receipt: not reusable if its inputs changed during the run, otherwise valid until they change." src="diagrams/smart-verification-light.svg" width="900">
 </picture>
 
-0. **Screen the text** (`screen.py`, since 1.8.9). A two-stage text screen decides whether a shell event needs the full path. Stage 1 looks for words and word pairs of checks and hook triggers; stage 2 refines those hits with the exact command rules. An ordinary command leaves the hook here, without opening the database or Git; anything the screen cannot read takes the full path. One ordinary call in 50 is timed and recorded.
+0. **Screen the text** (`screen.py`, since 1.8.9). A two-stage text screen decides whether a shell event needs the full path. Stage 1 looks for words and word pairs of checks and hook triggers; stage 2 refines those hits with the exact command rules. An ordinary command leaves the hook here, without opening the database or Git; anything the screen cannot read takes the full path. One ordinary call in 50 is timed and recorded. Since 1.9.9 this path loads neither `json` nor `re`: the event is read by `_fastjson.py` (Python's built-in JSON scanner) and small hand-written readers in `events.py`, each tested against the expression it replaced, and the folder-move rules run only when the command contains a move verb or a `-C`, `--cwd`, `--directory` option. `AIEFF_SCREEN=0` turns the screen off.
 1. **Normalise the event** (`events.py`). Claude Code and Codex payloads become one `Event`: client, session, agent, tool kind (shell, wait, read, edit), phase (pre, post, post-failure, session start, compaction, subagent start), command, working folder, output. For Codex, the environment that Codex imposes on every shell command is applied while the event is processed, so the receipt describes the environment the command really ran in.
 2. **Classify the command** (`classify.py`). Is it a verification command? The key drops output windows (`| tail -n N`, `| Select-Object -Last N`, `2>&1`) in their own shell, verbosity flags and known output-only options, and keeps everything else. A check mixed with other steps, a redirected check and a command with `cd` in the middle are not keyed.
-3. **Find the scope** (`roots.py`, `fingerprint.py`). The project root, then a bounded snapshot: with git, HEAD plus the changed, untracked and relevant ignored files (sizes, times and blob ids, so an unchanged file is not read); without git, a folder walk of at most 20,000 files and 1.5 s. The environment signature covers the program, its virtual environment or `node_modules`, sources linked from outside the project and the variables that runner reads.
+3. **Find the scope** (`roots.py`, `fingerprint.py`). The project root, then a bounded snapshot: with git, HEAD plus the changed, untracked and relevant ignored files (sizes, times and blob ids, so an unchanged file is not read); without git, a folder walk of at most 20,000 files and 1.5 s. Since 1.9.8 Git runs on a private copy of the project's index in `state/cache/index/` (the project's own index is only read), so a fresh worktree is not re-read file by file on every snapshot; file contents that had to be read are cached in `state/cache/content/` by path, size, times and blob id (1.9.2). A nested repository inside an agent folder of the project (`.worktrees`, `.claude`, `.codex`, `.agents`, `.cursor`, `.vscode`, `.playwright-mcp`) is not an input. The environment signature covers the program, its virtual environment or `node_modules`, sources linked from outside the project and the variables that runner reads.
 4. **Decide** (`detectors.py`). Advise, hold (a repeated check only with `[gate] hold = true`; a Python call waiting on an empty standard input always, once) or stay silent. Advice is `additionalContext`; a hold is a `PreToolUse` denial whose reason the model reads.
 5. **Record** (`detectors.py`, `verdict.py`, `results.py`, `signals.py`). After the command: the outcome (only when proven), the snapshot before and after, the output tail and a masked log; per-test results from JUnit or the project's runner receipt; signals for long checks.
 
-`aieff run` (`checkrun.py`) follows the same rules but writes the receipt itself, without a client event: it starts the command in a Windows Job Object with kill-on-close, writes a masked log, judges the outcome, compares the snapshot before and after, and stores the receipt. That is why background checks and checks started from either client are visible to every agent.
+`aieff run` (`checkrun.py`) follows the same rules but writes the receipt itself, without a client event: it starts the command in a Windows Job Object with kill-on-close, writes a masked log, judges the outcome, compares the snapshot before and after, records the machine load at the start and the end (Windows), and stores the receipt. That is why background checks and checks started from either client are visible to every agent.
 
 ## Heavy checks: the machine slot
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="diagrams/machine-scheduling-dark.svg">
-  <img alt="A check run through aieff run is heavy when it is a declared full check, pytest with two or more xdist workers, or --heavy. A light full check (median under 60 s from three or more passing runs, no xdist) skips the slot. Heavy checks take the one slot per machine or wait in a queue ordered by mode, then arrival; a request waiting over 20 minutes is served before later ones. One short check (up to 2 minutes) may run in the side lane beside a holder expected to run 30 minutes or more. aieff slot shows the holder and the queue." src="diagrams/machine-scheduling-light.svg" width="900">
+  <img alt="The machine slot. aieff run sends a heavy check (a declared full check, pytest with 2 or more workers, or --heavy) to the slot, unless it is a full check with a median under 60 seconds, which runs at once like a light check; hooks never wait for the slot. The slot holds one heavy check per machine; the others wait in a queue, full checks first and then by arrival, and a wait over 20 minutes goes first. A check of up to 2 minutes may run beside a holder expected to take 30 minutes or more; a --heavy measurement runs alone. aieff slot shows the holder, its activity and the queue, and warns after 10 minutes without progress." src="diagrams/machine-scheduling-light.svg" width="900">
 </picture>
 
-The slot is an OS-held lock on one byte of a lock file in the system temporary folder, plus one OS-held ticket file per waiter. A crashed or killed holder releases it with its process, so the slot is never left taken. Only `aieff run` waits for it; hooks never wait. External runners can join through the same files (the contract is at the top of [machine_slot.py](../src/aiefficiency/machine_slot.py)).
+The slot is an OS-held lock on one byte of a lock file in the system temporary folder, plus one OS-held ticket file per waiter. A crashed or killed holder releases it with its process, so the slot is never left taken. Only `aieff run` waits for it; hooks never wait. A `--heavy` measurement also takes `<lock>.side`, so no side check starts beside it. The holder started by `aieff run` rewrites `<lock>.beat` every 30 seconds with its CPU time and the time its log last grew, which `aieff slot` turns into the holder's activity and the no-progress warning. External runners can join through the same files; extra JSON fields are ignored by older readers (the contract is at the top of [machine_slot.py](../src/aiefficiency/machine_slot.py)).
 
 ## Specialised agents
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="diagrams/advisor-workflow-dark.svg">
-  <img alt="After a long check the speed report is refreshed. On a new unexpected failure or a slowdown of 1.3 times the median, within the rate limits, AIEFFICIENCY writes a task file and shows the lead one request line. The lead starts a fresh read-only advisor of its own client, which reads receipts and reports and returns ranked proposals. The lead records the answer with aieff advisor-record and later marks proposals done, measured or not done; gate changes go to the owner." src="diagrams/advisor-workflow-light.svg" width="900">
+  <img alt="After a long check of 7 minutes or more, pass or fail, the speed report covers the session's long checks of the last 24 hours. On a new red check or a slowdown, the lead gets one advisor request line, at most two a day; a check marked expected-red is skipped. The lead starts a read-only advisor, which ranks remedies and names one in a PRIORITY block. aieff advisor-record turns it into a priority task, shown to the lead until it is resolved. When it is the lead's call, the lead applies it and resolves it with evidence, two receipts or a commit, and AIEFFICIENCY writes a verdict: helped, not visible, worse or insufficient data, which the next advisor request lists. Gate, slot, rule or tool changes are the owner's call." src="diagrams/advisor-workflow-light.svg" width="900">
 </picture>
 
 <picture>
@@ -76,23 +76,25 @@ Hooks never start a model. The lead agent starts the Advisor or the Maintainer a
 | Module | Purpose |
 |---|---|
 | `hook.py` | Hook entry point for both clients; fail-open, 6 s deadline, import-light hot path. |
-| `_record.py`, `_lazy.py` | Keep the hot path import-light: a frozen record class without `dataclasses`, and a module name that is imported on first use. |
+| `_record.py`, `_lazy.py` | Keep the hot path import-light: a frozen record class without `dataclasses`, a module name that is imported on first use, and regular expressions compiled on first use (`lazy_pattern`). |
+| `_fastjson.py` | Reads a hook event's JSON object with Python's built-in scanner, without importing `json` or `re`; any other text goes to `json.loads`, so results and errors stay the same. |
 | `screen.py` | The two-stage text screen that lets ordinary shell commands leave the hook without the database or Git. |
 | `stdin_python.py` | Recognises a Python call that would wait until the tool's timeout for a program on an empty standard input on Windows. |
 | `events.py` | Normalises Claude Code and Codex hook payloads into one `Event`. |
 | `classify.py` | Recognises verification commands and builds their keys. |
 | `detectors.py` | Per event: add advice, hold a repeat (with `[gate] hold = true`), or stay silent. |
-| `fingerprint.py` | Bounded snapshots of the working tree and the environment signature of a check. |
+| `fingerprint.py` | Bounded snapshots of the working tree, on a private copy of the Git index and with a cache of file contents, and the environment signature of a check. |
 | `roots.py` | Finds the project root of a working folder. |
 | `config.py` | Reads `.aiefficiency.toml`. |
 | `verdict.py` | Decides the outcome of a run: pass only when proven. |
 | `checkrun.py` | Receipts: `aieff run`, `result`, `wait`, `cancel`. |
 | `procwin.py` | Process helpers: liveness with PID-reuse protection, waiting on a process, kill-on-close jobs (Windows via ctypes on kernel32; process groups elsewhere). |
 | `results.py` | Reads per-test results (JUnit, the project's runner receipt) once a check ends. |
-| `project_receipts.py` | Reads finished receipts of an external project runner (`scripts/run_checks.py` format) for reports. |
-| `machine_slot.py` | Coordinates participating heavy checks through an OS-backed lock and a queue: light full-check bypass, side lane, queue aging. |
-| `speed.py`, `speed_agent.py` | Build long-check speed reports and request the read-only Advisor from the lead; record its answers and the status of its proposals. |
-| `run_compare.py` | `aieff report --compare`: per-test differences between two checks. |
+| `project_receipts.py` | Reads finished receipts of an external project runner (`scripts/run_checks.py` format) for reports, with a cache of parsed receipts. |
+| `machine_slot.py` | Coordinates participating heavy checks through an OS-backed lock and a queue: light full-check bypass, side lane, queue aging, measurements that hold the machine alone, the holder's activity record. |
+| `speed.py`, `speed_agent.py` | Build long-check speed reports and request the read-only Advisor from the lead; record its answers, the status of its proposals and its PRIORITY block. |
+| `tasks.py` | Priority tasks of a repository: storage, take and resolve, expiry, verdicts, the task line and `OPEN_TASKS.md`. |
+| `run_compare.py` | `aieff report --compare`: per-test or per-step differences between two checks and the verdict; a test's failures before and after a change. |
 | `sleep_hint.py` | The reminder about long foreground `sleep` calls. |
 | `losses.py` | Reads existing local transcripts and receipts to measure waits and surface possible losses. |
 | `backup.py` | Takes local SQLite and project lesson backups. |
@@ -101,7 +103,7 @@ Hooks never start a model. The lead agent starts the Advisor or the Maintainer a
 | `execution_advice.py` | The preflight part of `aieff plan`: running checks with the same inputs, overlaps with linked worktrees. |
 | `delegation_advice.py` | Before a Claude Code subagent starts: tells the lead about a receipt for a check named in the brief. |
 | `startup.py` | The session-start and post-compaction card. |
-| `project_rules.py` | `aieff rules check\|connect`: one source of project rules for both clients. |
+| `project_rules.py` | `aieff rules check\|connect [--tasks]`: one source of project rules for both clients, and the priority-tasks block in `AGENTS.md`. |
 | `lessons.py` | Lessons: append-only JSONL, project and global scope. |
 | `messages.py` | The short texts agents see. |
 | `redact.py` | Masks common secret forms before command text or output is stored. |

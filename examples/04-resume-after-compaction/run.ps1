@@ -17,7 +17,7 @@ try {
     $bg = aieff run --background '--' $Python load_test.py nightly 40
     $bg | Select-Object -First 1 | Write-Host
     $idLoad = [regex]::Match(($bg -join "`n"), 'check #(\d+) started').Groups[1].Value
-    aieff run '--' $Python run_tests.py | Select-Object -First 7 | Write-Host
+    aieff run '--' $Python run_tests.py | Select-Object -First 8 | Write-Host
 
     Write-Step 'The context fills up and Claude Code compacts it: first the PreCompact hook ...'
     $payload = [ordered]@{ session_id = 'agent-A'; transcript_path = (Join-Path $DemoRoot 'transcript.jsonl'); cwd = $Project

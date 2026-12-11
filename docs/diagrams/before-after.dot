@@ -1,30 +1,31 @@
 // Illustrative comparison: the same three situations without and with AIEFFICIENCY. No measured numbers.
+// card= and tone= are shorthands expanded by render.py.
 digraph "Without and with AIEFFICIENCY" {
-  graph [rankdir=LR, bgcolor="transparent", fontname="Segoe UI", fontsize=15, fontcolor="@TEXT@", pad=0.25,
-         nodesep=0.3, ranksep=0.6, newrank=true];
-  node  [shape=box, style="rounded,filled", fontname="Segoe UI", fontsize=14, fontcolor="@TEXT@", color="@EDGE@",
-         fillcolor="@FILL@", penwidth=1.4, margin="0.20,0.10", width=2.9];
-  edge  [color="@EDGE@", fontname="Segoe UI", fontsize=13, fontcolor="@TEXT@", penwidth=1.3, arrowsize=0.8];
+  graph [rankdir=LR, bgcolor="transparent", fontname="Segoe UI", fontsize=14, fontcolor="@MUTED@", pad=0.3,
+         nodesep=0.3, ranksep=0.55, newrank=true];
+  node  [shape=box, style="rounded,filled", fontname="Segoe UI", fontsize=13, fontcolor="@TEXT@",
+         color="@NLINE@", fillcolor="@NFILL@", penwidth=1.2, margin="0.22,0.10", width=2.8];
+  edge  [color="@EDGE@", penwidth=1.1, arrowsize=0.6];
 
   subgraph cluster_with {
-    label="With AIEFFICIENCY"; labeljust=l; style="rounded,dashed"; color="@BLUE@"; margin=14;
-    a1 [label="Agent A runs the full suite\nwith aieff run, receipt recorded", color="@BLUE@", penwidth=2];
-    a2 [label="Agent B asks aieff run\ngets the receipt, no second run", color="@GREEN@", penwidth=2];
-    a3 [label="Two agents request\nheavy suites"];
-    a4 [label="They queue for the machine slot\nand run one after another", color="@ORANGE@", penwidth=2];
-    a5 [label="One test fails"];
-    a6 [label="Only the failed tests\nare rerun first", color="@GREEN@", penwidth=2];
+    label=<<b>With AIEFFICIENCY</b>>; labeljust=l; style="rounded,filled"; fillcolor="@NFILL@"; color="@NFILL@"; margin=16;
+    a1 [card="Agent A: aieff run|full suite, receipt recorded", tone=B];
+    a2 [card="Agent B gets the receipt|no second run", tone=G];
+    a3 [card="Two agents start|heavy suites", tone=N];
+    a4 [card="One slot, a queue|they run one after another", tone=A];
+    a5 [card="One test fails", tone=N];
+    a6 [card="Failed tests rerun first|then the full suite", tone=G];
     a1 -> a2; a3 -> a4; a5 -> a6;
   }
 
   subgraph cluster_without {
-    label="Without AIEFFICIENCY"; labeljust=l; style="rounded,dashed"; color="@EDGE@"; margin=14;
-    w1 [label="Agent A runs\nthe full suite"];
-    w2 [label="Agent B runs the same suite\non the same files again", color="@RED@", penwidth=2];
-    w3 [label="Two agents start\nheavy suites together"];
-    w4 [label="Both compete for the CPU\nand slow each other down", color="@ORANGE@", penwidth=2];
-    w5 [label="One test fails"];
-    w6 [label="The whole suite\nis rerun", color="@RED@", penwidth=2];
+    label=<<b>Without AIEFFICIENCY</b>>; labeljust=l; style="rounded,filled"; fillcolor="@NFILL@"; color="@NFILL@"; margin=16;
+    w1 [card="Agent A runs|the full suite", tone=N];
+    w2 [card="Agent B runs it again|same suite, same files", tone=R];
+    w3 [card="Two agents start|heavy suites", tone=N];
+    w4 [card="They fight for the CPU|and slow each other down", tone=A];
+    w5 [card="One test fails", tone=N];
+    w6 [card="The whole suite|is rerun", tone=R];
     w1 -> w2; w3 -> w4; w5 -> w6;
   }
 

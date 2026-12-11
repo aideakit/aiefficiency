@@ -31,3 +31,40 @@ class _LazyModule:
 
 def lazy_module(name: str) -> _LazyModule:
     return _LazyModule(name)
+
+
+class _LazyPattern:
+    """A module-level regular expression compiled on its first use (1.9.8, hook cost).
+
+    A hook process imported about 130 patterns (classify, detectors, verdict, redact, ...) and compiled every one of
+    them, about 35 ms of a 50 ms call, although a call touches a handful. The first use of any attribute compiles the
+    pattern once per process and copies the bound methods of the compiled pattern into this object's own dict, so every
+    later PAT.search(...) is the compiled pattern's own method. 'pattern' is known without compiling (an f-string that
+    builds a larger pattern from it does not force a compile). Not for a pattern that is handed as the object to
+    re.sub(PAT, ...), compared with 'is' against a match's .re, or checked with isinstance(x, re.Pattern): those keep
+    re.compile.
+    """
+
+    def __init__(self, pattern: str, flags: int = 0):
+        self.pattern = pattern
+        self._flags = flags
+
+    def __getattr__(self, name):  # called only while 'name' is not in the instance dict
+        if name[:1] == "_":  # dunder or private probes (copy, pickle, hasattr) must not compile or recurse
+            raise AttributeError(name)
+        import re
+
+        compiled = re.compile(self.pattern, self._flags)
+        self.__dict__.update(
+            search=compiled.search, match=compiled.match, fullmatch=compiled.fullmatch, finditer=compiled.finditer,
+            findall=compiled.findall, sub=compiled.sub, subn=compiled.subn, split=compiled.split,
+            flags=compiled.flags, groups=compiled.groups, groupindex=compiled.groupindex,
+        )
+        return getattr(compiled, name)
+
+    def __repr__(self):
+        return f"lazy_pattern({self.pattern!r}, {self._flags})"
+
+
+def lazy_pattern(pattern: str, flags: int = 0) -> _LazyPattern:
+    return _LazyPattern(pattern, flags)

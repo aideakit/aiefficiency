@@ -5,11 +5,11 @@ Six short scenarios you can run on your own machine. Each one builds a throwaway
 | Example | Problem | What AIEFFICIENCY does | Run time |
 |---|---|---|---|
 | [01-shared-receipt](01-shared-receipt/) | Two or three agents want the same 20-second test suite. | The second agent waits for the run already going; the third gets its receipt instead of a rerun. One run serves all three. | ~25 s |
-| [02-heavy-checks-queue](02-heavy-checks-queue/) | Several agents start heavy checks at once and slow each other down. | One check holds the machine slot, the others read `QUEUED`; `aieff slot` shows holder and queue; a short check runs on the side lane beside the long holder. | ~1.5 min |
+| [02-heavy-checks-queue](02-heavy-checks-queue/) | Several agents start heavy checks at once and slow each other down. | One check holds the machine slot, the others read `QUEUED`; `aieff slot` shows holder and queue; a short `--heavy` check queues too, because a measurement holds the machine alone. | ~2 min |
 | [03-code-changed-during-check](03-code-changed-during-check/) | A file is edited while the check runs, so its result describes no single state. | The receipt names the changed file while the check still runs, says it does not describe one state, and is never reused. | ~45 s |
 | [04-resume-after-compaction](04-resume-after-compaction/) | The agent's context is compacted and it no longer knows what it ran. | The `SessionStart` hook (source `compact`) lists the checks that still hold and the ones running now; `aieff context --continuation` prints the same pointers for a handoff. | ~45 s |
 | [05-check-got-slower](05-check-got-slower/) | The full check suddenly takes much longer than usual. | `aieff report --speed --run <id>` names the slowdown as a ratio to the median of the earlier passing runs. | ~50 s |
-| [06-advisor-finds-a-loss](06-advisor-finds-a-loss/) | A long check fails and nobody looks at what it cost. | The lead agent gets a request line and a task file for a read-only advisor; the advisor's answer is recorded with `aieff advisor-record` and appears in the speed report. No model is called in the demo. | ~30 s |
+| [06-advisor-finds-a-loss](06-advisor-finds-a-loss/) | A long check fails and nobody looks at what it cost. | The lead agent gets a request line and a task file for a read-only advisor; the advisor's answer is recorded with `aieff advisor-record`, appears in the speed report, and its `PRIORITY` remedy becomes a repository task. No model is called in the demo. | ~30 s |
 
 Run times are from one run on a desktop PC; most of each run is the demo tests sleeping.
 
@@ -48,6 +48,6 @@ The shared setup is in [demo-common.ps1](demo-common.ps1); the demo project the 
 
 ## About the captured output
 
-`expected-output.txt` files come from one demo run. They are anonymised: the demo folder reads `<demo>`, the checkout `<aieff>`, clock times `<time>`, process IDs `<pid>`, and hashes derived from local paths `<project-id>` or `<case>`. Receipt numbers, durations and Git hashes are kept (the demo commits use a fixed author and date; a checkout with other line endings still gets other hashes). Your run will differ in times, paths, possibly Git hashes, and a few tenths of a second.
+`expected-output.txt` files come from one demo run. They are anonymised: the demo folder reads `<demo>`, the checkout `<aieff>`, clock times `<time>`, process IDs `<pid>`, and hashes derived from local paths `<project-id>` or `<case>`. Receipt numbers, durations and Git hashes are kept (the demo commits use a fixed author and date; a checkout with other line endings still gets other hashes). Your run will differ in times, paths, possibly Git hashes, the `machine load` figures, and a few tenths of a second.
 
 Advice lines name the command as plain `aieff`: these demos do not install, so there is no runtime launcher; the same command is `python -I -B bin\aieff.py`. An installed AIEFFICIENCY names `<AIEFF_HOME>\runtime\aieff.cmd` instead.

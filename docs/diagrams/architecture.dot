@@ -1,50 +1,52 @@
 // AIEFFICIENCY architecture: clients, hook entry points, CLI, core modules, local state, specialised agents.
+// card= and tone= are shorthands expanded by render.py.
 digraph "AIEFFICIENCY architecture" {
-  graph [rankdir=TB, bgcolor="transparent", fontname="Segoe UI", fontsize=14, fontcolor="@TEXT@", pad=0.25,
-         nodesep=0.35, ranksep=0.6, newrank=true];
-  node  [shape=box, style="rounded,filled", fontname="Segoe UI", fontsize=14, fontcolor="@TEXT@", color="@EDGE@",
-         fillcolor="@FILL@", penwidth=1.4, margin="0.18,0.08"];
-  edge  [color="@EDGE@", fontname="Segoe UI", fontsize=13, fontcolor="@TEXT@", penwidth=1.3, arrowsize=0.8];
+  graph [rankdir=TB, bgcolor="transparent", fontname="Segoe UI", fontsize=12, fontcolor="@MUTED@", pad=0.3,
+         nodesep=0.35, ranksep=0.55, newrank=true, compound=true];
+  node  [shape=box, style="rounded,filled", fontname="Segoe UI", fontsize=13, fontcolor="@TEXT@",
+         color="@NLINE@", fillcolor="@NFILL@", penwidth=1.2, margin="0.20,0.10"];
+  edge  [color="@EDGE@", fontname="Segoe UI", fontsize=11, fontcolor="@MUTED@", penwidth=1.1, arrowsize=0.6];
 
-  agent [label="AI agent: Claude Code or Codex\nthe lead and its subagents"];
+  agent [card="AI agent|Claude Code or Codex: the lead and its subagents", tone=V];
 
   subgraph cluster_agents {
-    label="Specialised agents"; labeljust=l; style="rounded,dashed"; color="@EDGE@"; margin=12;
-    advisor    [label="Advisor\nread-only"];
-    maintainer [label="Maintainer\nfixes AIEFFICIENCY cases"];
+    label="Specialised agents, started by the lead"; labeljust=l; style="rounded,filled"; fillcolor="@NFILL@";
+    color="@NFILL@"; margin=14;
+    advisor    [card="Advisor|read-only", tone=V];
+    maintainer [card="Maintainer|fixes AIEFFICIENCY cases", tone=V];
   }
 
   subgraph cluster_runtime {
-    label="Deployed runtime (Python standard library)"; labeljust=r; labelloc=b; style="rounded,dashed"; color="@BLUE@"; margin=14;
-    cli     [label="aieff CLI\nrun · result · wait · slot · report · update", color="@BLUE@", penwidth=2];
-    h_pre   [label="PreToolUse\nshell command, agent launch¹", color="@BLUE@", penwidth=2];
-    h_post  [label="PostToolUse\nPostToolUseFailure¹", color="@BLUE@", penwidth=2];
-    h_start [label="SessionStart · PreCompact\nSubagentStart¹", color="@BLUE@", penwidth=2];
-    receipts[label="checkrun + verdict\nreceipts and outcomes", color="@BLUE@", penwidth=2];
-    detect  [label="classify + fingerprint\nis it a check, input snapshot", color="@BLUE@", penwidth=2];
-    signals [label="signals + detectors\ncard, lessons, repeats", color="@BLUE@", penwidth=2];
-    slot    [label="machine_slot\none heavy check per machine", color="@BLUE@", penwidth=2];
-    speed   [label="speed\nreport, advisor request", color="@BLUE@", penwidth=2];
-    db      [label="Local SQLite state\nreceipts, signals, test results", shape=cylinder, style=filled, color="@BLUE@", penwidth=2];
+    label="Deployed runtime, Python standard library only"; labeljust=l; labelloc=b; style="rounded,filled";
+    fillcolor="@NFILL@"; color="@NFILL@"; margin=16;
+    cli      [card="aieff CLI|run · result · wait · slot · report · tasks", tone=B];
+    h_pre    [card="PreToolUse|shell command, agent launch¹", tone=B];
+    h_post   [card="PostToolUse|and PostToolUseFailure¹", tone=B];
+    h_start  [card="SessionStart · PreCompact|and SubagentStart¹", tone=B];
+    receipts [card="checkrun + verdict|receipts and outcomes", tone=B];
+    detect   [card="classify + fingerprint|is it a check? input snapshot", tone=B];
+    signals  [card="signals + detectors|card, lessons, repeats", tone=B];
+    slot     [card="machine_slot|one heavy check per machine", tone=B];
+    speed    [card="speed + tasks|report, advisor request, priority task", tone=B];
+    db       [card="Local state|SQLite, snapshot and receipt caches", tone=B, shape=cylinder, style=filled];
   }
 
-  note [label="¹ Claude Code only. Codex hooks: PreToolUse, PostToolUse, SessionStart, PreCompact.\nShell hooks pass a text screen first: an ordinary command leaves before Git or the database is opened (1 call in 50 is timed).\nHooks never start agents: the lead starts the advisor and the maintainer.",
-        shape=plaintext, style="", fontsize=13];
+  note [label=<<font point-size="11" color="@MUTED@">¹ Claude Code only; Codex has PreToolUse, PostToolUse, SessionStart and PreCompact.<br/>An ordinary shell command leaves at a text screen, before Git, the database or Python's json load (re only for a command that changes folders).<br/>Hooks never start agents: the lead starts the advisor and the maintainer.</font>>,
+        shape=plaintext, style=""];
 
-  agent -> cli [label="shell: aieff …"];
+  agent -> cli [label="aieff …"];
   agent -> h_pre [label="hook events"];
   agent -> h_post;
   agent -> h_start;
-  agent -> advisor [style=dashed, label="lead starts"];
-  agent -> maintainer [style=dashed];
+  agent -> advisor [style=dashed, lhead=cluster_agents];
 
   cli -> receipts;
-  h_pre -> receipts [label="earlier receipt?"];
+  h_pre -> receipts;
   h_pre -> detect;
-  h_post -> receipts [label="record"];
+  h_post -> receipts;
   h_post -> signals;
   h_start -> signals;
-  receipts -> slot [label="aieff run"];
+  receipts -> slot;
   receipts -> speed [label="long check"];
   receipts -> db; detect -> db; signals -> db; speed -> db;
 

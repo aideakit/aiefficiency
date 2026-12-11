@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 
+from ._lazy import lazy_pattern
 from ._record import frozen_record
 
 _P = r"(?<![\w.-])"  # token start
@@ -31,10 +32,10 @@ VERIFY_PATTERNS = [
     r"\bcmake\s+--build\b",
     r"\bmsbuild\b",
 ]
-_VERIFY = [re.compile(p, re.IGNORECASE) for p in VERIFY_PATTERNS]
+_VERIFY = [lazy_pattern(p, re.IGNORECASE) for p in VERIFY_PATTERNS]
 
 _EXCLUDE = [
-    re.compile(p, re.IGNORECASE)
+    lazy_pattern(p, re.IGNORECASE)
     for p in [
         r"--watch\b",
         r"--help\b",
@@ -50,8 +51,8 @@ _EXCLUDE = [
 # A release build configuration releases nothing: `cargo test --release` and `dotnet build -c Release` are checks in
 # another configuration. These option spellings of the build tools are set aside before the exclusions apply; the
 # word anywhere else (`cargo publish`, `npm run release`, a `release` target) still marks a side effect.
-_BUILD_TOOL = re.compile(r"\b(?:cargo|dotnet|msbuild|cmake|ctest)\b", re.IGNORECASE)
-_RELEASE_CONFIG = re.compile(
+_BUILD_TOOL = lazy_pattern(r"\b(?:cargo|dotnet|msbuild|cmake|ctest)\b", re.IGNORECASE)
+_RELEASE_CONFIG = lazy_pattern(
     r"(?<!\S)(?:--release"
     r"|(?:--profile|--config|--configuration|--build-config|-c)(?:\s+|[=:])[\"']?release(?:-[\w-]+)?[\"']?"
     r"|(?:--?|/)p(?:roperty)?:[\"']?configuration=[\"']?release(?:-[\w-]+)?[\"']?"
@@ -68,7 +69,7 @@ _NON_RUNNER_HEADS = {
     "get-ciminstance", "gcim", "get-wmiobject", "gwmi", "where-object", "select-object", "sort-object",
 }
 
-_CD_PREFIX = re.compile(
+_CD_PREFIX = lazy_pattern(
     r"^\s*\(?\s*(?:cd|chdir|set-location|sl|pushd|push-location)(?:\s+/d)?(?:\s+-(?:literalpath|path|lp))?\s+"
     r"(\"[^\"]+\"|'[^']+'|[^\s;&|()]+)\s*(?:&&|;|\|\|\s*exit\b[^;&|]*(?:;|&&))\s*",
     re.IGNORECASE,
@@ -77,11 +78,11 @@ _CD_PREFIX = re.compile(
 # is a window on the tests followed by another check, not a window.
 # `(?<!\s)` here and in _ECHO_SUFFIX: a match starts where its whitespace starts, as the leftmost match did anyway;
 # trying every position inside a long run of blanks made these searches quadratic.
-_WINDOW_PIPE = re.compile(
+_WINDOW_PIPE = lazy_pattern(
     r"(?<!\s)(?:\s*2>&1)?(?:\s*\|\s*(?:(?:tail|head)(?:\s+(?:-n\s*|-)?\d+)?"
     r"|(?:select-object|select)\s+-(?:last|first)\s+\d+))\s*$", re.IGNORECASE
 )
-_QUOTED_TEXT = re.compile(r"\"(?:\\.|[^\"\\])*\"|'[^']*'")
+_QUOTED_TEXT = lazy_pattern(r"\"(?:\\.|[^\"\\])*\"|'[^']*'")
 
 
 def _mask_quotes(cmd: str) -> tuple[str, list[str]]:
@@ -104,9 +105,9 @@ def normalize(cmd: str) -> str:
     return _unmask(" ".join(masked.split()).rstrip(";").strip(), holders)
 
 
-_CONTINUATION = re.compile(r"(?:\\|`)[ \t]*\r?\n")  # bash `\` and PowerShell backtick at the end of a line
-_OPEN_END = re.compile(r"(?:&&|\|\||\||\{|\()\s*$")
-_OPEN_START = re.compile(r"^(?:&&|\|\||\|)")
+_CONTINUATION = lazy_pattern(r"(?:\\|`)[ \t]*\r?\n")  # bash `\` and PowerShell backtick at the end of a line
+_OPEN_END = lazy_pattern(r"(?:&&|\|\||\||\{|\()\s*$")
+_OPEN_START = lazy_pattern(r"^(?:&&|\|\||\|)")
 
 
 def join_lines(cmd: str) -> str:
@@ -167,11 +168,11 @@ def head_word(cmd: str) -> str:
     return os.path.basename(word).lower()
 
 
-_HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n.*?\n\s*\2\b", re.DOTALL)
+_HEREDOC = lazy_pattern(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n.*?\n\s*\2\b", re.DOTALL)
 # No leading \s*: blanks before a separator stay with the part, which _parts strips (a leading \s* made a long run
 # of blanks quadratic).
-_PARTS = re.compile(r"(?:&&|\|\||;|\n)\s*")
-_PIPE = re.compile(r"(?<!\|)\|(?!\|)")
+_PARTS = lazy_pattern(r"(?:&&|\|\||;|\n)\s*")
+_PIPE = lazy_pattern(r"(?<!\|)\|(?!\|)")
 
 
 def _parts(cmd: str) -> list[str]:
@@ -188,11 +189,29 @@ def _parts(cmd: str) -> list[str]:
 # Output written into a file (`> check.log`, `2> err.txt`, `>> out.txt`, `| tee`, `| Tee-Object`, `| Out-File`): the
 # command has a side effect a held repeat would skip, so it is not a check.
 # `2>&1` and a redirect to the null device write no file.
-_WRITES_FILE = re.compile(
+_WRITES_FILE = lazy_pattern(
     r"(?<![\w&>])(?:\d|\*)?>>?(?!&)\s*(?!(?:\$null|/dev/null|nul)(?![\w.]))[^\s|;&]"
     r"|\|\s*(?:tee|tee-object|out-file|set-content|add-content)\b",
     re.IGNORECASE,
 )
+
+
+_SCRIPT_FILE = lazy_pattern(r"\.(?:sh|bash|zsh|ps1|psm1|cmd|bat|exe|py|pyw|js|mjs|cjs|ts|rb|pl|php)$", re.IGNORECASE)
+_SLASH_SWITCH = lazy_pattern(r"/[A-Za-z]+(?::|$)")
+
+
+def _side_effect_text(head: str, args: list[str]) -> str:
+    """The command as the publishing exclusions read it. In a path the words name a step only as the script or
+    program it points to (`./deploy.sh`, `scripts/publish.py`); a folder, a data file or a name like
+    `release-192-full` is where the check reads or writes (release 1.9.2: a `--basetemp` folder made 28 checks none)."""
+    words = [head]
+    for arg in args:
+        option, sep, value = arg.partition("=") if arg.startswith("-") else ("", "", arg)
+        if ("/" in value or "\\" in value) and not _SLASH_SWITCH.match(value):  # /t:Publish is an msbuild switch
+            name = re.split(r"[\\/]", value.rstrip("\\/"))[-1]
+            value = name if _SCRIPT_FILE.search(name) else ""
+        words.append(option + sep + value)
+    return " ".join(words)
 
 
 def _without_release_config(part: str) -> str:
@@ -203,9 +222,9 @@ def _without_release_config(part: str) -> str:
     return "|".join(_RELEASE_CONFIG.sub(" ", s) if _BUILD_TOOL.search(s) else s for s in segments)
 
 
-_PYTHON = re.compile(r"(?:python[\d.]*|py)")
-_PYTHON_FLAG = re.compile(r"-(?:[bBdEiIOPqRsSuvx]+|[23](?:\.\d+)?|V:.+|X.+|W.+)")
-_PYTHON_CHECK_FILE = re.compile(r"(?:run_checks|test_[\w.-]*|[\w-]+_test)\.py", re.IGNORECASE)
+_PYTHON = lazy_pattern(r"(?:python[\d.]*|py)")
+_PYTHON_FLAG = lazy_pattern(r"-(?:[bBdEiIOPqRsSuvx]+|[23](?:\.\d+)?|V:.+|X.+|W.+)")
+_PYTHON_CHECK_FILE = lazy_pattern(r"(?:run_checks|test_[\w.-]*|[\w-]+_test)\.py", re.IGNORECASE)
 
 
 def _python_target(args: list[str]) -> int:
@@ -220,12 +239,12 @@ def _python_target(args: list[str]) -> int:
     return i
 
 
-_RUN_CHECKS_WORD = re.compile(
+_RUN_CHECKS_WORD = lazy_pattern(
     r"""(?:(--(?:root|roo|ro)=)?(?:"([^"\r\n;&|<>\x60$%!]+)"|'([^'\r\n;&|<>\x60$%!]+)')"""
     r"""|([^\s'";&|<>\x60$%!#*?\[\]{}~()^]+))""",
 )
-_RUN_CHECKS_LITERAL = re.compile(rf"(?:{_RUN_CHECKS_WORD.pattern}(?:[ \t]+|$))+")
-_RUN_CHECKS_CONTINUATION = re.compile(r"(?<=[ \t])(?:\\|\x60)\r?\n[ \t]*")
+_RUN_CHECKS_LITERAL = lazy_pattern(rf"(?:{_RUN_CHECKS_WORD.pattern}(?:[ \t]+|$))+")
+_RUN_CHECKS_CONTINUATION = lazy_pattern(r"(?<=[ \t])(?:\\|\x60)\r?\n[ \t]*")
 _RUN_CHECKS_ROOT = {"--root", "--roo", "--ro"}
 _RUN_CHECKS_TESTS = {"--tests", "--tes", "--te"}
 # Values of output-only options name where a check writes, not what it reads: a common setup puts
@@ -234,7 +253,7 @@ _RUN_CHECKS_TESTS = {"--tests", "--tes", "--te"}
 _PYTEST_OUTPUT_OPTIONS = frozenset({"--basetemp", "--junitxml", "--junit-xml", "--html", "--cov-report", "--result-log"})
 _PYTEST_OUTPUT_INI = frozenset({"cache_dir"})  # -o / --override-ini name=value
 _RUN_CHECKS_OUTPUT_OPTIONS = frozenset({"--receipts-dir"})
-_NEGATIVE_NUMBER = re.compile(r"-(?:\d+|\d*\.\d+)")
+_NEGATIVE_NUMBER = lazy_pattern(r"-(?:\d+|\d*\.\d+)")
 
 
 @frozen_record
@@ -429,14 +448,14 @@ def _invocation_is_verification(prog: str | None, args: list[str], norm: str, ex
         if any(pat and (pat.lower() in invocation or any(s.startswith(pat.lower()) for s in prefixes))
                for pat in extra):
             return True
-        if any(p.search(candidate) for p in _EXCLUDE):
+        if any(p.search(_side_effect_text(head, args)) for p in _EXCLUDE):
             return False
         if module:
             return args[target] in {"pytest", "unittest"} or args[target].split(".")[-1] == "run_checks"
         return bool(_PYTHON_CHECK_FILE.fullmatch(os.path.basename(args[target].replace("\\", "/"))))
     if any(pat and any(pat.lower() in s for s in prefixes) for pat in extra):
         return True
-    if any(p.search(_without_release_config(candidate)) for p in _EXCLUDE):
+    if any(p.search(_without_release_config(_side_effect_text(head, args))) for p in _EXCLUDE):
         return False
     return any(p.match(candidate) for p in _VERIFY)
 
@@ -452,7 +471,7 @@ def writes_file(part: str) -> bool:
 # characters, and a command with 6-7 $VAR references that is not a setup step backtracked for seconds.
 # Nothing that follows a value can start with a character of the class, so giving characters back never helped a match.
 _VALUE = r"(?:\"(?:[^\"`$\\]|\\.|\$(?!\())*\"|'[^']*'|[^\s\"'`$();|&<>]*+(?:\$\{?\w++\}?[^\s\"'`$();|&<>]*+)*+)"
-_SETUP = [re.compile(p, re.IGNORECASE) for p in (
+_SETUP = [lazy_pattern(p, re.IGNORECASE) for p in (
     r"^\$env:[A-Za-z_]\w*\s*=\s*" + _VALUE + r"$",                                  # PowerShell $env:NAME = 'v'
     r"^(?:export\s+)?[A-Za-z_]\w*=" + _VALUE + r"(?:\s+[A-Za-z_]\w*=" + _VALUE + r")*$",  # NAME=v [N2=v2], export
     r"^mkdir\s+-p\s+" + _VALUE + r"$",
@@ -463,9 +482,9 @@ def _is_setup(part: str) -> bool:
     return any(p.match(part) for p in _SETUP)
 
 
-_HERE_STRING = re.compile(r"""@(['"])[ \t]*\r?\n[\s\S]*?^[ \t]*\1@""", re.MULTILINE)
-_BLOCK_COMMENT = re.compile(r"<#[\s\S]*?#>")
-_LINE_COMMENT = re.compile(r"(?<!\S)#[^\r\n]*")
+_HERE_STRING = lazy_pattern(r"""@(['"])[ \t]*\r?\n[\s\S]*?^[ \t]*\1@""", re.MULTILINE)
+_BLOCK_COMMENT = lazy_pattern(r"<#[\s\S]*?#>")
+_LINE_COMMENT = lazy_pattern(r"(?<!\S)#[^\r\n]*")
 
 
 def _shell_source(cmd: str) -> str:
@@ -541,11 +560,11 @@ def is_verification(cmd: str, extra: list[str] | None = None, ignore: list[str] 
 # `| Select-Object -Last 5` exits 127, and the hook held the old PASS). A merge of stderr into stdout works in both,
 # and only as a word of its own: `good2>&1` is the argument `good2` in Git Bash and a background job in pwsh 7.
 _SUMMARY_WINDOWS = {
-    "bash": re.compile(r"(?<!\s)(?:\s+2>&1)?\s*\|\s*tail(?:\s+(?:-n\s*|-)?(?P<count>\d+))?\s*$"),
-    "powershell": re.compile(r"(?<!\s)(?:\s+2>&1)?\s*\|\s*(?:select-object|select)\s+-last\s+(?P<count>\d+)\s*$",
+    "bash": lazy_pattern(r"(?<!\s)(?:\s+2>&1)?\s*\|\s*tail(?:\s+(?:-n\s*|-)?(?P<count>\d+))?\s*$"),
+    "powershell": lazy_pattern(r"(?<!\s)(?:\s+2>&1)?\s*\|\s*(?:select-object|select)\s+-last\s+(?P<count>\d+)\s*$",
                              re.IGNORECASE),
 }
-_STDERR_MERGE = re.compile(r"(?<!\s)\s+2>&1\s*$")
+_STDERR_MERGE = lazy_pattern(r"(?<!\s)\s+2>&1\s*$")
 # The largest window count every shell of the family accepts: `Select-Object -Last` takes an Int32 ("Cannot bind
 # parameter 'Last'" above it), and tail implementations reach from Int32 (BusyBox) to uintmax (GNU). A count beyond it
 # keeps the window in the text.
@@ -593,12 +612,12 @@ def window_base(cmd_key: str) -> tuple[str, bool]:
     return base, windowed
 
 
-_ECHO_SUFFIX = re.compile(
+_ECHO_SUFFIX = lazy_pattern(
     # possessive: an echo argument and the whitespace before the next `;` never trade characters (exponential before)
     r"(?<!\s)(?:\s*(?:;|&&)\s*(?:echo|printf|write-output|write-host)\b(?:(?!\$\()[^;|&<>`])*+)+\s*$",
     re.IGNORECASE,
 )
-_OUTPUT_FLAGS = re.compile(
+_OUTPUT_FLAGS = lazy_pattern(
     # -r: pytest's report characters only (`-rA`, `-rfE`); `go test -race` is another check
     r"(?<!\S)(?:-v{1,3}|-q{1,2}|--verbose|--quiet|--tb[= ]\S+|--color[= ]\S+|-r[fEsxXpPaANw]+|--durations[= ]\d+|"
     r"--no-header|--no-summary|-p\s+no:cacheprovider|--pretty)(?!\S)",
@@ -614,11 +633,11 @@ def command_key(cmd: str) -> str:
     return normalize(_ECHO_SUFFIX.sub("", rest))
 
 
-_TOKEN = re.compile(r"\"([^\"]+)\"|'([^']+)'|(\S+)")
-_ASSIGN = re.compile(r"^[A-Za-z_]\w*=")
+_TOKEN = lazy_pattern(r"\"([^\"]+)\"|'([^']+)'|(\S+)")
+_ASSIGN = lazy_pattern(r"^[A-Za-z_]\w*=")
 _WRAPPERS = {"timeout", "time", "nice", "env", "nohup", "stdbuf", "command"}
 _WRAPPER_VALUE_OPTS = {"-k", "-s", "-n", "--signal", "--kill-after", "--adjustment"}
-_DURATION = re.compile(r"^\d+(?:\.\d+)?[smhd]?$")
+_DURATION = lazy_pattern(r"^\d+(?:\.\d+)?[smhd]?$")
 
 
 def program_and_args(part: str) -> tuple[str | None, list[str]]:
@@ -692,7 +711,7 @@ def _safe_runner_flags(argv: tuple[str, ...]) -> tuple[str, ...]:
     return tuple(result)
 
 
-_SIMPLE_WORD = re.compile(r"[A-Za-z0-9_./\\:=+-]+")
+_SIMPLE_WORD = lazy_pattern(r"[A-Za-z0-9_./\\:=+-]+")
 
 
 def simple_argv(text: str) -> tuple[str, ...] | None:
@@ -714,16 +733,16 @@ def simple_argv(text: str) -> tuple[str, ...] | None:
 # program unquoted. The redirect (`2>&1`, `> out.log`) and anything after `|`, `;`, `&&`, `||`, `&` stay with the outer
 # shell.
 _DQ_WORD = r'"(?:[^"$`\\]|\\(?![\\"$`]))*"'
-_ARG_WORD = re.compile(rf"""(?:[A-Za-z0-9_./:=+-]+|{_DQ_WORD}|'[^']*')+""")
-_ARG_PIECE = re.compile(rf"""{_DQ_WORD}|'[^']*'|[^"']+""")
-_ARG_REDIRECT = re.compile(rf"""\d?(?:>>?|<)(?:&\d(?!\w)|[ \t]*{_ARG_WORD.pattern})""")
-_ARG_END = re.compile(r"\|\|?|&&|;|&(?![\d>])")
+_ARG_WORD = lazy_pattern(rf"""(?:[A-Za-z0-9_./:=+-]+|{_DQ_WORD}|'[^']*')+""")
+_ARG_PIECE = lazy_pattern(rf"""{_DQ_WORD}|'[^']*'|[^"']+""")
+_ARG_REDIRECT = lazy_pattern(rf"""\d?(?:>>?|<)(?:&\d(?!\w)|[ \t]*{_ARG_WORD.pattern})""")
+_ARG_END = lazy_pattern(r"\|\|?|&&|;|&(?![\d>])")
 # PowerShell keeps a backslash in a bare word (`C:\example\Project_X\.venv\Scripts\python.exe`), where Git Bash drops it as an
 # escape (`& aieff.cmd run -- E:\...\python.exe ... 2>&1 | Select-Object -Last 25` lost the caller). A quoted word
 # must be the whole word, not empty and not end in a backslash: PowerShell
 # passes a .cmd its arguments with the legacy quoting, where a concatenated, empty or `\"`-ending word changes.
-_PS_ARG_WORD = re.compile(r"""[A-Za-z0-9_./\\:=+-]+|"[^"$`]*[^"$`\\]"|'[^']*[^'\\]'""")
-_PS_ARG_REDIRECT = re.compile(rf"""\d?(?:>>?|<)(?:&\d(?!\w)|[ \t]*(?:{_PS_ARG_WORD.pattern}))""")
+_PS_ARG_WORD = lazy_pattern(r"""[A-Za-z0-9_./\\:=+-]+|"[^"$`]*[^"$`\\]"|'[^']*[^'\\]'""")
+_PS_ARG_REDIRECT = lazy_pattern(rf"""\d?(?:>>?|<)(?:&\d(?!\w)|[ \t]*(?:{_PS_ARG_WORD.pattern}))""")
 
 
 def literal_argv(text: str, shell: str = "") -> tuple[str, ...] | None:

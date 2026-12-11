@@ -14,11 +14,13 @@ import datetime as dt
 import json
 import os
 import re
-import secrets
 import unicodedata
 from pathlib import Path
 
+from ._lazy import lazy_module
 from .paths import HOME, cwd_key, project_id, state_dir
+
+secrets = lazy_module("secrets")  # with hmac, random and base64, about 3 ms; only adding a lesson or saving a file needs it
 
 GLOBAL_FILE = HOME / "knowledge" / "lessons.jsonl"
 MAX_SHOWN = 5

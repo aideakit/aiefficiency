@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import sys
 
@@ -28,6 +27,33 @@ def _note_hook_failure(home: str, exc: BaseException) -> None:
             file.write(f"{time.strftime('%Y-%m-%d %H:%M:%S')} hook launch failed: {type(exc).__name__}: {str(exc)[:200]}\n")
     except Exception:  # noqa: BLE001, S110 - the hook fails open whatever happens here
         pass
+
+
+class _ScanContext:  # what _json.make_scanner reads from a json.JSONDecoder, with that class's defaults
+    strict = True
+    object_hook = None
+    object_pairs_hook = None
+    parse_float = float
+    parse_int = int
+    parse_constant = {"-Infinity": float("-inf"), "Infinity": float("inf"), "NaN": float("nan")}.__getitem__
+
+
+def _loads(text: str):
+    """json.loads without importing json: that import brings re, about 12 ms of every hook process (1.9.9). The same
+    code as aiefficiency/_fastjson.py, which a launcher cannot import before it has chosen the release."""
+    try:
+        import _json
+
+        body = text.strip(" \t\n\r")
+        if body[:1] == "{":
+            value, end = _json.make_scanner(_ScanContext)(body, 0)
+            if end == len(body):
+                return value
+    except Exception:  # noqa: BLE001, S110 - json.loads below gives the result or the error of record
+        pass
+    import json
+
+    return json.loads(text)
 
 
 def configure_cli_output() -> None:
@@ -100,7 +126,7 @@ def read_pointer(runtime: str, legacy_state: str) -> dict:
         return {"base_state": legacy_state, "active": None, "previous": None}
     if raw.startswith("{"):
         try:
-            pointer = json.loads(raw)
+            pointer = _loads(raw)
         except ValueError as exc:
             raise RuntimeError("invalid runtime publication") from exc
         if pointer.get("format") != 1 or not isinstance(pointer.get("base_state"), str) or not os.path.isabs(

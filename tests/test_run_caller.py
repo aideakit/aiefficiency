@@ -58,6 +58,41 @@ def test_old_pending_calls_expire_and_never_name_a_run(git_project, monkeypatch)
         assert con.execute("SELECT status FROM signals WHERE type='aieff_run_call'").fetchone()[0] == "expired"
 
 
+def _codex_without_session(monkeypatch):
+    """Codex ran the command without CODEX_THREAD_ID (in one measurement more than half of the Codex `aieff run`
+    receipts over 14 days had no session, while the hook had the call with its session)."""
+    _no_codex(monkeypatch)
+    for key in ("CLAUDECODE", "CLAUDE_CODE_SESSION_ID"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("CODEX_HOME", "C:\\codex-home")
+
+
+def _caller_of_next_run(con, folder):
+    spec = checkrun.RunSpec([PY, "-c", "pass"], str(folder))
+    _, _, info = checkrun.reusable(con, spec)
+    actor = attribution.caller(con, attribution.cli_actor(), info["project"], info["eff"], tuple(spec.argv))
+    rid = checkrun.start_record(con, spec, info, actor)
+    return tuple(con.execute("SELECT client,session,tool_use_id FROM runs WHERE id=?", (rid,)).fetchone())
+
+
+def test_a_run_without_its_session_variable_takes_the_session_of_the_one_pending_call(git_project, monkeypatch):
+    _codex_without_session(monkeypatch)
+    lead = Agent(git_project, client="codex", session="thread-7")
+    lead.pre(f"aieff run -- {PY} -c pass")
+    with closing(store.connect()) as con:
+        assert _caller_of_next_run(con, git_project) == ("codex", "thread-7", lead.last_id)
+        assert _caller_of_next_run(con, git_project) == ("codex", None, None), "the consumed call names no other run"
+
+
+def test_a_run_without_its_session_variable_stays_unknown_between_two_sessions(git_project, monkeypatch):
+    _codex_without_session(monkeypatch)
+    for session in ("thread-7", "thread-8"):
+        Agent(git_project, client="codex", session=session).pre(f"aieff run -- {PY} -c pass")
+    with closing(store.connect()) as con:
+        assert _caller_of_next_run(con, git_project) == ("codex", None, None)
+        assert con.execute("SELECT COUNT(*) FROM signals WHERE type='aieff_run_call' AND status='pending'").fetchone()[0] == 2
+
+
 def test_other_session_or_folder_does_not_claim_a_pending_call(git_project, tmp_path, monkeypatch):
     _no_codex(monkeypatch)
     folder = str(git_project)

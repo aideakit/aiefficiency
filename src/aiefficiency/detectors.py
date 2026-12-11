@@ -9,6 +9,7 @@ import sqlite3
 import time
 
 from . import classify, config
+from ._lazy import lazy_pattern
 from .events import CODEX_SHELL_ENV, Event, codex_shell_env  # noqa: F401 - re-exported for callers/tests
 from .roots import find_root, nested_policy_roots
 
@@ -20,7 +21,7 @@ MAX_ADVICE_PER_CONTEXT = 12
 WINDOWS = os.name == "nt"     # stdin_python_call: the null device reads as a console only there
 BIG_OUTPUT = 4000             # chars; bigger identical outputs are flagged on the 2nd repeat
 
-_VOLATILE = re.compile(
+_VOLATILE = lazy_pattern(
     r"^(?:Chunk ID|Wall time|Original token count|Process running with session ID|Total output lines)\b[^\n]*\n?",
     re.MULTILINE,
 )
@@ -370,8 +371,8 @@ def _stale_context(con, root: str, project: str, loose: str, fp, cfg, **invocati
         return None
 
 
-_AIEFF_RUN = re.compile(r"aieff(?:\.py|\.cmd|\.exe)?[\"']?\s+run\b(.*?)\s--\s+(.+)$", re.IGNORECASE | re.DOTALL)
-_MOVE = re.compile(r"^\s*\(?\s*(?:cd|chdir|set-location|sl|pushd|push-location|popd|pop-location)(?:\s|$)",
+_AIEFF_RUN = lazy_pattern(r"aieff(?:\.py|\.cmd|\.exe)?[\"']?\s+run\b(.*?)\s--\s+(.+)$", re.IGNORECASE | re.DOTALL)
+_MOVE = lazy_pattern(r"^\s*\(?\s*(?:cd|chdir|set-location|sl|pushd|push-location|popd|pop-location)(?:\s|$)",
                    re.IGNORECASE)
 
 
@@ -474,6 +475,12 @@ def on_pre_aieff_run(con, ev: Event, eff: str, inner: str, shell: bool, argv: tu
         inner, checkrun.window_shell(shell_tool(ev)))
     if ev.session and ev.tool_use_id and argv:
         _signal(con, ev, project_id(root), "aieff_run_call", digest(argv), None, status="pending", cwd=eff)
+    from .signals import long_check
+
+    # The only advice here is the stale one, for long checks; its snapshot cost 0.5 s of this hook in one project,
+    # and `aieff run` takes its own right after (15 advices in 2 059 calls there).
+    if not long_check(con, project_id(root), loose, cfg)[1]:
+        return Decision(action="aieff-run", scope=scope)
     fp = fingerprint.compute(root, kind, cfg.fp_ignore)
     trace = []
     text = _stale_context(con, root, project_id(root), loose, fp, cfg, trace=trace)
@@ -696,20 +703,20 @@ WORKLOG_CLOCK_SLACK_MIN = 2
 # Quoted text, PowerShell here-strings and heredoc bodies are data: a verb or a `>>` inside them appends nothing
 # So is a comment: `#` at the start of
 # a word up to the line end, and a PowerShell `<# ... #>` block.
-_HERE_STRING = re.compile(r"@(['\"])[ \t]*\r?\n.*?\r?\n\1@", re.DOTALL)
-_HEREDOC = re.compile(r"(<<-?[ \t]*(['\"]?)([A-Za-z_]\w*)\2[^\n]*\n)(?:.*?\n)?[ \t]*\3[ \t]*(?=\r?\n|$)", re.DOTALL)
-_BODY = re.compile(r"\x02(\d+)\x02")
-_LINE_COMMENT = re.compile(r"(?<![^\s;|&])#[^\n]*")
-_STATEMENT_BREAK = re.compile(r"\|\||&&|[;\n]|(?<![>&])&(?![>&])")
-_APPEND_REDIRECT = re.compile(r">>[ \t]*((?:\\.|[^\s|;&<>()])+)")  # `/e/My\ Docs/WORKLOG.md`: an escaped space
+_HERE_STRING = lazy_pattern(r"@(['\"])[ \t]*\r?\n.*?\r?\n\1@", re.DOTALL)
+_HEREDOC = lazy_pattern(r"(<<-?[ \t]*(['\"]?)([A-Za-z_]\w*)\2[^\n]*\n)(?:.*?\n)?[ \t]*\3[ \t]*(?=\r?\n|$)", re.DOTALL)
+_BODY = lazy_pattern(r"\x02(\d+)\x02")
+_LINE_COMMENT = lazy_pattern(r"(?<![^\s;|&])#[^\n]*")
+_STATEMENT_BREAK = lazy_pattern(r"\|\||&&|[;\n]|(?<![>&])&(?![>&])")
+_APPEND_REDIRECT = lazy_pattern(r">>[ \t]*((?:\\.|[^\s|;&<>()])+)")  # `/e/My\ Docs/WORKLOG.md`: an escaped space
 # Each target group is one greedy run that a fixed character ends (stripped in the code): no backtracking between runs.
-_APPEND_CALL = re.compile(r"\[(?:system\.)?io\.file\]::append(?:alltext|alllines|text)\(([^,()]*|\s*\((?:[^()]|\([^()]*\))*\))[,)]",
+_APPEND_CALL = lazy_pattern(r"\[(?:system\.)?io\.file\]::append(?:alltext|alllines|text)\(([^,()]*|\s*\((?:[^()]|\([^()]*\))*\))[,)]",
                           re.IGNORECASE)
-_PY_OPEN = re.compile(r"\bopen\(([^,()]*),\s*(?:mode\s*=\s*)?\\?[\"'][rwxbt+]*a", re.IGNORECASE)
-_PY_PATH_OPEN = re.compile(r"\.open\(\s*(?:mode\s*=\s*)?\\?[\"'][rwxbt+]*a", re.IGNORECASE)
-_PY_LITERAL = re.compile(r"[rRbBuUfF]{0,2}\\?([\"'])[^\"']*\\?\1")
-_WORKLOG_NAME = re.compile(r"(?<![\w.-])worklog\.md(?![\w.-])", re.IGNORECASE)
-_REDIRECT_WORD = re.compile(r"(?:\d|&)?(?:<{1,3}|>{1,2}\|?)(.*)", re.DOTALL)
+_PY_OPEN = lazy_pattern(r"\bopen\(([^,()]*),\s*(?:mode\s*=\s*)?\\?[\"'][rwxbt+]*a", re.IGNORECASE)
+_PY_PATH_OPEN = lazy_pattern(r"\.open\(\s*(?:mode\s*=\s*)?\\?[\"'][rwxbt+]*a", re.IGNORECASE)
+_PY_LITERAL = lazy_pattern(r"[rRbBuUfF]{0,2}\\?([\"'])[^\"']*\\?\1")
+_WORKLOG_NAME = lazy_pattern(r"(?<![\w.-])worklog\.md(?![\w.-])", re.IGNORECASE)
+_REDIRECT_WORD = lazy_pattern(r"(?:\d|&)?(?:<{1,3}|>{1,2}\|?)(.*)", re.DOTALL)
 _APPEND_VERBS = {"add-content": "add-content", "ac": "add-content", "out-file": "out-file", "tee": "tee",
                  "tee-object": "tee-object"}
 _PATH_PARAMS = {"-path", "-literalpath", "-lp", "-pspath", "-filepath"}
@@ -722,7 +729,7 @@ _TEE_VALUE_PARAMS = {"-variable", "-encoding", "-inputobject"}  # `tee` is Tee-O
 _READERS = {"select-string", "sls", "grep", "egrep", "fgrep", "rg", "findstr", "get-content", "gc", "cat", "type", "head",
             "tail", "wc", "git", "test-path", "where-object", "select-object", "measure-object"}
 _PREFIX_WORDS = {"&", ".", "command", "builtin", "exec", "sudo"}
-_WORKLOG_HEADER = re.compile(r"(?:^|[\"'])[ \t]*##[ \t]+(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::\d{2})?(?![\d:])",
+_WORKLOG_HEADER = lazy_pattern(r"(?:^|[\"'])[ \t]*##[ \t]+(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::\d{2})?(?![\d:])",
                              re.MULTILINE)
 
 
@@ -1030,7 +1037,7 @@ def _has_project_receipt(con, ev: Event, part: str, cwd: str, ended: float) -> b
     return has_recorded_check(cwd, part, ev.response_text, pre["t"], ended)
 
 
-_RUN_WRAPPER = re.compile(
+_RUN_WRAPPER = lazy_pattern(
     r"(?:timeout(?:[ \t]+(?:-[ks][ \t]+\S+|--\S+|-v))*[ \t]+\d+(?:\.\d+)?[smhd]?|time(?:[ \t]+-p)?)[ \t]+")
 
 
@@ -1097,9 +1104,9 @@ def _unrecorded_check_tip(con, ev: Event, root: str, cfg, cwd: str, ended: float
                                      and part.isprintable(), not_started=shown, env=env)
 
 
-_TIP_TIME = re.compile(r"time(?:[ \t]+-p)?[ \t]+")
-_TIP_SETTINGS = re.compile(r"""(?:[A-Za-z_]\w*=(?:"[^"`$]*"|'[^']*'|[^\s"'`;|&<>()]*)[ \t]+)+""")
-_TIP_SHELL_SYNTAX = re.compile(r"[({!]|\[\[|(?:if|for|while|until|case|function|exec|time|then|do|else|elif)(?:\s|$)")
+_TIP_TIME = lazy_pattern(r"time(?:[ \t]+-p)?[ \t]+")
+_TIP_SETTINGS = lazy_pattern(r"""(?:[A-Za-z_]\w*=(?:"[^"`$]*"|'[^']*'|[^\s"'`;|&<>()]*)[ \t]+)+""")
+_TIP_SHELL_SYNTAX = lazy_pattern(r"[({!]|\[\[|(?:if|for|while|until|case|function|exec|time|then|do|else|elif)(?:\s|$)")
 
 
 def _tip_launch(part: str) -> tuple[str, str] | None:

@@ -1,0 +1,11 @@
+bench_date,n,hook_call,client,command,release,median_ms,p10_ms
+2026-12-11,60,before,Claude Code,ls -la,1.9.8,38.2,37.6
+2026-12-11,60,before,Claude Code,ls -la,1.9.9,28.0,27.6
+2026-12-11,60,after,Claude Code,ls -la,1.9.8,38.4,37.6
+2026-12-11,60,after,Claude Code,ls -la,1.9.9,28.1,27.4
+2026-12-11,60,before,Codex,Get-ChildItem,1.9.8,39.2,38.4
+2026-12-11,60,before,Codex,Get-ChildItem,1.9.9,28.5,27.7
+2026-12-11,60,after,Codex,Get-ChildItem,1.9.8,39.5,38.9
+2026-12-11,60,after,Codex,Get-ChildItem,1.9.9,28.4,27.6
+2026-12-11,60,before,Claude Code,cd X && ls,1.9.8,42.4,41.8
+2026-12-11,60,before,Claude Code,cd X && ls,1.9.9,40.9,40.1

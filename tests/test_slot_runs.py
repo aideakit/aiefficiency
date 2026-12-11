@@ -11,6 +11,7 @@ from test_machine_slot import (
     PASS_CMD,
     PY,
     SRC,
+    XDIST_PASS_CMD,
     aieff,
     receipt,
     start_holder,
@@ -70,7 +71,7 @@ def test_a_long_wait_records_the_promotion_by_max_wait_min(project):
 def test_a_short_check_on_the_side_lane_is_recorded_as_side(project):
     holder = start_holder(LONG_HOLDER, SRC, "300")
     try:
-        res = aieff("run", "--heavy", "--expect", "1", "--", *PASS_CMD, cwd=project)
+        res = aieff("run", "--expect", "1", "--", *XDIST_PASS_CMD, cwd=project)  # --heavy would never go on the side
     finally:
         holder.kill()
         holder.wait(timeout=30)
@@ -230,9 +231,9 @@ def test_the_v9_database_gets_slot_runs_and_keeps_its_rows(tmp_path):
     con.close()
     con = store.connect(path)
     try:
-        assert con.execute("PRAGMA user_version").fetchone()[0] == store.SCHEMA_VERSION == 10
+        assert con.execute("PRAGMA user_version").fetchone()[0] == store.SCHEMA_VERSION == 11
         assert tuple(con.execute("SELECT project, outcome FROM runs WHERE id=5").fetchone()) == ("old", "pass")
         assert con.execute("SELECT COUNT(*) FROM slot_runs").fetchone()[0] == 0
     finally:
         con.close()
-    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 10
+    assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 11

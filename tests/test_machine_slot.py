@@ -1,6 +1,7 @@
 """Heavy checks share the machine slot with compatible runners. Light checks run independently."""
 
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -242,6 +243,23 @@ def test_slot_is_handed_to_a_waiter_started_inside_the_check(monkeypatch):
         held.close()
 
 
+def test_a_measurement_hands_over_its_side_lane_with_the_slot(monkeypatch):
+    # Keeping the side lock after the handoff deadlocked a second measurement that took the slot.
+    monkeypatch.setattr(machine_slot, "HANDOFF_POLL_S", 0.2)
+    held = machine_slot.acquire(machine_slot.holder_info("heavy", ".", "outer", exclusive=True), poll_s=0.1)
+    held.start_beat(lambda: (1.0, 1))
+    held.watch_nested()
+    try:
+        assert machine_slot.status()["side"]["lane"] == "reserved"
+        child = subprocess.run([BASE_PY, "-c", HOLDER, SRC, "0"], check=False, capture_output=True, text=True, timeout=60,
+                               env={**os.environ, "AIEFF_MACHINE_SLOT_POLL": "0.1"})
+        assert child.stdout.strip() == "held" and held.handed_to
+        assert machine_slot.status()["side"] is None
+        assert not os.path.exists(held._lock.path + machine_slot.BEAT_SUFFIX)
+    finally:
+        held.close()
+
+
 def test_external_runner_and_aieff_share_one_slot(project):
     holder = start_holder(EXTERNAL_HOLDER, "2.5")
     try:
@@ -462,6 +480,72 @@ def test_a_short_check_starts_on_the_side_lane_beside_a_long_holder():
     assert machine_slot.status()["side"] is None
 
 
+def test_no_side_job_beside_a_measurement(project):
+    # `aieff run --heavy` (a load test, a benchmark) holds the machine alone: a side job would skew what it measures.
+    held = machine_slot.acquire(machine_slot.holder_info("heavy", ".", "measurement", 3600, exclusive=True),
+                                poll_s=0.05)
+    try:
+        assert machine_slot.holder()["exclusive"] is True
+        with pytest.raises(machine_slot.SlotTimeout):
+            _side_try(timeout_s=0.5)
+        assert machine_slot.status()["side"]["lane"] == "reserved"
+        out = aieff("slot", cwd=project).stdout
+        assert "held by measurement (heavy)" in out and "side lane: closed" in out and "short job" not in out, out
+    finally:
+        held.close()
+    assert machine_slot.status()["side"] is None and machine_slot.holder() is None
+
+
+def test_a_measurement_starts_after_the_side_job_ends():
+    long = _long_holder(3600)
+    side = _side_try(timeout_s=10)
+    got: dict = {}
+
+    def measure():
+        got["held"] = machine_slot.acquire(
+            machine_slot.holder_info("heavy", ".", "measurement", None, exclusive=True), poll_s=0.05, timeout_s=20)
+
+    waiter = threading.Thread(target=measure)
+    waiter.start()
+    try:
+        time.sleep(0.3)
+        long.close()                      # the main slot is free, the side job still runs
+        time.sleep(0.6)
+        assert waiter.is_alive() and "held" not in got
+        side.close()
+        waiter.join(timeout=10)
+        held = got["held"]
+        assert held.lane == "main" and machine_slot.holder()["by"] == "measurement"
+        assert machine_slot.status()["side"]["lane"] == "reserved"
+        held.close()
+    finally:
+        side.close()
+        long.close()
+        waiter.join(timeout=30)
+    assert machine_slot.status()["side"] is None and machine_slot.holder() is None
+
+
+def test_a_measurement_stops_waiting_for_a_side_job_that_overruns(monkeypatch):
+    # Review 09.12 (F2): a hung side job, or one waiting for a nested run behind the measurement, must not keep the
+    # machine idle or deadlocked: after SIDE_WAIT_S the measurement runs beside it and its note says so.
+    monkeypatch.setattr(machine_slot, "SIDE_WAIT_S", 0.5)
+    long = _long_holder(3600)
+    side = _side_try(timeout_s=10)
+    long.close()
+    trace: dict = {}
+    held = machine_slot.acquire(machine_slot.holder_info("heavy", ".", "measurement", 3600, exclusive=True),
+                                poll_s=0.05, timeout_s=20, trace=trace)
+    try:
+        assert held.lane == "main" and held.reserved is None and "short job" in held.overran
+        assert "still ran after" in held.note() and "short job" in trace["behind"]
+        assert machine_slot.status()["side"]["by"] == "short job"           # the side job runs on
+        assert not machine_slot.side_lane_open(machine_slot.holder(), 60)   # but nothing new joins the measurement
+        assert machine_slot.waiters() == []                                 # its ticket left the queue with the slot
+    finally:
+        held.close()
+        side.close()
+
+
 @pytest.mark.parametrize("holder_expected", [600, None])
 def test_no_side_lane_beside_a_short_or_unknown_holder(holder_expected):
     held = _long_holder(holder_expected)
@@ -480,19 +564,105 @@ LONG_HOLDER = (
 )
 
 
+# Heavy by its xdist workers (pytest -n 2 among the arguments), green like PASS_CMD: python -c ignores the extra words.
+XDIST_PASS_CMD = [*PASS_CMD, "pytest", "-n", "2"]
+
+
 def test_aieff_run_with_expect_uses_the_side_lane_and_without_it_waits(project):
     holder = start_holder(LONG_HOLDER, SRC, "300")
     try:
-        side = aieff("run", "--heavy", "--expect", "1", "--", *PASS_CMD, cwd=project)
+        side = aieff("run", "--expect", "1", "--", *XDIST_PASS_CMD, cwd=project)
         assert side.returncode == 0, side.stdout + side.stderr
         assert "side lane beside long test holder" in side.stdout and "side lane" in receipt(1)["note"]
-        plain = aieff("run", "--heavy", "--force", "--timeout", "2", "--", *PASS_CMD, cwd=project)
+        plain = aieff("run", "--force", "--timeout", "2", "--", *XDIST_PASS_CMD, cwd=project)
         assert (receipt(2)["outcome"], receipt(2)["verdict"]) == ("interrupted", "timeout"), plain.stdout
-        long = aieff("run", "--heavy", "--force", "--expect", "45", "--timeout", "2", "--", *PASS_CMD, cwd=project)
+        long = aieff("run", "--force", "--expect", "45", "--timeout", "2", "--", *XDIST_PASS_CMD, cwd=project)
         assert (receipt(3)["outcome"], receipt(3)["verdict"]) == ("interrupted", "timeout"), long.stdout
+        # A measurement (--heavy) never takes the side lane, however short: it waits for the machine alone.
+        measure = aieff("run", "--heavy", "--expect", "1", "--timeout", "2", "--", *PASS_CMD, cwd=project)
+        assert (receipt(4)["outcome"], receipt(4)["verdict"]) == ("interrupted", "timeout"), measure.stdout
     finally:
         holder.kill()
         holder.wait(timeout=30)
+
+
+# --- holder activity and the stall warning (1.9.4) ----------------------------------------------------------
+
+def _beat_of(held):
+    import json
+
+    with open(held._lock.path + machine_slot.BEAT_SUFFIX, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def test_a_holder_publishes_its_activity_and_removes_it_at_release(monkeypatch):
+    monkeypatch.setattr(machine_slot, "BEAT_S", 0.05)
+    work = {"cpu": 0.0, "out": 0}
+
+    def sample():
+        work["cpu"] += 1.0  # 1 CPU s per 0.05 s: busy
+        return work["cpu"], work["out"]
+
+    held = _long_holder(None)
+    held.start_beat(sample)
+    try:
+        time.sleep(0.4)
+        beat = _beat_of(held)
+        act = machine_slot.status()["holder_activity"]  # the record is rewritten every 0.05 s: compare its owner only
+        assert (act["pid"], act["started"]) == (os.getpid(), machine_slot.holder()["started"]), act
+        assert beat["cpu_s"] > 1 and time.time() - beat["cpu_ts"] < 1, beat  # CPU grew: in use
+        assert time.time() - beat["output_ts"] >= 0.3                       # the output did not grow
+        assert machine_slot.activity_text(act).startswith("activity: CPU in use, output ")
+    finally:
+        held.close()
+    assert not os.path.exists(held._lock.path + machine_slot.BEAT_SUFFIX)
+    assert machine_slot.status()["holder_activity"] is None
+
+
+def test_stall_warning_needs_no_cpu_no_output_and_the_expected_end_passed():
+    now = time.time()
+    record = machine_slot.holder_info("heavy", "E:/proj", "aieff run #77", 600)
+    record["since_ts"] = now - 3600
+    quiet = {"pid": record["pid"], "started": record["started"], "cpu_ts": now - 900, "output_ts": now - 700,
+             "updated_ts": now - 5}
+    warning = machine_slot.stall_text(record, quiet, now)
+    assert warning.startswith("WARNING: the slot's holder shows no progress: no CPU use and no output for 11.7 min, "
+                              "past its expected end") and "`aieff result 77`" in warning, warning
+    assert machine_slot.stall_text(record, {**quiet, "output_ts": now - 60}, now) == ""   # it still writes output
+    assert machine_slot.stall_text(record, {**quiet, "cpu_ts": now - 30}, now) == ""      # it still uses CPU
+    assert machine_slot.stall_text({**record, "expected_s": 7200}, quiet, now) == ""      # before its expected end
+    assert machine_slot.stall_text(record, None, now) == ""                               # publishes nothing
+    assert machine_slot.stall_text({**record, "expected_s": None}, quiet, now).endswith("`aieff result 77` (its log "
+                                                                                       "and who started it)")
+    assert machine_slot.activity_text(None) == "activity unknown (this holder publishes no activity record)"
+
+
+def test_slot_command_warns_about_a_holder_without_progress(project):
+    import json
+
+    held = _long_holder(None)
+    try:
+        assert "holder activity unknown" in aieff("slot", cwd=project).stdout
+        now = time.time()
+        record = machine_slot.holder()
+        with open(held._lock.path + machine_slot.BEAT_SUFFIX, "w", encoding="utf-8") as f:
+            json.dump({"pid": record["pid"], "started": record["started"], "cpu_s": 3.0, "cpu_ts": now - 1300,
+                       "output_ts": now - 1200, "updated_ts": now}, f)
+        out = aieff("slot", cwd=project).stdout  # its own start takes a few seconds more than `now` above
+        assert re.search(r"holder activity: CPU idle for 21\.\d min, output 20\.\d min ago", out), out
+        assert re.search(r"WARNING: the slot's holder shows no progress: no CPU use and no output for 20\.\d min", out)
+        assert "process " + str(os.getpid()) in out, out
+    finally:
+        held.close()
+
+
+def test_a_holding_runner_publishes_its_activity_while_the_check_runs(project):
+    reader = ("import json, os, time; time.sleep(0.5); "
+              "print('BEAT', open(os.environ['AIEFF_MACHINE_LOCK'] + '.beat', encoding='utf-8').read())")
+    res = aieff("run", "--heavy", "--", PY, "-c", reader, cwd=project)
+    assert res.returncode == 0, res.stdout + res.stderr
+    assert "BEAT {" in res.stdout and '"cpu_ts"' in res.stdout and '"output_ts"' in res.stdout, res.stdout
+    assert not os.path.exists(os.environ["AIEFF_MACHINE_LOCK"] + machine_slot.BEAT_SUFFIX)
 
 
 def test_slot_command_shows_the_side_lane(project):

@@ -1,5 +1,6 @@
 """One source of project rules for Claude and Codex (AGENTS.md; CLAUDE.md imports it)."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -133,3 +134,155 @@ def test_rules_cli_refuses_to_connect_unknown_scope(tmp_path, monkeypatch, capsy
     monkeypatch.setattr(pr, "connect", lambda *_args: pytest.fail("ambiguous scope can write parent rules"))
     assert cli.main(["rules", "connect", str(child)]) == 2
     assert "project scope is unknown" in capsys.readouterr().err
+
+
+TASKS_START = "<!-- AIEFFICIENCY tasks: start -->"
+TASKS_END = "<!-- AIEFFICIENCY tasks: end -->"
+BOM = b"\xef\xbb\xbf"
+
+
+def _block(nl="\n"):
+    return (TASKS_START + "\n" + pr.TASKS_BLOCK + TASKS_END + "\n").replace("\n", nl)
+
+
+def test_tasks_block_text_is_the_agreed_one():
+    assert pr.TASKS_BLOCK.startswith("## AIEFFICIENCY priority tasks\n\nAn `[AIEFFICIENCY] PRIORITY TASK` line names")
+    assert pr.TASKS_BLOCK.endswith("`aieff tasks` lists the open tasks.\n")
+    assert '`--declined "<why>"` or `--escalated "<what the owner decides>"`' in pr.TASKS_BLOCK
+
+
+def test_tasks_creates_missing_agents_md(tmp_path):
+    p = tmp_path / "p"
+    p.mkdir()
+    res = pr.connect_tasks(str(p), str(tmp_path / "bk"))
+    assert res["agents_md"] == "created" and res["backup"] is None and res["changed"] is True
+    assert (p / "AGENTS.md").read_bytes() == ("# AGENTS.md\n\n" + _block()).encode("utf-8")
+    assert res["status"] == "unified"
+    assert not (tmp_path / "bk").exists()
+
+
+def test_tasks_appends_keeps_text_then_is_idempotent(tmp_path):
+    p = tmp_path / "p"
+    p.mkdir()
+    original = "# Rules\n" + SHARED
+    (p / "AGENTS.md").write_bytes(original.encode("utf-8"))
+    res = pr.connect_tasks(str(p), str(tmp_path / "bk"))
+    assert res["agents_md"] == "appended"
+    assert (p / "AGENTS.md").read_bytes() == (original + "\n" + _block()).encode("utf-8")
+    again = pr.connect_tasks(str(p), str(tmp_path / "bk"))
+    assert again["agents_md"] == "unchanged" and again["backup"] is None and again["changed"] is False
+    assert (p / "AGENTS.md").read_bytes() == (original + "\n" + _block()).encode("utf-8")
+
+
+def test_tasks_append_separator_for_files_without_final_newline_or_with_blank_line(tmp_path):
+    for i, (start, gap) in enumerate((("no newline", "\n\n"), ("blank end\n\n", ""), ("", ""))):
+        p = tmp_path / f"p{i}"
+        p.mkdir()
+        (p / "AGENTS.md").write_bytes(start.encode("utf-8"))
+        pr.connect_tasks(str(p), str(tmp_path / "bk"))
+        assert (p / "AGENTS.md").read_bytes() == (start + gap + _block()).encode("utf-8")
+
+
+def test_tasks_replaces_edited_block_only_between_markers(tmp_path):
+    p = tmp_path / "p"
+    p.mkdir()
+    before, after = "# Rules\n" + SHARED + "\n", "\n## Later\nKeep this.\n"
+    edited = before + TASKS_START + "\nold text\n" + TASKS_END + "\n" + after
+    (p / "AGENTS.md").write_bytes(edited.encode("utf-8"))
+    res = pr.connect_tasks(str(p), str(tmp_path / "bk"))
+    assert res["agents_md"] == "replaced"
+    assert (p / "AGENTS.md").read_bytes() == (before + _block() + after).encode("utf-8")
+
+
+def test_tasks_keeps_crlf_and_bom(tmp_path):
+    p = tmp_path / "p"
+    p.mkdir()
+    original = "# Rules\r\nLine.\r\n"
+    (p / "AGENTS.md").write_bytes(BOM + original.encode("utf-8"))
+    assert pr.connect_tasks(str(p), str(tmp_path / "bk"))["agents_md"] == "appended"
+    expected = BOM + (original + "\r\n" + _block("\r\n")).encode("utf-8")
+    assert (p / "AGENTS.md").read_bytes() == expected
+    assert pr.connect_tasks(str(p), str(tmp_path / "bk"))["agents_md"] == "unchanged"
+    stale = original + "\r\n" + TASKS_START + "\r\nold\r\n" + TASKS_END + "\r\n"
+    (p / "AGENTS.md").write_bytes(BOM + stale.encode("utf-8"))
+    assert pr.connect_tasks(str(p), str(tmp_path / "bk"))["agents_md"] == "replaced"
+    assert (p / "AGENTS.md").read_bytes() == expected
+
+
+@pytest.mark.parametrize("text, problem", [
+    (TASKS_START + "\ntext\n", "start marker without an end"),
+    (TASKS_END + "\ntext\n", "end marker without a start"),
+    (TASKS_END + "\ntext\n" + TASKS_START + "\n", "end marker before the start"),
+    (_block() + "\n" + _block(), "more than one"),
+])
+def test_tasks_malformed_markers_change_nothing(tmp_path, text, problem):
+    p = tmp_path / "p"
+    p.mkdir()
+    (p / "AGENTS.md").write_bytes(text.encode("utf-8"))
+    (p / "CLAUDE.md").write_text("# Claude\n", encoding="utf-8")
+    res = pr.connect_tasks(str(p), str(tmp_path / "bk"))
+    assert problem in res["error"] and res["changed"] is False
+    assert (p / "AGENTS.md").read_bytes() == text.encode("utf-8")
+    assert (p / "CLAUDE.md").read_text(encoding="utf-8") == "# Claude\n"
+    assert not (tmp_path / "bk").exists()
+
+
+def test_tasks_dry_run_writes_nothing(tmp_path):
+    bk = tmp_path / "bk"
+    p = tmp_path / "p"
+    p.mkdir()
+    (p / "CLAUDE.md").write_text("# Claude\n", encoding="utf-8")
+    res = pr.connect_tasks(str(p), str(bk), dry_run=True)
+    assert res["agents_md"] == "would create" and res["claude_import"] == "would add import" and res["changed"] is False
+    assert sorted(x.name for x in p.iterdir()) == ["CLAUDE.md"] and not bk.exists()
+    (p / "AGENTS.md").write_text("# Rules\n", encoding="utf-8")
+    assert pr.connect_tasks(str(p), str(bk), dry_run=True)["agents_md"] == "would append"
+    pr.connect_tasks(str(p), str(bk))
+    (p / "AGENTS.md").write_text((p / "AGENTS.md").read_text(encoding="utf-8").replace("PRIORITY", "OLD"), encoding="utf-8")
+    snapshot = {x.name: x.read_bytes() for x in p.iterdir()}
+    n_backups = len(list(bk.iterdir()))
+    res = pr.connect_tasks(str(p), str(bk), dry_run=True)
+    assert res["agents_md"] == "would replace" and res["backup"] is None
+    assert {x.name: x.read_bytes() for x in p.iterdir()} == snapshot and len(list(bk.iterdir())) == n_backups
+
+
+def test_tasks_adds_claude_import_with_backup(tmp_path):
+    p = tmp_path / "p"
+    p.mkdir()
+    (p / "AGENTS.md").write_bytes(b"# Rules\n")
+    (p / "CLAUDE.md").write_bytes(b"# Claude entry\n")
+    res = pr.connect_tasks(str(p), str(tmp_path / "bk"))
+    assert res["agents_md"] == "appended" and res["claude_import"] == "import added" and res["status"] == "unified"
+    assert (p / "CLAUDE.md").read_bytes() == b"@AGENTS.md\n\n# Claude entry\n"
+    assert Path(res["claude_backup"]).read_bytes() == b"# Claude entry\n"
+    assert Path(res["backup"]).read_bytes() == b"# Rules\n"  # the AGENTS.md copy is made before it is written
+    assert Path(res["backup"]).name.endswith("-AGENTS.md") and Path(res["claude_backup"]).name.endswith("-CLAUDE.md")
+    again = pr.connect_tasks(str(p), str(tmp_path / "bk"))
+    assert again["changed"] is False and again["claude_import"] == "unchanged"
+
+
+def test_tasks_cli_exit_codes_and_plain_connect_unchanged(git_project, capsys):
+    p = git_project
+    (p / "AGENTS.md").write_text(SHARED, encoding="utf-8")
+    (p / "CLAUDE.md").write_text("# Claude entry\n", encoding="utf-8")
+    assert cli.main(["rules", "connect", "--tasks", "--dry-run", str(p)]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["agents_md"] == "would append" and out["claude_import"] == "would add import"
+    assert (p / "AGENTS.md").read_text(encoding="utf-8") == SHARED
+    assert cli.main(["rules", "connect", "--tasks", str(p)]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["agents_md"] == "appended" and out["backup"] and out["status"] == "unified"
+    assert TASKS_START in (p / "AGENTS.md").read_text(encoding="utf-8")
+    (p / "AGENTS.md").write_text(TASKS_START + "\n", encoding="utf-8")
+    assert cli.main(["rules", "connect", "--tasks", str(p)]) == 2
+    assert "start marker without an end" in capsys.readouterr().err
+    assert cli.main(["rules", "check", "--tasks", str(p)]) == 2
+    assert cli.main(["rules", "connect", "--dry-run", str(p)]) == 2
+    capsys.readouterr()
+    # plain connect: no AGENTS.md block is written, the output keeps the old shape
+    (p / "AGENTS.md").write_text(SHARED, encoding="utf-8")
+    (p / "CLAUDE.md").write_text("# Claude entry\n", encoding="utf-8")
+    assert cli.main(["rules", "connect", str(p)]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["changed"] is True and out["agents_md"].endswith("AGENTS.md") and "claude_import" not in out
+    assert (p / "AGENTS.md").read_text(encoding="utf-8") == SHARED

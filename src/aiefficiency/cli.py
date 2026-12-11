@@ -250,25 +250,105 @@ def cmd_speed_job(a) -> int:
     return speed_agent.job(a.run, own_job)
 
 
+def cmd_tasks(a) -> int:
+    """1.9.7: the repository's priority tasks (tasks.py); exit 0, 2 for a refused input, 3 when
+    another process holds the tasks."""
+    from . import attribution, fingerprint, store, tasks
+
+    root, kind = fingerprint.resolve_root(os.path.abspath(a.project or os.getcwd()))
+    scope = tasks.scope_of(root, kind)
+    resolution = [x for x, given in (("applied", a.applied), ("declined", a.declined is not None),
+                                     ("escalated", a.escalated is not None)) if given]
+    if a.action == "list" and (a.task or resolution or a.evidence):
+        raise ValueError("`aieff tasks` lists; `aieff tasks take <id>` and `aieff tasks resolve <id> ...` change a task")
+    if a.action != "list" and not a.task:
+        raise ValueError(f"aieff tasks {a.action} needs the task id")
+    if a.action == "take" and (resolution or a.evidence):
+        raise ValueError("aieff tasks take takes only the task id")
+    if a.action == "resolve" and len(resolution) != 1:
+        raise ValueError("aieff tasks resolve takes one of --applied --evidence E, --declined WHY, --escalated WHAT")
+    if a.evidence and resolution != ["applied"]:
+        raise ValueError("--evidence goes with --applied")
+    try:
+        con = store.connect()
+    except (sqlite3.Error, OSError):
+        con = None  # the list still shows; claims and verdicts without the receipts
+    try:
+        if a.action == "list":
+            tasks.refresh(con, None if a.all else scope)
+            items = tasks.listing(None if a.all else scope, con)
+            if a.json:
+                _print(json.dumps(items, ensure_ascii=False, indent=2))
+            else:
+                owner = None if a.all else tasks.owner_file(scope)
+                _print(tasks.render_listing(items, "all repositories" if a.all else root, owner).rstrip("\n"))
+            return 0
+        actor = attribution.cli_actor()
+        if a.action == "take":
+            code, text = tasks.take(scope, a.task, actor, con)
+            task = None
+        else:
+            status = resolution[0]
+            code, text, task = tasks.resolve(scope, a.task, status, actor, evidence=a.evidence,
+                                             reason=a.declined if status == "declined" else a.escalated, con=con)
+        if a.json and code == 0:
+            _print(json.dumps({"ok": True, "message": text, "task": task}, ensure_ascii=False, indent=2))
+        else:
+            print(f"aieff tasks: {text}", file=sys.stderr if code else sys.stdout)
+        return code
+    except tasks.Busy as exc:
+        print(f"aieff tasks: {exc}", file=sys.stderr)
+        return 3
+    finally:
+        if con is not None:
+            con.close()
+
+
 def cmd_advisor_record(a) -> int:
-    from . import speed_agent
+    from . import attribution, speed_agent, store
 
     if a.proposal is not None or a.status is not None:
         if a.proposal is None or a.status is None or a.tokens is not None or a.duration is not None:
-            print("aieff advisor-record: --proposal and --status go together and alone", file=sys.stderr)
+            print("aieff advisor-record: --proposal and --status go together, with --evidence or --reason only",
+                  file=sys.stderr)
             return 2
-        code, text = speed_agent.mark_proposal(a.case, a.proposal, a.status)
+        try:
+            con = store.connect()
+        except (sqlite3.Error, OSError):
+            con = None  # marked without a verdict
+        try:
+            code, text = speed_agent.mark_proposal(a.case, a.proposal, a.status, evidence=a.evidence,
+                                                   reason=a.reason, actor=attribution.cli_actor(), con=con)
+        finally:
+            if con is not None:
+                con.close()
+        print(f"aieff advisor-record: {text}", file=sys.stderr if code else sys.stdout)
+        return code
+    if a.evidence is not None or a.reason is not None:
+        print("aieff advisor-record: --evidence and --reason go with --proposal N --status", file=sys.stderr)
+        return 2
+    if a.priority_file is not None:
+        try:
+            with open(a.priority_file, encoding="utf-8-sig", errors="replace") as f:
+                block = f.read(speed_agent.ANSWER_MAX + 1)
+        except OSError as exc:
+            print(f"aieff advisor-record: cannot read the PRIORITY block: {exc}", file=sys.stderr)
+            return 2
+        code, text = speed_agent.priority_record(a.case, block)
         print(f"aieff advisor-record: {text}", file=sys.stderr if code else sys.stdout)
         return code
     if a.answer is None and a.declined is None:
-        print("aieff advisor-record: give --file, --declined or --proposal with --status", file=sys.stderr)
+        print("aieff advisor-record: give --file, --declined, --priority-file or --proposal with --status",
+              file=sys.stderr)
         return 2
     tokens = None
-    if a.tokens is not None:
+    if a.tokens is not None and a.tokens.strip().lower() == "unknown":
+        tokens = "unknown"  # 1.9.7: the client showed no token counts
+    elif a.tokens is not None:
         parts = [x.strip() for x in a.tokens.split(",")]
         if len(parts) != 4 or not all(x.isdigit() for x in parts):
-            print("aieff advisor-record: --tokens takes four whole numbers: input,cache_read,cache_write,output",
-                  file=sys.stderr)
+            print("aieff advisor-record: --tokens takes four whole numbers: input,cache_read,cache_write,output, "
+                  "or unknown", file=sys.stderr)
             return 2
         tokens = dict(zip(("input", "cache_read", "cache_write", "output"), map(int, parts), strict=True))
     if a.duration is not None and not (0 <= a.duration < 7 * 86400):
@@ -396,8 +476,15 @@ def cmd_slot(a) -> int:
     _print(f"[AIEFFICIENCY] machine slot ({st['lock']}): "
            + (f"held by {machine_slot.holder_text(st['holder'])}" if st["holder"] else "free")
            + (f"; waiting: {len(st['waiters'])}, in serving order" if st["waiters"] else ""))
-    if st.get("side"):
-        _print(f"  side lane: {machine_slot.holder_text(st['side'])}")
+    if st["holder"]:
+        _print(f"  holder {machine_slot.activity_text(st['holder_activity'])}")
+        if stalled := machine_slot.stall_text(st["holder"], st["holder_activity"]):
+            _print(f"  {stalled}")
+    side = st.get("side")
+    if side and side.get("lane") == "reserved":
+        _print("  side lane: closed while the holder runs alone (a measurement, aieff run --heavy)")
+    elif side:
+        _print(f"  side lane: {machine_slot.holder_text(side)}")
     for i, w in enumerate(st["waiters"], 1):
         _print(f"  {i}. {machine_slot.waiter_text(w)}")
     return 0
@@ -592,6 +679,7 @@ def cmd_run(a) -> int:
             caller = attribution.caller(con, actor, *handoff)
             attribution.record_cli(con, caller, "run_decision", "reuse", project, worktree,
                                    ids=(earlier["id"],), activity_key=activity_key)
+            _print_task(con, info["root"], info["kind"], caller)
             return 0
         if not a.force and running is not None:
             caller = attribution.caller(con, actor, *handoff)
@@ -637,6 +725,7 @@ def cmd_run(a) -> int:
                    f"as the check ends) or `aieff result {run_id}` later. {checkrun.wait_how()} "
                    + (hint + " " if hint else "")
                    + f"Give the id {run_id} to a subagent instead of running the check again.")
+            _print_task(con, info["root"], info["kind"], actor)
             return 0
         _print(f"[AIEFFICIENCY] check #{run_id} started: `{info['key']}` in {spec.cwd} (log: {log}); "
                "the receipt follows when it ends.")
@@ -649,6 +738,7 @@ def cmd_run(a) -> int:
             except sqlite3.Error:
                 pass  # Keep the full receipt when optional suppression has no state.
         _print(checkrun.render(d, own_run=True))
+        _print_task(con, info["root"], info["kind"], actor)
         if d["outcome"] == "interrupted":
             if d["how"] == checkrun.INPUTS_CHANGED:
                 return checkrun.EXIT["other"]
@@ -665,6 +755,25 @@ def cmd_run(a) -> int:
         return _busy_exit(exc, "nothing was run")
     finally:
         con.close()
+
+
+def _priority_task(con, root: str | None, kind: str | None, actor=None) -> dict | None:
+    """1.9.7: the repository's open priority task for the end of `aieff run|result|wait`, the
+    channel every client has, hooks or not. None for a subagent the pre-hook handoff named; `result` and `wait`
+    cannot tell one (no client passes the agent to the command), so the line names the lead it is for."""
+    if actor is not None and actor.agent or not root:
+        return None
+    try:
+        from . import tasks
+
+        return tasks.repo_task(root, kind or "", con)
+    except Exception:  # noqa: BLE001 - the receipt never depends on the tasks
+        return None
+
+
+def _print_task(con, root: str | None, kind: str | None, actor=None) -> None:
+    if task := _priority_task(con, root, kind, actor):
+        _print(task["line"])
 
 
 def _busy_exit(exc: sqlite3.OperationalError, what: str) -> int:
@@ -713,6 +822,7 @@ def _join_running(con, a, running, actor, project, worktree, activity_key) -> in
     rows, done, _ = _timed_wait(con, ids, a.timeout or 24 * 3600, False, actor, project, worktree, "join")
     d = checkrun.describe(con, rows[0], reconcile=False)
     _print(checkrun.render(d))
+    _print_task(con, rows[0]["root"], rows[0]["kind"], actor)
     return checkrun.exit_for(d) if done else checkrun.EXIT["timeout"]
 
 
@@ -744,7 +854,13 @@ def cmd_result(a) -> int:
             _print("[AIEFFICIENCY] no recorded check found" + (f" with id {a.id}" if a.id else " for this project"))
             return checkrun.EXIT["error"]
         d = checkrun.describe(con, row, a.lines)
-        _print(json.dumps(d, ensure_ascii=False, indent=2) if a.json else checkrun.render(d))
+        task = _priority_task(con, row["root"], row["kind"])
+        if a.json:
+            _print(json.dumps({**d, "priority_task": task}, ensure_ascii=False, indent=2))
+        else:
+            _print(checkrun.render(d))
+            if task:
+                _print(task["line"])
         return checkrun.exit_for(d)
     finally:
         con.close()
@@ -797,9 +913,10 @@ def cmd_wait(a) -> int:
             return 130
         snapshots = {}
         items = [checkrun.describe(con, r, a.lines, snapshots=snapshots, reconcile=False) for r in rows]
+        task = _priority_task(con, rows[0]["root"], rows[0]["kind"]) if rows else None
         if a.json:
-            _print(json.dumps({"finished": done, "waited_s": round(elapsed_ms / 1000, 1), "checks": items},
-                              ensure_ascii=False, indent=2))
+            _print(json.dumps({"finished": done, "waited_s": round(elapsed_ms / 1000, 1), "checks": items,
+                               "priority_task": task}, ensure_ascii=False, indent=2))
         else:
             for d in items:
                 if d["outcome"] == "running":
@@ -821,6 +938,8 @@ def cmd_wait(a) -> int:
                            + "Meanwhile do independent work, or rely on the client's notification for a background command.")
                 else:
                     _print(checkrun.render(d))
+            if task:
+                _print(task["line"])
         if not done:
             return checkrun.EXIT["timeout"]
         completed = [d for d in items if d["outcome"] != "running"] if a.any else items
@@ -879,6 +998,12 @@ def cmd_rules(a) -> int:
     from .paths import state_dir
 
     roots = a.paths or [os.getcwd()]
+    if (a.tasks or a.dry_run) and a.action != "connect":
+        print("error: --tasks and --dry-run go with connect only", file=sys.stderr)
+        return 2
+    if a.dry_run and not a.tasks:
+        print("error: --dry-run goes with connect --tasks", file=sys.stderr)
+        return 2
     if a.action == "connect":
         if len(roots) != 1:
             raise SystemExit("connect takes exactly one project folder")
@@ -886,8 +1011,15 @@ def cmd_rules(a) -> int:
         if kind == "unknown":
             print("error: project scope is unknown; project rules connection aborted", file=sys.stderr)
             return 2
-        print(json.dumps(project_rules.connect(root, str(state_dir() / "backups" / "project-rules"), roots[0]),
-                         ensure_ascii=False, indent=2))
+        backups = str(state_dir() / "backups" / "project-rules")
+        if a.tasks:  # 1.9.7: the priority-tasks block in AGENTS.md, then the usual CLAUDE.md import
+            res = project_rules.connect_tasks(root, backups, roots[0], dry_run=a.dry_run)
+            if res.get("error"):
+                print(f"error: {res['error']}", file=sys.stderr)
+                return 2
+        else:
+            res = project_rules.connect(root, backups, roots[0])
+        print(json.dumps(res, ensure_ascii=False, indent=2))
         return 0
     out, exit_code = [], 0
     for p in roots:
@@ -1199,15 +1331,36 @@ def main(argv: list[str]) -> int:
                    help="file with the advisor's final message, recorded verbatim ('-': standard input)")
     g.add_argument("--declined", help="why you will not run the advisor for this request")
     g.add_argument("--proposal", type=int, help="with --status: number of an earlier proposal of this series")
-    s.add_argument("--status", choices=("done", "measured", "not-done"),
-                   help="with --proposal: what became of that proposal")
+    g.add_argument("--priority-file", help="file with a corrected PRIORITY block for the case's last recorded answer "
+                                           "(its own block had an error and created no task)")
+    s.add_argument("--status", choices=("applied", "declined", "escalated", "not-done", "done", "measured"),
+                   help="with --proposal: what became of that proposal (applied needs --evidence; declined and "
+                        "escalated need --reason; done is the old word for applied without evidence; measured is "
+                        "written by AIEFFICIENCY)")
+    s.add_argument("--evidence", help="with --status applied: a commit hash, #N or #N,#M (receipts before and after; "
+                                      "AIEFFICIENCY writes the verdict)")
+    s.add_argument("--reason", help="with --status declined or escalated: why, or what the owner decides")
     s.add_argument("--model", default="unknown", help="the model you set for the advisor (default: unknown)")
     s.add_argument("--effort", default="unknown", help="the reasoning effort you set (default: unknown)")
     s.add_argument("--client", help="codex or claude (default: the client that ran the check)")
     s.add_argument("--tokens", help="the advisor's tokens by kind as your client shows them: "
-                                    "input,cache_read,cache_write,output (four whole numbers)")
+                                    "input,cache_read,cache_write,output (four whole numbers), or unknown")
     s.add_argument("--duration", type=float, help="the advisor's run time in seconds")
     s.set_defaults(fn=cmd_advisor_record)
+
+    s = sub.add_parser("tasks", help="the repository's priority tasks from the speed advisor's PRIORITY blocks "
+                                     "(1.9.7): list them, take one, resolve it")
+    s.add_argument("action", nargs="?", default="list", choices=["list", "take", "resolve"])
+    s.add_argument("task", nargs="?", help="with take and resolve: the task id (the remedy id)")
+    s.add_argument("--project", help="any folder of the repository (default: the current folder)")
+    s.add_argument("--all", action="store_true", help="list the tasks of every repository")
+    s.add_argument("--applied", action="store_true", help="resolve: the remedy is applied (needs --evidence)")
+    s.add_argument("--evidence", help="with --applied: a commit hash, #N, or #N,#M (receipts before and after; "
+                                      "AIEFFICIENCY writes the verdict)")
+    s.add_argument("--declined", metavar="WHY", help="resolve: you will not apply it (only the session that took it)")
+    s.add_argument("--escalated", metavar="WHAT", help="resolve: what the owner decides")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_tasks)
 
     s = sub.add_parser("ingest", help="read per-test results (junit, project receipt) of finished checks again")
     s.add_argument("ids", nargs="*", type=int)
@@ -1218,6 +1371,9 @@ def main(argv: list[str]) -> int:
     s.add_argument("action", choices=["check", "connect"])
     s.add_argument("paths", nargs="*", help="project folders (default: the current folder)")
     s.add_argument("--json", action="store_true")
+    s.add_argument("--tasks", action="store_true",
+                   help="with connect: keep the AIEFFICIENCY priority-tasks block in AGENTS.md (created if missing)")
+    s.add_argument("--dry-run", action="store_true", help="with connect --tasks: show what would change, write nothing")
     s.set_defaults(fn=cmd_rules)
 
     s = sub.add_parser("run", help="run a check and keep a receipt (outcome, who, when, on which files); "
@@ -1232,10 +1388,12 @@ def main(argv: list[str]) -> int:
     s.add_argument("--live", action="store_true", help="also print the output while it runs (it always goes to the log)")
     s.add_argument("--heavy", action="store_true",
                    help="a load-sensitive or machine-wide heavy check (load test, benchmark, big suite): wait for the "
-                        "machine slot first; full checks and parallel pytest runs take it automatically")
+                        "machine slot first and hold the machine alone (never a side job, and none beside it); "
+                        "full checks and parallel pytest runs take the slot anyway")
     s.add_argument("--expect", type=_expect_minutes, metavar="MIN",
                    help="expected run time in minutes, used when the command has no green history: shown to the "
-                        "slot's queue and, when short ([slot] side_max_s), makes the check eligible for the side lane")
+                        "slot's queue and, when short ([slot] side_max_s), makes a check without --heavy eligible for "
+                        "the side lane")
     s.add_argument("--input", action="append", metavar="PATH",
                    help="a file or folder the check reads that the project snapshot does not cover (an ignored "
                         "Artifacts/ or Temp/ folder, a fixture outside the project); repeatable. Its content is hashed "

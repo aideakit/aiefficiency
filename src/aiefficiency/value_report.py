@@ -19,10 +19,11 @@ from pathlib import Path
 from . import events, install, paths
 from .screen import sample_weight
 
-# Python startup before hook._run, measured on the author's bench for 1.8.9 (whole pythonw stage-1 exit ~40.5 ms
-# minus in-hook ~2.5 ms), and the extra model turn per held repeat (~10 s).
-STAND_STARTUP_MS = 38.0
-STAND_STARTUP_SOURCE = "bench of release 1.8.9 on the author's machine: pythonw start ~38 ms"
+# Python startup before hook._run, measured on the author's bench for 1.9.9 (an ordinary command's whole hook
+# process ~28 ms; ~38 ms up to 1.9.8), and the extra model turn per held repeat (~10 s).
+STAND_STARTUP_MS = 28.0
+STAND_STARTUP_SOURCE = ("bench of release 1.9.9 on the author's machine: an ordinary command's hook process ~28 ms "
+                        "(~38 ms up to 1.9.8)")
 HOLD_TURN_COST_S = 10.0
 RULES_LIMIT_CHARS = 3000
 

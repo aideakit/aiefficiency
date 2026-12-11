@@ -16,6 +16,8 @@ import time
 import zipfile
 from pathlib import Path
 
+import pytest
+
 from aiefficiency import cli, hook, update_manager
 
 REPO = Path(__file__).resolve().parents[1]
@@ -712,5 +714,99 @@ def test_security_review_regressions_zip_limits_slot_rules_rollback_and_git_orig
         assert res["ok"] is False and res.get("rolled_back") is True
         assert (claude_dir / "CLAUDE.md").read_bytes() == claude_before
         assert (codex_dir / "AGENTS.md").read_bytes() == codex_before
+    finally:
+        srv.close()
+
+
+# --- Defect audit: rollback keeps user work, pid probe, future stamps ----------------------
+
+
+def test_git_rollback_keeps_the_users_edits_of_files_the_update_did_not_change(tmp_path):
+    def git(*args):
+        return subprocess.run(["git", "-C", str(tmp_path), *args], capture_output=True, text=True, check=True,
+                              env={**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t",
+                                   "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}).stdout.strip()
+
+    git("init", "-q", "-b", "master")
+    (tmp_path / "README.md").write_text("readme\n", encoding="utf-8")
+    (tmp_path / "code.py").write_text("V = 1\n", encoding="utf-8")
+    git("add", "-A")
+    git("commit", "-q", "-m", "installed")
+    installed = git("rev-parse", "HEAD")
+    (tmp_path / "code.py").write_text("V = 2\n", encoding="utf-8")
+    git("commit", "-qam", "release")
+    release = git("rev-parse", "HEAD")
+    git("reset", "-q", "--hard", installed)
+    (tmp_path / "README.md").write_text("readme\nmy unsaved notes\n", encoding="utf-8")
+    git("merge", "-q", "--ff-only", release)  # what _apply_git_update does; the local edit stays
+    update_manager._restore_git_ref(tmp_path, "master", installed)
+    assert git("rev-parse", "HEAD") == installed
+    assert (tmp_path / "README.md").read_text(encoding="utf-8") == "readme\nmy unsaved notes\n"
+    assert (tmp_path / "code.py").read_text(encoding="utf-8") == "V = 1\n"
+
+
+def test_running_check_probe_compares_creation_time_and_never_signals(monkeypatch):
+    from aiefficiency import procwin
+
+    me, created = os.getpid(), procwin.own_created()
+    assert update_manager._pid_probably_alive(me, created) is True
+    if created is not None:
+        assert update_manager._pid_probably_alive(me, created - 3600) is False, "another process with this pid"
+    sent = []
+    monkeypatch.setattr(os, "kill", lambda *a: sent.append(a))
+    monkeypatch.setattr(procwin, "alive", lambda *a, **k: (_ for _ in ()).throw(OSError("probe failed")))
+    assert update_manager._pid_probably_alive(me, created) is True and sent == [], "unknown counts as running"
+
+
+def test_update_stamps_from_the_future_do_not_stop_the_automatic_check(monkeypatch, tmp_path):
+    future = time.time() + 5 * 365 * 86400
+    path = tmp_path / "update-state.json"
+    path.write_text(json.dumps({"last_checked_at": future, "last_attempt_at": future, "backoff_until": future}),
+                    encoding="utf-8")
+    monkeypatch.setattr(update_manager, "state_path", lambda: path)
+    state = update_manager.load_state()
+    assert state["last_checked_at"] == 0.0 and state["last_attempt_at"] == 0.0
+    assert state["backoff_until"] == future, "a backoff is meant to lie ahead"
+
+
+def test_failed_code_restore_keeps_the_backup_and_ctrl_c_still_rolls_back(tmp_path, monkeypatch):
+    home, _, _ = _create_isolated_install(tmp_path, monkeypatch)
+    monkeypatch.delenv("AIEFF_UPDATE_DISABLE", raising=False)
+    monkeypatch.setenv("AIEFF_UPDATE_ALLOW_LOCALHOST", "1")
+    srv = _MockGitHub()
+    try:
+        bad_zip, bad_sha = _make_release_zip(tmp_path / "baddoc.zip", "9.9.2", break_doctor=True)
+        srv.set_bytes("/download/aiefficiency-9.9.2.zip", bad_zip)
+        srv.set_bytes("/download/SHA256SUMS.txt", f"{bad_sha}  aiefficiency-9.9.2.zip\n".encode())
+        monkeypatch.setenv("AIEFF_UPDATE_API_URL", srv.set_json(
+            "/repos/aideakit/aiefficiency/releases/latest",
+            _release_obj(srv.base_url, "9.9.2", download_path="/download/aiefficiency-9.9.2.zip",
+                         checksums_path="/download/SHA256SUMS.txt")))
+        init = home / "src" / "aiefficiency" / "__init__.py"
+
+        real_restore = update_manager._restore_managed_code
+        monkeypatch.setattr(update_manager, "_restore_managed_code",
+                            lambda *a: (_ for _ in ()).throw(PermissionError("folder in use")))
+        res = update_manager.perform_update(yes=True, home=home)
+        kept = sorted((home / "runtime").glob(".update-backup-*"))
+        assert res["ok"] is False and res["rolled_back"] is False and len(kept) == 1
+        assert f"previous code kept in {kept[0]}" in res["rollback_info"]
+        monkeypatch.setattr(update_manager, "_restore_managed_code", real_restore)
+        kept[0].rename(tmp_path / "kept-backup")  # the owner restores from it by hand; the next update makes its own
+
+        shutil.copytree(REPO / "src" / "aiefficiency", home / "src" / "aiefficiency", dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        real_cli = update_manager._run_home_cli
+
+        def ctrl_c_on_deploy(root, args, timeout=120.0):
+            if args[:1] == ["deploy"]:
+                raise KeyboardInterrupt
+            return real_cli(root, args, timeout)
+
+        monkeypatch.setattr(update_manager, "_run_home_cli", ctrl_c_on_deploy)
+        with pytest.raises(KeyboardInterrupt):
+            update_manager.perform_update(yes=True, home=home)
+        assert update_manager.__version__ in init.read_text(encoding="utf-8"), "the code was restored before Ctrl+C went on"
+        assert not list((home / "runtime").glob(".update-backup-*")), "a restored backup is not kept"
     finally:
         srv.close()

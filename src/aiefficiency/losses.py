@@ -3,7 +3,8 @@
 `aieff report --losses` reads what already exists and writes nothing:
   - Claude Code transcripts of the project: `<config>/projects/<folder>/<session>.jsonl` and their subagents
     `<session>/subagents/agent-*.jsonl` (`CLAUDE_CONFIG_DIR`, default `~/.claude`);
-  - Codex rollouts (`CODEX_HOME`, default `~/.codex`): counted for coverage only, not analysed for losses;
+  - Codex rollouts (`CODEX_HOME`, default `~/.codex`): analysed by the same rules since 1.6.8 (`codex exec --ephemeral`
+    runs write no rollout and stay invisible);
   - the AIEFFICIENCY database and the project's run_checks receipts, through the 1.6.6 period summary.
 
 Proven losses are measured intervals where time went to nothing: a check waiting in the project's lock queue, a
@@ -253,7 +254,6 @@ class _Agent:
         self.waiting_s = 0.0           # turn ended, woken by a background or helper notification or a peer
         self.items = defaultdict(list)  # class -> evidence dicts with an interval
         self.reads = []                # (path_key, "Read" tool or "shell" reader)
-        self.edited = set()            # file names this agent changed with Edit/Write: reading them again is work
         self.edited_paths: set[str] = set()
         self.diagnostics: list[tuple[float, int, int]] = []   # (time, bytes, files this agent did not edit)
         self.serial = defaultdict(list)
@@ -337,7 +337,6 @@ def _scan(path: Path, agent: _Agent, since: float, until: float, cov: Counter, u
                         agent.reads.append((_norm_path(data["file_path"], agent.cwd), "Read"))
                     elif name in _EDIT_TOOLS and isinstance(data.get("file_path") or data.get("notebook_path"), str):
                         edited = _norm_path(data.get("file_path") or data["notebook_path"], agent.cwd)
-                        agent.edited.add(os.path.basename(edited))
                         agent.edited_paths.add(edited)
                 last_end = t if message.get("stop_reason") == "end_turn" else None
                 continue
@@ -896,34 +895,114 @@ def _diagnostics(agents: list[_Agent]) -> dict:
             "foreign_inserts": sum(r["foreign_inserts"] for r in rows), "agents": rows[:EXAMPLES]}
 
 
-def _rereads(agents: list[_Agent]) -> list[dict]:
+def _main_root(worktree: str, marker: str) -> str:
+    """The main repository's folder for a worktree whose `.git` is a file (`gitdir: <main>/.git/worktrees/<name>`):
+    through the worktree gitdir's `commondir`, else two levels up from a gitdir under `worktrees`. Anything else (a
+    submodule, an unreadable file) is its own repository."""
+    try:
+        with open(marker, encoding="utf-8", errors="replace") as handle:
+            found = re.search(r"^gitdir:\s*(.+?)\s*$", handle.read(2000), re.MULTILINE)
+    except OSError:
+        return worktree
+    if not found:
+        return worktree
+    gitdir = os.path.normpath(os.path.join(worktree, found.group(1)))
+    common = None
+    try:
+        with open(os.path.join(gitdir, "commondir"), encoding="utf-8", errors="replace") as handle:
+            common = os.path.normpath(os.path.join(gitdir, handle.read(500).strip()))
+    except OSError:
+        if os.path.basename(os.path.dirname(gitdir)).lower() == "worktrees":
+            common = os.path.dirname(os.path.dirname(gitdir))
+    if common is None:
+        return worktree
+    main = os.path.dirname(common) if os.path.basename(common).lower() == ".git" else common
+    return os.path.normcase(os.path.normpath(main))
+
+
+def _repository_of(folder: str, cache: dict) -> tuple[str, str] | None:
+    """(worktree root, main repository root) for the nearest folder at or above `folder` that holds `.git`, or None
+    outside any repository. Plain file-system checks, no `git` process per path; every folder passed on the way is
+    cached, so a thousand reads in one tree cost a handful of lookups. A path in a deleted worktree resolves to the
+    folder that still holds `.git` above it (1.9.7)."""
+    walked, current, found = [], folder, None
+    while current:
+        if current in cache:
+            found = cache[current]
+            break
+        walked.append(current)
+        marker = os.path.join(current, ".git")
+        if os.path.isdir(marker):
+            found = (current, current)
+            break
+        if os.path.isfile(marker):
+            found = (current, _main_root(current, marker))
+            break
+        parent = os.path.dirname(current)
+        if parent == current:
+            break
+        current = parent
+    for item in walked:
+        cache[item] = found
+    return found
+
+
+def _document(key: str, cache: dict) -> tuple[tuple[str, str], str | None, str]:
+    """(identity, main repository root or None, path inside the worktree with forward slashes) of a normalized path.
+    Identity is what makes two paths one document: the same file of one repository seen through its worktrees. A path
+    outside any repository (or a relative one) is its own document and keeps its whole path."""
+    found = _repository_of(os.path.dirname(key), cache) if os.path.isabs(key) else None
+    if not found:
+        whole = key.replace(os.sep, "/")
+        return ("", key), None, whole
+    worktree, main = found
+    rel = os.path.relpath(key, worktree).replace(os.sep, "/")
+    return (main, rel), main, rel
+
+
+def _rereads(agents: list[_Agent], root: str | None = None) -> list[dict]:
     """Large documents (plans, state files, reports, logs, data) read again and again. Reading source code is the
-    work itself and is not counted. Copies in different worktrees count as one file name; the size is the largest
-    copy now on disk, which may differ from its size at the time."""
+    work itself and is not counted. A document is one file of one repository: its copies in the repository's worktrees
+    count together (grouped by repository and path inside the worktree), a same-named file of another repository or
+    outside any repository is another document (1.9.7; before, a name alone grouped them, and one report put
+    another project's 1 MB WORKLOG.md next to this project's reads). The size is the largest copy now on disk, which
+    may differ from its size at the time. `own_repo` tells whether the document belongs to the analysed project's
+    repository (a project outside any repository owns the files under it)."""
+    cache: dict = {}
     counts, by_role, paths, top = Counter(), defaultdict(Counter), defaultdict(set), defaultdict(Counter)
+    info: dict[tuple[str, str], tuple[str | None, str]] = {}
     edited = set()
     for agent in agents:
-        edited |= agent.edited
+        edited |= {_document(key, cache)[0] for key in agent.edited_paths}
         for key, via in agent.reads:
-            name = os.path.basename(key)
-            if os.path.splitext(name)[1].lower() not in _DOCUMENTS:
+            if os.path.splitext(key)[1].lower() not in _DOCUMENTS:
                 continue
-            counts[name] += 1
-            by_role[name][agent.role] += 1
-            by_role[name][via] += 1
-            paths[name].add(key)
-            top[name][agent.key] += 1
+            doc, main, rel = _document(key, cache)
+            info[doc] = (main, rel)
+            counts[doc] += 1
+            by_role[doc][agent.role] += 1
+            by_role[doc][via] += 1
+            paths[doc].add(key)
+            top[doc][agent.key] += 1
+    root = os.path.normcase(os.path.normpath(root)) if root else None      # keys are normalized the same way
+    own = _repository_of(root, cache) if root and os.path.isabs(root) else None
+    names: dict[str, str] = {}
     out = []
-    for name, count in counts.most_common():
+    for doc, count in counts.most_common():
         if count < REREAD_MIN_COUNT:
             break
-        size = max((os.path.getsize(p) for p in paths[name] if os.path.isfile(p)), default=None)
-        agent, most = top[name].most_common(1)[0]
+        size = max((os.path.getsize(p) for p in paths[doc] if os.path.isfile(p)), default=None)
+        agent, most = top[doc].most_common(1)[0]
         if size is None or size < REREAD_MIN_BYTES or most < 2:
             continue
-        out.append({"file": name, "reads": count, "readers": len(top[name]), "by_role": dict(by_role[name]),
-                    "most_by_one_agent": {"agent": agent, "reads": most}, "paths": len(paths[name]), "bytes": size,
-                    "edited_in_window": name in edited})
+        main, rel = info[doc]
+        if main is not None and main not in names:
+            names[main] = os.path.basename(os.path.realpath(main)) or os.path.basename(main)
+        own_repo = (main == own[1]) if own else (main is None and (root is None or _inside(doc[1], root)))
+        out.append({"file": os.path.basename(rel), "repo": names.get(main) if main is not None else None, "path": rel,
+                    "own_repo": own_repo, "reads": count, "readers": len(top[doc]), "by_role": dict(by_role[doc]),
+                    "most_by_one_agent": {"agent": agent, "reads": most}, "paths": len(paths[doc]), "bytes": size,
+                    "edited_in_window": doc in edited})
     return out[:EXAMPLES * 2]
 
 
@@ -1045,7 +1124,7 @@ def build(con, project: str, since: float, until: float, sessions: set[str] | No
     return {
         "scope": "losses", "project": root, "from": _iso(since), "to": _iso(until),
         "sessions": sorted(sessions) if sessions else None, "coverage": coverage,
-        "proven": proven, "possible": possible, "rereads": _rereads(agents), "diagnostics": _diagnostics(agents),
+        "proven": proven, "possible": possible, "rereads": _rereads(agents, root), "diagnostics": _diagnostics(agents),
         "owner_wait_s": round(math.fsum(a.owner_s for a in agents), 1),
         "notification_wait_s": round(math.fsum(a.waiting_s for a in agents), 1),
         "agents": picture[:EXAMPLES * 3], "agents_total": len(picture),
@@ -1060,6 +1139,12 @@ def build(con, project: str, since: float, until: float, sessions: set[str] | No
 
 def _minutes(seconds) -> str:
     return "—" if seconds is None else f"{seconds / 60:.1f}"
+
+
+def _other_repo(row: dict) -> str:
+    """` (other-project)` after a re-read document that is not the analysed project's own: its repository, or that it lies
+    outside any repository (1.9.7)."""
+    return "" if row.get("own_repo", True) else f" ({row['repo'] or 'outside a repository'})"
 
 
 def render(rep: dict) -> str:
@@ -1126,7 +1211,7 @@ def render(rep: dict) -> str:
     table(rep["possible"])
     lines += ["", f"Re-reads (count only; documents of {REREAD_MIN_BYTES // 1000}+ KB read {REREAD_MIN_COUNT}+ times, "
                   + "source code not counted):"]
-    lines += [f"  {r['file']}: {r['reads']} reads by {r['readers']} agents {r['by_role']}, most {r['most_by_one_agent']['reads']} "
+    lines += [f"  {r['file']}{_other_repo(r)}: {r['reads']} reads by {r['readers']} agents {r['by_role']}, most {r['most_by_one_agent']['reads']} "
               f"by {r['most_by_one_agent']['agent'][:28]}; {r['bytes'] // 1024} KB now, {r['paths']} path(s)"
               for r in rep["rereads"]] or ["  none"]
     diag = rep["diagnostics"]

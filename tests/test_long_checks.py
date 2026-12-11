@@ -13,7 +13,7 @@ from conftest import Agent, context
 from test_checkrun import PY, aieff
 
 GENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
-V38 = "AssertionError: RoomError('FAILED_PRECONDITION/invalid_state: level 2 needs the V-38 room binding')"
+V38 = "AssertionError: StateError('FAILED_PRECONDITION/invalid_state: level 2 needs the stage-3 binding')"
 
 
 def git(p, *args):
@@ -21,7 +21,7 @@ def git(p, *args):
 
 
 def repo(tmp_path):
-    p = tmp_path / "room"
+    p = tmp_path / "proj"
     (p / "tests").mkdir(parents=True)
     (p / "mod.py").write_text("X = 1\n", encoding="utf-8")
     (p / "other.py").write_text("Y = 1\n", encoding="utf-8")

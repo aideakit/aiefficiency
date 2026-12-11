@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import fnmatch
+import functools
 import hashlib
 import json
 import os
+import re
 import stat
 import time
-import urllib.parse
 
 from ._lazy import lazy_module
 from .roots import ROOT_MARKERS, find_root, nested_policy_roots
 
 subprocess = lazy_module("subprocess")  # imported on the first git call, not by every hook process
+urlparse = lazy_module("urllib.parse")  # with ipaddress, about 4 ms; only a named-input list is quoted
 
 # Skipped at any depth: version control, dependency and cache folders (never edited by hand).
 SKIP_DIRS = {
@@ -229,15 +231,22 @@ def _own_prefixes(root: str) -> tuple[str, ...]:
             out.append(rel.replace("\\", "/").lower() + "/")
     return tuple(out)
 
+@functools.lru_cache(maxsize=64)
 def _matcher(globs: tuple[str, ...]):
+    """The name of a path, or the whole path for a glob with '/', matches one of the globs (case-insensitive).
+    One regular expression per glob table (fnmatch.fnmatchcase(s, g) is re.match(fnmatch.translate(g), s)): a loop of
+    fnmatch calls was 0.45 s of a 1.5 s `aieff run` in one project (128 000 calls)."""
     low = tuple(g.lower() for g in globs if not g.replace("\\", "/").endswith("/"))
+    if not low:
+        return lambda rel: False
+    by_name = re.compile("|".join(f"(?:{fnmatch.translate(g)})" for g in low)).match
+    paths = [g for g in low if "/" in g]
+    by_path = re.compile("|".join(f"(?:{fnmatch.translate(g)})" for g in paths)).match if paths else None
 
     def match(rel: str) -> bool:
-        if not low:
-            return False
         rel_l = rel.replace("\\", "/").lower()
-        name = rel_l.rsplit("/", 1)[-1]
-        return any(fnmatch.fnmatchcase(name, g) or ("/" in g and fnmatch.fnmatchcase(rel_l, g)) for g in low)
+        return (by_name(rel_l.rsplit("/", 1)[-1]) is not None
+                or (by_path is not None and by_path(rel_l) is not None))
 
     return match
 
@@ -250,10 +259,17 @@ def _exclusion_matcher(ignore: tuple[str, ...], matches_ignored, *, tracked: boo
     return lambda rel: matches_extra(rel) or (matches_ignored(rel) and journal(rel))
 
 
-def _git(root: str, *args: str, data: bytes | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "--no-optional-locks", "-C", root, *args], input=data, capture_output=True,
+def _git(root: str, *args: str, data: bytes | None = None, index: str | None = None) -> subprocess.CompletedProcess:
+    """index: the snapshot's own copy of the index (_private_index), which Git may refresh and write as a plain git
+    status does; without it Git takes no optional locks, so the project's own index is never written."""
+    if index is None:
+        cmd, env = ["git", "--no-optional-locks"], {"GIT_OPTIONAL_LOCKS": "0"}
+    else:
+        # core.splitIndex=false: a split index would put a sharedindex.* file into the project's Git folder.
+        cmd, env = ["git", "-c", "core.splitIndex=false"], {"GIT_OPTIONAL_LOCKS": "1", "GIT_INDEX_FILE": index}
+    return subprocess.run([*cmd, "-C", root, *args], input=data, capture_output=True,
                           timeout=GIT_TIMEOUT_S, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                          check=False, env={**os.environ, "GIT_OPTIONAL_LOCKS": "0", "LC_ALL": "C"})
+                          check=False, env={**os.environ, **env, "LC_ALL": "C"})
 
 
 def _records(raw: bytes) -> list[str]:
@@ -267,10 +283,86 @@ def _metadata(st) -> tuple[int, ...]:
     return (st.st_mode, st.st_size, st.st_mtime_ns, st.st_ino, st.st_dev)
 
 
+class _ContentCache:
+    """Content values of files a snapshot had to read, kept between snapshots: in a
+    freshly checked-out worktree every tracked file sits in Git's racy window until something rewrites the index (our
+    git status runs without optional locks and never refreshes it), so each snapshot read the whole tree (27 MB, 0.7 s
+    of the 1.5 s budget on an idle machine) and ran out of time under load; changed and untracked files, folder scans and
+    named inputs were read again on every snapshot too. An entry stands for the file only while its _file_key (mode,
+    size, mtime and the change time every write moves) and the index blob are the same, and both times lie
+    CHANGE_WINDOW_NS before the start of the read that made it (Git's racy rule against our own clock): a same-size edit
+    in the same clock tick is read again. One JSON file per snapshot root in <state>/cache/content/, outside the
+    per-generation STATE_FILES: a new generation or a rollback starts empty, and a lost or broken file only costs a read."""
+
+    def __init__(self, name: str):
+        from .paths import state_dir_str
+
+        self.path = os.path.join(state_dir_str(), "cache", "content", name + ".json")
+        self.old: dict | None = None
+        self.new: dict = {}
+        self.dirty = False
+
+    @classmethod
+    def for_root(cls, root: str) -> _ContentCache:
+        from .paths import project_id
+
+        return cls(project_id(root))
+
+    def _loaded(self) -> dict:
+        if self.old is None:
+            try:
+                with open(self.path, encoding="utf-8") as f:
+                    data = json.load(f)
+                self.old = data["files"] if data.get("v") == 1 and isinstance(data.get("files"), dict) else {}
+            except (OSError, ValueError, AttributeError, KeyError):
+                self.old = {}
+        return self.old
+
+    def get(self, path: str, key: tuple, blob: str | None) -> tuple | None:
+        entry = self._loaded().get(path)
+        try:
+            stored, stored_blob, result, checked = entry
+            if (tuple(stored) == key and stored_blob == blob and isinstance(result, list)
+                    and max(key[2], key[3]) < checked - CHANGE_WINDOW_NS):
+                self.new[path] = entry
+                return tuple(result)
+        except (TypeError, ValueError):
+            pass
+        return None
+
+    def put(self, path: str, key: tuple, blob: str | None, result: tuple, checked: int) -> None:
+        self._loaded()
+        self.new[path] = [list(key), blob, list(result), checked]
+        self.dirty = True
+
+    def save(self, complete: bool) -> None:
+        """complete: the snapshot read every file it needed, so entries it did not use are dropped; otherwise (past the
+        budget) the new entries are added to the old ones and the next snapshot starts further on."""
+        if self.old is None:
+            return
+        files = self.new if complete else {**self.old, **self.new}
+        if not self.dirty and len(files) == len(self.old):
+            return
+        if len(files) > MAX_ENTRIES:
+            files = self.new
+        tmp = f"{self.path}.{os.getpid()}.tmp"
+        try:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"v": 1, "files": files}, f, separators=(",", ":"))
+            os.replace(tmp, self.path)
+        except OSError:  # another snapshot holds or replaced the file: the next one writes it
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
+
 class _Snapshot:
-    def __init__(self):
+    def __init__(self, cache: _ContentCache | None = None):
         self.deadline = time.perf_counter() + WALK_BUDGET_S
         self.bytes = 0
+        self.cache = cache
 
     def check_budget(self, size: int = 0) -> None:
         self.bytes += size
@@ -288,9 +380,27 @@ class _Snapshot:
             raise
         return "meta", st.st_mode, st.st_size, st.st_mtime_ns
 
-    def content(self, path: str, missing: bool = False, blob: str | None = None) -> tuple | None:
+    def content(self, path: str, missing: bool = False, blob: str | None = None, key: tuple | None = None) -> tuple | None:
         """blob: the file's id in the Git index; when the content matches it (as is or with CRLF stored as LF) the
-        result is the blob form, the same value the file gets on the fast path once outside the racy windows."""
+        result is the blob form, the same value the file gets on the fast path once outside the racy windows.
+        With a cache, a file unchanged since an earlier read outside the racy window is not read again; key: its
+        _file_key when the caller has just read it."""
+        if self.cache is None:
+            return self._read(path, missing, blob)
+        self.check_budget()
+        name = os.path.normcase(os.path.abspath(path))
+        key = key or _file_key(path)
+        if key is not None:
+            found = self.cache.get(name, key, blob)
+            if found is not None:
+                return found
+        checked = time.time_ns()
+        result = self._read(path, missing, blob)
+        if key is not None and result is not None and _file_key(path) == key:
+            self.cache.put(name, key, blob, result, checked)
+        return result
+
+    def _read(self, path: str, missing: bool, blob: str | None) -> tuple | None:
         self.check_budget()
         try:
             before = os.lstat(path)
@@ -464,6 +574,92 @@ def _git_index_file(root: str) -> str | None:
     return os.path.join(root, line[len("gitdir:"):].strip(), "index")
 
 
+# Our git status takes no optional locks, so in a worktree whose index nobody has rewritten
+# since checkout every tracked file stays in Git's racy window and each snapshot made Git re-read them all (0.26-0.47 s
+# idle in fresh clones of two projects, past GIT_TIMEOUT_S under load; 17 ms once refreshed). The snapshot
+# therefore gives Git its own copy of the index in <state>/cache/index/, which Git refreshes and writes as a plain
+# git status would; the project's index is only read. A copy stands for one version of that index (file id, size,
+# mtime) and keeps its mtime, so Git's racy rule and racy_from see the same entries as in the original until Git has
+# checked them. Not used for a split index or when the environment points Git at another index.
+PRIVATE_INDEX_MAX = 256  # copies kept, about 0.1-0.2 MB each for these projects
+PRIVATE_INDEX_IDLE_NS = 14 * 86400 * 1_000_000_000  # a copy made this long ago belongs to an idle or removed worktree
+PRIVATE_LOCK_STALE_NS = 60_000_000_000  # a lock left by a Git killed at GIT_TIMEOUT_S would stop every later refresh
+
+
+def _private_index(index_file: str) -> str | None:
+    """The snapshot's own copy of index_file as it is now, made on first use; None: Git reads the project's index."""
+    from .paths import state_dir_str
+
+    if os.environ.get("GIT_TEST_SPLIT_INDEX"):
+        return None
+    try:
+        st = os.stat(index_file)
+        folder = os.path.join(state_dir_str(), "cache", "index")
+        name = os.path.normcase(os.path.abspath(index_file)).encode("utf-8", "surrogatepass")
+        prefix = hashlib.sha256(name).hexdigest()[:16]
+        target = os.path.join(folder, f"{prefix}-{st.st_ino}-{st.st_size}-{st.st_mtime_ns}")
+        if os.path.exists(target):
+            lock = target + ".lock"
+            try:
+                if os.stat(lock).st_mtime_ns < time.time_ns() - PRIVATE_LOCK_STALE_NS:
+                    os.remove(lock)
+            except OSError:
+                pass
+            return target
+        # A split index keeps its entries in sharedindex.* files next to it, in the project's Git folder.
+        if any(entry.startswith("sharedindex.") for entry in os.listdir(os.path.dirname(index_file))):
+            return None
+        with open(index_file, "rb") as f:
+            opened = os.fstat(f.fileno())
+            data = f.read()
+        if (opened.st_ino, opened.st_size, opened.st_mtime_ns) != (st.st_ino, st.st_size, st.st_mtime_ns) \
+                or len(data) != st.st_size:
+            return None  # replaced while we read it: the next snapshot copies the new one
+        os.makedirs(folder, exist_ok=True)
+        tmp = f"{target}.{os.getpid()}.tmp"
+        try:
+            with open(tmp, "wb") as f:
+                f.write(data)
+            os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
+            os.replace(tmp, target)
+        except OSError:  # another snapshot made the same copy and Git holds it open
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            if not os.path.exists(target):
+                return None
+        _prune_private_indexes(folder, prefix, os.path.basename(target))
+        return target
+    except (OSError, ValueError):
+        return None
+
+
+def _prune_private_indexes(folder: str, prefix: str, keep: str) -> None:
+    """Drops the copies of earlier versions of the same index, copies made PRIVATE_INDEX_IDLE_NS ago and, past
+    PRIVATE_INDEX_MAX, the oldest ones. A snapshot whose copy goes away under it reads the project's index instead
+    (_git_fingerprint: Git reads a missing index as an empty one)."""
+    now = time.time_ns()
+    try:
+        entries = [(entry, _made_ns(entry.stat())) for entry in os.scandir(folder)
+                   if not entry.name.startswith(keep) and entry.is_file()]
+    except OSError:
+        return
+    stale = [entry for entry, made in entries if entry.name.startswith(prefix + "-") or made < now - PRIVATE_INDEX_IDLE_NS]
+    rest = sorted(((made, entry.path) for entry, made in entries if entry not in stale), reverse=True)
+    for path in [entry.path for entry in stale] + [path for _made, path in rest[PRIVATE_INDEX_MAX - 1:]]:
+        try:
+            os.remove(path)
+        except OSError:  # Git has it open: a later snapshot removes it
+            pass
+
+
+def _made_ns(st) -> int:
+    """Creation time where the platform has one (st_birthtime_ns: Windows, Python 3.12+), else the change time."""
+    made = getattr(st, "st_birthtime_ns", None)
+    return made if made is not None else st.st_ctime_ns
+
+
 def _hash_fields(h, *fields) -> None:
     h.update(json.dumps(fields, ensure_ascii=True, separators=(",", ":")).encode("ascii") + b"\n")
 
@@ -501,27 +697,34 @@ def _git_fingerprint(root: str, ignore: tuple[str, ...]) -> Fingerprint:
     prefixes = _dir_prefixes(ignore)
     excluded_untracked = _exclusion_matcher(ignore, _matcher(ignore))
     excluded = _exclusion_matcher(ignore, _matcher(ignore), tracked=True)
-    ignored_deadline = time.perf_counter() + IGNORED_BUDGET_S
     ignored_prefixes = prefixes + _own_prefixes(root)
     work_tree = os.environ.get("GIT_WORK_TREE")
     if work_tree and os.path.normcase(os.path.realpath(work_tree)) != os.path.normcase(os.path.realpath(root)):
         # Git status would describe another folder than the one the check reads.
         fp.note = "GIT_WORK_TREE points Git at another folder"
         return fp
+    cache = _ContentCache.for_root(root)
     try:
         # Read before Git runs: a later index write only moves the window later, so an older time reads more files.
         index_file = _git_index_file(root)
-        try:
-            racy_from = os.stat(index_file).st_mtime_ns - RACY_WINDOW_NS if index_file else None
-        except OSError:
-            racy_from = None
-        status = _git(root, "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all",
-                      "--ignore-submodules=none", "--ignored=matching")
-        # -v tags entries git status does not compare with the working file: lowercase for assume-unchanged, S for
-        # skip-worktree. Only an "H" entry can stand for its content.
-        index = _git(root, "ls-files", "--stage", "-v", "-z")
+        private = _private_index(index_file) if index_file else None
+        for copy in (private, None) if private else (None,):
+            try:
+                racy_from = os.stat(copy or index_file).st_mtime_ns - RACY_WINDOW_NS if index_file else None
+            except OSError:
+                racy_from = None
+            status = _git(root, "status", "--porcelain=v2", "-z", "--branch", "--untracked-files=all",
+                          "--ignore-submodules=none", "--ignored=matching", index=copy)
+            # -v tags entries git status does not compare with the working file: lowercase for assume-unchanged, S
+            # for skip-worktree. Only an "H" entry can stand for its content.
+            index = _git(root, "ls-files", "--stage", "-v", "-z", index=copy)
+            if not (status.returncode or index.returncode) and (copy is None or os.path.exists(copy)):
+                break  # else the copy broke or went away under another snapshot: the project's index decides
         if status.returncode or index.returncode:
             raise ValueError(f"git status rc={status.returncode}, git ls-files rc={index.returncode}")
+        # The walk of Git-ignored entries gets its own budget from here: counted before `git status` (0.43-0.54 s in
+        # one project's copies), it was spent before the walk began and every ignored input read "too many".
+        ignored_deadline = time.perf_counter() + IGNORED_BUDGET_S
         h = hashlib.sha256()
         _hash_fields(h, ignore)
         parts: dict = {}
@@ -564,6 +767,10 @@ def _git_fingerprint(root: str, ignore: tuple[str, ...]) -> Fingerprint:
                 if orig:
                     blobs.pop(orig, None)
                 if path.endswith("/"):
+                    # An agent's worktree (.worktrees/x, .claude/worktrees/x) is never an input of the enclosing
+                    # project: two untracked ones made every snapshot of the enclosing project unknown.
+                    if marker == "?" and any(part.lower() in AGENT_DIRS for part in path.rstrip("/").split("/")):
+                        continue
                     raise ValueError("nested repository contents are not covered")
                 # An untracked file in a cache or dependency folder (__pycache__ without a .gitignore entry): outside
                 # the snapshot as in a folder scan, else a first run that writes bytecode voids its own receipt.
@@ -588,12 +795,13 @@ def _git_fingerprint(root: str, ignore: tuple[str, ...]) -> Fingerprint:
             paths.setdefault(name, True)
         if len(paths) > MAX_ENTRIES:
             raise ValueError(f"more than {MAX_ENTRIES} paths")
-        scanner = _Snapshot()
+        scanner = _Snapshot(cache)
         by_folder: dict[str, int] = {}
         changed_before = time.time_ns() - CHANGE_WINDOW_NS
         for path, missing in sorted(paths.items()):
             full = os.path.join(root, path)
             oid = blobs.get(path)
+            key = None
             if oid is not None and racy_from is not None:
                 # Unchanged per git status, outside the racy window and not changed since: the index blob id stands
                 # for the content, and the change time for the bytes that map to it.
@@ -609,7 +817,7 @@ def _git_fingerprint(root: str, ignore: tuple[str, ...]) -> Fingerprint:
                 folder = "/".join(path.split("/")[:-1][:2]) or "."
                 read_before = scanner.bytes
                 try:
-                    content = scanner.content(full, missing=missing, blob=oid)
+                    content = scanner.content(full, missing=missing, blob=oid, key=key)
                 except ValueError as exc:
                     if str(exc) != "content scan budget exceeded":
                         raise
@@ -628,6 +836,7 @@ def _git_fingerprint(root: str, ignore: tuple[str, ...]) -> Fingerprint:
         fp.note = f"incomplete Git snapshot ({type(exc).__name__})"
         if isinstance(exc, ValueError):
             fp.note += f": {exc}"
+    cache.save(complete=fp.value is not None)
     fp.ms = (time.perf_counter() - t0) * 1000
     return fp
 
@@ -659,7 +868,7 @@ def _walk_fingerprint(root: str, ignore: tuple[str, ...]) -> Fingerprint:
     seen: list[tuple[str, tuple]] = []
     stack = [(root, "")]
     visited = 0
-    scanner = _Snapshot()
+    scanner = _Snapshot(_ContentCache.for_root(root))
     try:
         while stack:
             folder, prefix = stack.pop()
@@ -699,6 +908,7 @@ def _walk_fingerprint(root: str, ignore: tuple[str, ...]) -> Fingerprint:
         fp.note = f"incomplete folder snapshot ({type(exc).__name__})"
         if isinstance(exc, ValueError):
             fp.note += f": {exc}"
+    scanner.cache.save(complete=fp.value is not None)
     fp.ms = (time.perf_counter() - t0) * 1000
     return fp
 
@@ -1225,7 +1435,7 @@ def input_signature(program: str, root: str, files: tuple[str, ...], env: tuple[
         _hash_fields(h, "named inputs", digest)
         # n: the content digest; i: the paths themselves, so a later read of the receipt hashes the same inputs again.
         parts.append(f"n={digest[:8]}")
-        parts.append(NAMED_PART + "=" + ",".join(urllib.parse.quote(p, safe="") for p in named))
+        parts.append(NAMED_PART + "=" + ",".join(urlparse.quote(p, safe="") for p in named))
     return h.hexdigest() + "|" + ";".join(parts), ""
 
 
@@ -1249,16 +1459,23 @@ def named_of(env: str | None) -> tuple[str, ...]:
         return ()
     for part in env.split("|", 1)[1].split(";"):
         if part.startswith(NAMED_PART + "="):
-            return tuple(urllib.parse.unquote(p) for p in part[len(NAMED_PART) + 1:].split(",") if p)
+            return tuple(urlparse.unquote(p) for p in part[len(NAMED_PART) + 1:].split(",") if p)
     return ()
 
 
 def named_digest(named: tuple[str, ...]) -> tuple[str, str]:
     """(SHA-256 over the named files and folders' file contents, "") or ("", why not). A named path is read as the
     user gave it, outside the project snapshot and its ignore rules; a missing or unreadable one is named."""
-    h = hashlib.sha256()
-    scanner = _Snapshot()
+    key = os.path.normcase("\n".join(named)).encode("utf-8", "surrogateescape")
+    scanner = _Snapshot(_ContentCache("named-" + hashlib.sha1(key).hexdigest()[:12]))
     scanner.deadline = time.perf_counter() + NAMED_BUDGET_S
+    digest, why = _named_digest(named, scanner)
+    scanner.cache.save(complete=not why)
+    return digest, why
+
+
+def _named_digest(named: tuple[str, ...], scanner: _Snapshot) -> tuple[str, str]:
+    h = hashlib.sha256()
     count = 0
     for given in named:
         real = os.path.realpath(given)
@@ -1273,10 +1490,10 @@ def named_digest(named: tuple[str, ...]) -> tuple[str, str]:
                 _hash_fields(h, "dir", os.path.normcase(given))
                 for path in entries:
                     count += 1
-                    _hash_fields(h, os.path.relpath(path, real).replace("\\", "/"), scanner.content(path)[2])
+                    _hash_fields(h, os.path.relpath(path, real).replace("\\", "/"), _named_value(path, scanner))
             elif os.path.exists(real):
                 count += 1
-                _hash_fields(h, "file", os.path.normcase(given), scanner.content(real)[2])
+                _hash_fields(h, "file", os.path.normcase(given), _named_value(real, scanner))
             else:
                 return "", f"named input {given} is missing"
         except FileNotFoundError:
@@ -1287,6 +1504,19 @@ def named_digest(named: tuple[str, ...]) -> tuple[str, str]:
         except OSError as exc:
             return "", f"named input {given} is unreadable ({type(exc).__name__})"
     return h.hexdigest(), ""
+
+
+def _named_value(path: str, scanner: _Snapshot):
+    """The content value of a named file; a file over MAX_BYTES, which the content scan never reads, by its size and
+    change times instead, as env_signature compares a large program (a pinned 417 MB codex.exe named
+    with --input made every receipt of its probe unknown)."""
+    try:
+        large = os.stat(path).st_size > MAX_BYTES
+    except OSError:
+        large = False
+    if large and (key := _file_key(path)) is not None:
+        return ["size+times", *key]
+    return scanner.content(path)[2]
 
 
 def _part(name: str, value: str) -> str:

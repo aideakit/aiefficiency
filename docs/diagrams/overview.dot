@@ -1,28 +1,28 @@
-// AIEFFICIENCY product overview. Colours are theme placeholders filled in by render.py.
+// AIEFFICIENCY product overview. card= and tone= are shorthands expanded by render.py.
 digraph "AIEFFICIENCY overview" {
-  graph [rankdir=LR, bgcolor="transparent", fontname="Segoe UI", fontcolor="@TEXT@", pad=0.25, nodesep=0.45, ranksep=0.55];
-  node  [shape=box, style="rounded,filled", fontname="Segoe UI", fontsize=14, fontcolor="@TEXT@", color="@EDGE@",
-         fillcolor="@FILL@", penwidth=1.4, margin="0.20,0.10"];
-  edge  [color="@EDGE@", fontname="Segoe UI", fontsize=13, fontcolor="@TEXT@", penwidth=1.3, arrowsize=0.8];
+  graph [rankdir=LR, bgcolor="transparent", fontname="Segoe UI", pad=0.3, nodesep=0.4, ranksep=0.6];
+  node  [shape=box, style="rounded,filled", fontname="Segoe UI", fontsize=13, fontcolor="@TEXT@",
+         color="@NLINE@", fillcolor="@NFILL@", penwidth=1.2, margin="0.22,0.10"];
+  edge  [color="@EDGE@", fontname="Segoe UI", fontsize=11, fontcolor="@MUTED@", penwidth=1.1, arrowsize=0.6];
 
-  agent   [label="AI agent\nClaude Code or Codex"];
-  hooks   [label="AIEFFICIENCY\nhooks and aieff run", color="@BLUE@", penwidth=2];
-  reuse   [label="aieff run reuses the earlier result\nreceipt ID, no rerun", color="@GREEN@", penwidth=2];
-  advice  [label="Plain shell repeat: advice\nabout the earlier run, the check runs\n(held only with [gate] hold = true)", color="@ORANGE@", penwidth=2];
-  run     [label="Check runs as usual"];
-  receipt [label="Receipt recorded\nresult, inputs, log", color="@BLUE@", penwidth=2];
-  others  [label="Other agents and sessions\nread the same receipt", color="@GREEN@", penwidth=2];
-  card    [label="Project card and lessons\nat session start", color="@BLUE@", penwidth=2];
-  speed   [label="Speed report and advisor\nafter long checks", color="@ORANGE@", penwidth=2];
+  agent   [card="AI agent|Claude Code or Codex", tone=V];
+  hooks   [card="AIEFFICIENCY|hooks and aieff run", tone=B];
+  reuse   [card="Reuses the receipt|same inputs, through aieff run", tone=G];
+  advice  [card="Advice, then it runs|same inputs, a plain command", tone=A];
+  run     [card="Check runs|no valid receipt", tone=N];
+  receipt [card="Receipt|result, inputs, log", tone=B];
+  others  [card="Shared|other agents and sessions read it", tone=G];
+  speed   [card="Speed report|long checks: advisor, priority task", tone=A];
+  card    [card="Session card|project state and lessons", tone=B];
 
   agent -> hooks [label="runs a check"];
-  hooks -> reuse [label="same inputs,\nthrough aieff run"];
-  hooks -> advice [label="same inputs,\nshell command"];
+  hooks -> reuse;
+  hooks -> advice;
+  hooks -> run;
   advice -> run;
-  hooks -> run [label="no valid receipt"];
   run -> receipt;
   receipt -> others;
-  receipt -> speed [label="long check"];
-  hooks -> card [label="session start", style=dashed];
-  { rank=same; reuse; advice; run; }
+  receipt -> speed;
+  hooks -> card [style=dashed, label="session start"];
+  { rank=same; reuse; advice; run; card; }
 }

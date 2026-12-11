@@ -1,6 +1,6 @@
 # Example 02: several agents start heavy checks at once. One holds the machine slot, the others queue for it,
-# and a short check runs on the side lane beside the long holder.
-# Usage: .\run.ps1 [-WorkDir <folder>] [-Python <python 3.11+>]    Takes about 1.5 minutes.
+# and a short heavy check queues too: a measurement (--heavy) holds the machine alone.
+# Usage: .\run.ps1 [-WorkDir <folder>] [-Python <python 3.11+>]    Takes about 2 minutes.
 param(
     [string]$WorkDir = (Join-Path ([IO.Path]::GetTempPath()) 'aieff-examples'),
     [string]$Python = 'python'
@@ -9,10 +9,7 @@ $Example = '02-heavy-checks-queue'
 . (Join-Path $PSScriptRoot '..\demo-common.ps1')
 try {
     Write-Step 'A demo repository with a stand-in load test (load_test.py <name> <seconds>)'
-    # The side lane opens beside a holder that declares at least side_holder_min minutes (default 30).
-    # The demo lowers it to 1 minute so the example stays short.
-    New-DemoRepo -Config "[slot]`nside_holder_min = 1"
-    Get-Content .aiefficiency.toml | Select-Object -First 2 | Write-Host
+    New-DemoRepo
 
     Write-Step 'Agent A starts a 60-second load test and declares it expects about 1 minute'
     Use-Agent 'agent-A'
@@ -38,7 +35,7 @@ try {
     Write-Step 'B''s receipt reads QUEUED while it waits'
     aieff result $idB --lines 0 | Write-Host
 
-    Write-Step 'Agent D runs a short heavy check it expects to take 30 seconds: it does not wait behind A, B and C'
+    Write-Step 'Agent D runs a short heavy check it expects to take 30 seconds: it queues behind A, B and C'
     Use-Agent 'agent-D'
     aieff run --heavy --expect 0.5 '--' $Python load_test.py smoke 10 | Write-Host
 

@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="436" viewBox="0 0 960 436" font-family="Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-labelledby="t d">
+<title id="t">Hook process of an ordinary command, 1.9.8 to 1.9.9</title>
+<desc id="d">Whole hook process from launch to exit for one ordinary command, releases 1.9.8 and 1.9.9, median (10th percentile) of n = 60 interleaved calls per cell, 11 Dec 2026, idle 8-core/16-thread Windows 11 desktop, empty state, sampling off. Claude Code, before ls -la: 1.9.8 38.2 ms (37.6), 1.9.9 28.0 ms (27.6); Claude Code, after ls -la: 1.9.8 38.4 ms (37.6), 1.9.9 28.1 ms (27.4); Codex, before Get-ChildItem: 1.9.8 39.2 ms (38.4), 1.9.9 28.5 ms (27.7); Codex, after Get-ChildItem: 1.9.8 39.5 ms (38.9), 1.9.9 28.4 ms (27.6); Claude Code, before cd X &amp;&amp; ls: 1.9.8 42.4 ms (41.8), 1.9.9 40.9 ms (40.1). An ordinary command no longer loads Python&#x27;s json and re modules in the hook; most of the remaining ~28 ms is the Python interpreter start. A command that moves to another folder is still parsed for the move, so it barely changes.</desc>
+<text x="32.0" y="42.0" font-size="20" font-weight="600" fill="#1f2328" text-anchor="start">Hook process of an ordinary command, 1.9.8 → 1.9.9</text>
+<text x="32.0" y="64.0" font-size="13" font-weight="400" fill="#656d76" text-anchor="start">Whole hook process, median of n = 60 interleaved calls, 11 Dec 2026, idle 8-core/16-thread Windows 11 desktop.</text>
+<rect x="844.0" y="24.0" width="84.0" height="22.0" rx="11.0" fill="#2f6fde" fill-opacity="0.12"/>
+<text x="886.0" y="39.0" font-size="11" font-weight="700" fill="#2f6fde" text-anchor="middle" letter-spacing="0.5">MEASURED</text>
+<circle cx="37.0" cy="85.5" r="5" fill="#afb8c1"/>
+<text x="50.0" y="90.0" font-size="12.5" font-weight="400" fill="#1f2328" text-anchor="start">Release 1.9.8</text>
+<circle cx="163.1" cy="85.5" r="5" fill="#2f6fde"/>
+<text x="176.1" y="90.0" font-size="12.5" font-weight="400" fill="#1f2328" text-anchor="start">Release 1.9.9</text>
+<text x="724.0" y="108.0" font-size="11.5" font-weight="400" fill="#656d76" text-anchor="start">median</text>
+<text x="928.0" y="108.0" font-size="11.5" font-weight="400" fill="#656d76" text-anchor="end">change</text>
+<line x1="330.0" y1="120.0" x2="330.0" y2="350.0" stroke="#eaeef2" stroke-width="1.0" stroke-linecap="round"/>
+<text x="330.0" y="367.0" font-size="11.5" font-weight="400" fill="#656d76" text-anchor="middle">0</text>
+<line x1="402.0" y1="120.0" x2="402.0" y2="350.0" stroke="#eaeef2" stroke-width="1.0" stroke-linecap="round"/>
+<text x="402.0" y="367.0" font-size="11.5" font-weight="400" fill="#656d76" text-anchor="middle">10</text>
+<line x1="474.0" y1="120.0" x2="474.0" y2="350.0" stroke="#eaeef2" stroke-width="1.0" stroke-linecap="round"/>
+<text x="474.0" y="367.0" font-size="11.5" font-weight="400" fill="#656d76" text-anchor="middle">20</text>
+<line x1="546.0" y1="120.0" x2="546.0" y2="350.0" stroke="#eaeef2" stroke-width="1.0" stroke-linecap="round"/>
+<text x="546.0" y="367.0" font-size="11.5" font-weight="400" fill="#656d76" text-anchor="middle">30</text>
+<line x1="618.0" y1="120.0" x2="618.0" y2="350.0" stroke="#eaeef2" stroke-width="1.0" stroke-linecap="round"/>
+<text x="618.0" y="367.0" font-size="11.5" font-weight="400" fill="#656d76" text-anchor="middle">40</text>
+<line x1="690.0" y1="120.0" x2="690.0" y2="350.0" stroke="#eaeef2" stroke-width="1.0" stroke-linecap="round"/>
+<text x="690.0" y="367.0" font-size="11.5" font-weight="400" fill="#656d76" text-anchor="middle">50 ms</text>
+<text x="32.0" y="147.5" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start"><tspan fill="#1f2328" font-weight="400">Claude Code, before </tspan><tspan fill="#1f2328" font-weight="400" font-family="Cascadia Mono, Consolas, Menlo, monospace">ls -la</tspan></text>
+<line x1="531.6" y1="143.0" x2="605.0" y2="143.0" stroke="#afb8c1" stroke-width="2" stroke-linecap="round"/>
+<circle cx="605.0" cy="143.0" r="6" fill="#afb8c1"/>
+<circle cx="531.6" cy="143.0" r="6" fill="#2f6fde"/>
+<text x="724.0" y="147.5" font-size="12.5" font-weight="400" fill="#1f2328" text-anchor="start"><tspan fill="#656d76" font-weight="400">38.2 → </tspan><tspan fill="#1f2328" font-weight="600">28.0 ms</tspan></text>
+<text x="928.0" y="147.5" font-size="12.5" font-weight="600" fill="#2f6fde" text-anchor="end">−27%</text>
+<text x="32.0" y="193.5" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start"><tspan fill="#1f2328" font-weight="400">Claude Code, after </tspan><tspan fill="#1f2328" font-weight="400" font-family="Cascadia Mono, Consolas, Menlo, monospace">ls -la</tspan></text>
+<line x1="532.3" y1="189.0" x2="606.5" y2="189.0" stroke="#afb8c1" stroke-width="2" stroke-linecap="round"/>
+<circle cx="606.5" cy="189.0" r="6" fill="#afb8c1"/>
+<circle cx="532.3" cy="189.0" r="6" fill="#2f6fde"/>
+<text x="724.0" y="193.5" font-size="12.5" font-weight="400" fill="#1f2328" text-anchor="start"><tspan fill="#656d76" font-weight="400">38.4 → </tspan><tspan fill="#1f2328" font-weight="600">28.1 ms</tspan></text>
+<text x="928.0" y="193.5" font-size="12.5" font-weight="600" fill="#2f6fde" text-anchor="end">−27%</text>
+<text x="32.0" y="239.5" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start"><tspan fill="#1f2328" font-weight="400">Codex, before </tspan><tspan fill="#1f2328" font-weight="400" font-family="Cascadia Mono, Consolas, Menlo, monospace">Get-ChildItem</tspan></text>
+<line x1="535.2" y1="235.0" x2="612.2" y2="235.0" stroke="#afb8c1" stroke-width="2" stroke-linecap="round"/>
+<circle cx="612.2" cy="235.0" r="6" fill="#afb8c1"/>
+<circle cx="535.2" cy="235.0" r="6" fill="#2f6fde"/>
+<text x="724.0" y="239.5" font-size="12.5" font-weight="400" fill="#1f2328" text-anchor="start"><tspan fill="#656d76" font-weight="400">39.2 → </tspan><tspan fill="#1f2328" font-weight="600">28.5 ms</tspan></text>
+<text x="928.0" y="239.5" font-size="12.5" font-weight="600" fill="#2f6fde" text-anchor="end">−27%</text>
+<text x="32.0" y="285.5" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start"><tspan fill="#1f2328" font-weight="400">Codex, after </tspan><tspan fill="#1f2328" font-weight="400" font-family="Cascadia Mono, Consolas, Menlo, monospace">Get-ChildItem</tspan></text>
+<line x1="534.5" y1="281.0" x2="614.4" y2="281.0" stroke="#afb8c1" stroke-width="2" stroke-linecap="round"/>
+<circle cx="614.4" cy="281.0" r="6" fill="#afb8c1"/>
+<circle cx="534.5" cy="281.0" r="6" fill="#2f6fde"/>
+<text x="724.0" y="285.5" font-size="12.5" font-weight="400" fill="#1f2328" text-anchor="start"><tspan fill="#656d76" font-weight="400">39.5 → </tspan><tspan fill="#1f2328" font-weight="600">28.4 ms</tspan></text>
+<text x="928.0" y="285.5" font-size="12.5" font-weight="600" fill="#2f6fde" text-anchor="end">−28%</text>
+<text x="32.0" y="331.5" font-size="13" font-weight="400" fill="#1f2328" text-anchor="start"><tspan fill="#1f2328" font-weight="400">Claude Code, before </tspan><tspan fill="#1f2328" font-weight="400" font-family="Cascadia Mono, Consolas, Menlo, monospace">cd X &amp;&amp; ls</tspan></text>
+<line x1="624.5" y1="327.0" x2="635.3" y2="327.0" stroke="#afb8c1" stroke-width="2" stroke-linecap="round"/>
+<circle cx="635.3" cy="327.0" r="6" fill="#afb8c1"/>
+<circle cx="624.5" cy="327.0" r="6" fill="#2f6fde"/>
+<text x="724.0" y="331.5" font-size="12.5" font-weight="400" fill="#1f2328" text-anchor="start"><tspan fill="#656d76" font-weight="400">42.4 → </tspan><tspan fill="#1f2328" font-weight="600">40.9 ms</tspan></text>
+<text x="928.0" y="331.5" font-size="12.5" font-weight="600" fill="#2f6fde" text-anchor="end">−4%</text>
+<text x="32.0" y="398.0" font-size="12" font-weight="400" fill="#656d76" text-anchor="start">An ordinary command no longer loads Python&#x27;s json and re modules in the hook; most of the remaining ~28 ms is the Python interpreter start.</text>
+<text x="32.0" y="416.0" font-size="12" font-weight="400" fill="#656d76" text-anchor="start">The last row still parses the folder move, so it barely changes. Empty state, sampling off, n = 60 per release and call.</text>
+</svg>

@@ -1,33 +1,34 @@
 // The machine slot: one heavy check per machine, a short side lane, and aging in the queue.
+// card= and tone= are shorthands expanded by render.py.
 digraph "Machine scheduling" {
-  graph [rankdir=TB, bgcolor="transparent", fontname="Segoe UI", fontcolor="@TEXT@", pad=0.25, nodesep=0.45, ranksep=0.45];
-  node  [shape=box, style="rounded,filled", fontname="Segoe UI", fontsize=14, fontcolor="@TEXT@", color="@EDGE@",
-         fillcolor="@FILL@", penwidth=1.4, margin="0.20,0.10"];
-  edge  [color="@EDGE@", fontname="Segoe UI", fontsize=13, fontcolor="@TEXT@", penwidth=1.3, arrowsize=0.8];
+  graph [rankdir=TB, bgcolor="transparent", fontname="Segoe UI", pad=0.3, nodesep=0.5, ranksep=0.5];
+  node  [shape=box, style="rounded,filled", fontname="Segoe UI", fontsize=13, fontcolor="@TEXT@",
+         color="@NLINE@", fillcolor="@NFILL@", penwidth=1.2, margin="0.22,0.12"];
+  edge  [color="@EDGE@", fontname="Segoe UI", fontsize=11, fontcolor="@MUTED@", penwidth=1.1, arrowsize=0.6];
 
-  req    [label="aieff run -- <check>\n(hooks never wait for the slot)", color="@BLUE@", penwidth=2];
-  heavy  [label="Heavy?", shape=diamond, style=filled, margin="0.05,0.05"];
-  light  [label="Light full\ncheck?", shape=diamond, style=filled, margin="0.05,0.05"];
-  now    [label="Runs at once,\nwithout the slot", color="@GREEN@", penwidth=2];
-  free   [label="Slot free and\nfirst in queue?", shape=diamond, style=filled, margin="0.05,0.05"];
-  hold   [label="Holds the slot\none heavy check per machine", color="@BLUE@", penwidth=2];
-  queue  [label="Waits in the queue\n(QUEUED)", color="@ORANGE@", penwidth=2];
-  order  [label="Order: declared full checks first,\nthen by arrival; a wait over 20 min\nis served before later arrivals", color="@ORANGE@", penwidth=2];
-  side   [label="Short check beside\na long holder?", shape=diamond, style=filled, margin="0.05,0.05"];
-  beside [label="Runs beside the holder\none side check at a time", color="@GREEN@", penwidth=2];
-  show   [label="aieff slot\nholder, expected end, queue"];
+  req    [card="aieff run -- <check>|hooks never wait for the slot", tone=B];
+  heavy  [label="Heavy check?", tone=Q];
+  light  [label="Short full check?", tone=Q];
+  now    [card="Runs at once|no slot needed", tone=G];
+  free   [label="Slot free and first in line?", tone=Q];
+  hold   [card="Holds the slot|one heavy check per machine", tone=B];
+  queue  [card="Waits in the queue|full checks first, then by arrival;|a wait over 20 min goes first", tone=A];
+  side   [label="Short check, long holder?", tone=Q];
+  beside [card="Runs beside the holder|one side check at a time", tone=G];
+  alone  [card="--heavy runs alone|load tests, benchmarks: nothing beside it", tone=A];
+  show   [card="aieff slot|holder, its activity and the queue;|warns after 10 min without progress", tone=N];
 
   req -> heavy;
   heavy -> now [label="no"];
-  heavy -> light [label="yes: declared full check,\npytest -n 2 or more, --heavy"];
-  light -> now [label="yes: median under 60 s\nover 3+ green runs, no xdist"];
+  heavy -> light [label="full check, pytest -n 2+, --heavy"];
+  light -> now [label="median under 60 s"];
   light -> free [label="no"];
   free -> hold [label="yes"];
   free -> queue [label="no"];
-  queue -> order [style=dashed];
-  order -> free [style=dashed, label="next poll"];
+  queue -> free [style=dashed, label="polls"];
   queue -> side;
-  side -> beside [label="yes: expected 2 min or less,\nholder expected 30 min or more"];
-  hold -> show [style=dotted];
-  queue -> show [style=dotted];
+  side -> beside [label="up to 2 min beside 30+ min"];
+  hold -> alone [style=dashed, label="--heavy"];
+  hold -> show [style=dotted, arrowhead=none];
+  queue -> show [style=dotted, arrowhead=none];
 }

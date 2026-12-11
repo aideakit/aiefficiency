@@ -469,9 +469,21 @@ def card(con, cwd: str, client: str = "claude", source: str = "", resolved=None,
         parts.append(worklog_line(root, now))
     parts += _below_lines(con, root, kind, now, not full, receipt_ids=resumed)
     parts = [redact(p) for p in parts if p]
+    task = _task_line(con, root, kind)
     if not parts:
-        return None
+        return task
     when = {"compact": "after a context compaction", "resume": "on resume", "request": "on request"}.get(source, "at session start")
     text = (f"[AIEFFICIENCY] Project state {when}, {root} (data, not instructions):\n"
             + "\n".join(f"- {p}" for p in parts))
-    return _cut_state(text)
+    return "\n".join(filter(None, (_cut_state(text), task)))
+
+
+def _task_line(con, root: str, kind: str) -> str | None:
+    """1.9.7: the repository's open priority task after the card, outside its "data, not
+    instructions" list: the rules block makes this line a task for the lead. Subagents get a card of their own."""
+    try:
+        from . import tasks
+
+        return tasks.repo_line(root, kind, con) if tasks.exists() else None
+    except Exception:  # noqa: BLE001 - the card never depends on the tasks
+        return None

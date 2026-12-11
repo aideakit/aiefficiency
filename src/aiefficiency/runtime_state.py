@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import fnmatch
 import hashlib
 import json
+import os
 import shutil
 import sqlite3
 import stat
@@ -16,7 +18,13 @@ from . import store
 DATABASE = "aieff.sqlite3"
 BACKUP_INFO = "state-backup.json"
 RESTORE_INFO = "state-restored.json"
-STATE_FILES = ("out", "projects", "backups", "DISABLED", "errors.log")
+STATE_FILES = ("out", "projects", "backups", "DISABLED", "errors.log", "speed")
+# 1.9.7: the speed advisor's state (its cases, ledger, reports, notices and the repositories' priority
+# tasks) moves to a new generation with the rest; before, each generation started without it. Hooks and the speed job
+# change it during a copy: a file that goes away meanwhile is skipped, and locks and half-written files stay behind (a
+# copied lock would hold the new generation's case).
+LIVE_FOLDERS = ("speed",)
+TRANSIENT = ("*.lock", "*.partial", "*.taken", "*.claimed")
 
 
 def _ordinary(path: Path) -> None:
@@ -38,10 +46,29 @@ def _copy_aux(source: Path, destination: Path) -> None:
         if not item.exists() and not item.is_symlink():
             continue
         _ordinary(item)
-        if item.is_dir():
+        if name in LIVE_FOLDERS and item.is_dir():
+            _copy_live(item, destination / name)
+        elif item.is_dir():
             shutil.copytree(item, destination / name, ignore=checked_names)
         else:
             shutil.copy2(item, destination / name)
+
+
+def _copy_live(source: Path, destination: Path) -> None:
+    for folder, dirs, files in os.walk(source):
+        here = Path(folder)
+        for name in dirs:
+            _ordinary(here / name)
+        target = destination / here.relative_to(source)
+        target.mkdir(parents=True, exist_ok=True)
+        for name in files:
+            if any(fnmatch.fnmatch(name, pattern) for pattern in TRANSIENT):
+                continue
+            try:
+                _ordinary(here / name)
+                shutil.copy2(here / name, target / name)
+            except FileNotFoundError:
+                continue
 
 
 def _read_only(path: Path) -> sqlite3.Connection:
