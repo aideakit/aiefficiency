@@ -289,7 +289,7 @@ The expected run time comes from the median of the same command's earlier passin
 
 Every `aieff run` also records the machine load on Windows, measured at the start and the end of the check: the CPU seconds of the check's own processes, finished ones included, and the busy cores of other work. `aieff result` shows it as one line, for example `machine load: this check used 412 CPU s (~6.8 cores on average); other work ~9.1 of 16 logical CPUs (ran under load)`, and `--json` as a `load` field. The speed report uses it to mark checks that ran on a busy machine.
 
-An external runner can participate by implementing the [machine-slot protocol](../src/aiefficiency/machine_slot.py). Set `AIEFF_MACHINE_LOCK` consistently when using a custom lock path. Set `AIEFF_RUN_CHECKS_OWNS_SLOT=1` only for an invocation whose `run_checks` wrapper implements that same shared protocol. The default lock path uses the OS temporary directory and the name `aiefficiency_machine_slot.lock`.
+An external runner can participate by implementing the [machine-slot protocol](../src/aiefficiency/machine_slot.py). Set `AIEFF_MACHINE_LOCK` consistently when using a custom lock path. Set `AIEFF_RUN_CHECKS_OWNS_SLOT=1` only for an invocation whose `run_checks` wrapper implements that same shared protocol; its `--full` runs are still recorded in the slot history, as a bypass with the reason `runner_lock` (or `slot_off` / `nested` when the slot is off or the run is nested in a holder). The default lock path uses the OS temporary directory and the name `aiefficiency_machine_slot.lock`.
 
 ## Setting up a project runner
 

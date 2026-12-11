@@ -91,6 +91,7 @@ HOOK_NO_POST_S = 6 * 3600
 PASS_KEEP_DAYS = 2
 SLOW_PASS_KEEP_DAYS = 7
 IMPORT_PRUNE_MIN = 2_000
+IMPORT_PRUNE_BUDGET_S = 0.5  # 1.10.0: retention work of an import (often inside a post hook); lock waits not counted
 GC_PRUNE_MAX = 15_000  # 20 000 took 150-204 ms on a real copy; keep the daily gc under ~200 ms
 # The per-test indexes: a run's rows and one test of a run (all readers look tests up run by run through
 # run_meta), and the failures of a run. They replace tests_run(run_id) and tests_test(test, outcome), whose random
@@ -355,7 +356,7 @@ def _prune(con: sqlite3.Connection, limit: int | None, now: float) -> int:
     return con.execute(f"DELETE FROM tests WHERE rowid IN ({pick} ORDER BY run_id LIMIT ?)", [*args, limit]).rowcount
 
 
-def prune_tests(con: sqlite3.Connection, limit: int, now: float | None = None) -> int:
+def prune_tests(con: sqlite3.Connection, limit: int, now: float | None = None, budget_s: float | None = None) -> int:
     """Delete at most `limit` per-test rows the retention no longer keeps, oldest runs first (hook paths: JUnit import,
     daily gc). Optional work: 0 on a database with the old indexes (there the same delete costs several times more;
     `aieff gc` or `aieff deploy` converts it) and on any SQLite error; one statement, so an error leaves the caller's
@@ -363,9 +364,17 @@ def prune_tests(con: sqlite3.Connection, limit: int, now: float | None = None) -
 
     The rows are picked by a read outside the writer lock (it reads ~8.5 MB on a fresh connection; under
     the lock, on a loaded machine, it kept hooks out for up to 38 s). The delete then only re-checks what can change in
-    between: a new failure of the test keeps its passes, as the pick itself would have done. Age only grows."""
+    between: a new failure of the test keeps its passes, as the pick itself would have done. Age only grows.
+
+    1.10.0: `budget_s` bounds the SQLite work of the call (pick and delete; a wait for the writer lock is not counted,
+    the progress handler does not run then); past it SQLite interrupts the statement and 0 is
+    returned, the rows stay for the next import or the daily gc. On a loaded machine a cold pick inside a post hook
+    took 6 s and hit the hook deadline (warm: ~40 ms on 280 000 rows)."""
     from .report import SLOW_S
 
+    if budget_s is not None:
+        stop = time.monotonic() + budget_s
+        con.set_progress_handler(lambda: time.monotonic() > stop, 1000)
     try:
         if limit <= 0 or not tests_converted(con):
             return 0
@@ -388,6 +397,9 @@ def prune_tests(con: sqlite3.Connection, limit: int, now: float | None = None) -
         ).rowcount
     except sqlite3.Error:
         return 0
+    finally:
+        if budget_s is not None:
+            con.set_progress_handler(None, 0)
 
 
 def convert_tests(con: sqlite3.Connection) -> dict:

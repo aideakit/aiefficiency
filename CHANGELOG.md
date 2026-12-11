@@ -2,6 +2,16 @@
 
 Versions use `x.y.n` with `n` from 0 to 9.
 
+## 1.10.0
+
+**Upgrading from 1.9.9.** `aieff update` installs it and refreshes the rules block. After a manual update, run `deploy` and then `install --rules-only`. The hook commands and the database schema did not change, so Codex does not ask to approve the hooks again and `rollback` returns to 1.9.9 on the same state.
+
+**Behavior changes**
+
+- The rules block has a policy for `--force`: "Default to `aieff run` without `--force`. Declare additional inputs with `--input`. Use `--force` only when a fresh execution is technically necessary or explicitly requested by the user", followed by when it is necessary (state outside the snapshot, or a project rule that requires an independent run). Nothing blocks `--force`; it is guidance. The block was shortened to stay under 3,000 characters by removing repeated wording; no instruction was dropped. `install` replaces the block in place and leaves the rest of `CLAUDE.md` and `AGENTS.md` unchanged.
+- A JUnit import, often inside a post hook, spends about 0.5 s at most on the work of removing old per-test rows (a wait for the database write lock is not counted). On a loaded machine a cold read of the rows to remove once took 6 s and hit the hook deadline. Past the budget the rows stay for the next import or the daily cleanup.
+- `aieff run -- … run_checks.py --full` that goes without the slot now gets a row in the slot history (`slot_runs`) with its start and end, like other heavy checks: bypass `runner_lock` when the runner takes the shared lock itself (`AIEFF_RUN_CHECKS_OWNS_SLOT=1`), `slot_off` or `nested` in those cases. The slot behaves as before.
+
 ## 1.9.9
 
 This release follows 1.9.1 on GitHub and includes 1.9.2–1.9.8, which were not published separately.

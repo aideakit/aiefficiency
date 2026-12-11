@@ -237,3 +237,21 @@ def test_the_v9_database_gets_slot_runs_and_keeps_its_rows(tmp_path):
     finally:
         con.close()
     assert sqlite3.connect(path).execute("PRAGMA user_version").fetchone()[0] == 11
+
+
+def test_a_run_checks_full_under_its_own_lock_is_recorded_as_a_runner_lock_bypass(project):
+    """1.10.0: a run_checks wrapper that owns the slot (AIEFF_RUN_CHECKS_OWNS_SLOT=1) takes its own lock, so the slot
+    leaves it alone, yet its full mode is a heavy run of the machine: the slot history records it. Its other modes stay
+    unrecorded, like any light check."""
+    owns = {"AIEFF_RUN_CHECKS_OWNS_SLOT": "1"}
+    (project / "scripts").mkdir()
+    (project / "scripts" / "run_checks.py").write_text("print('Ran 3 tests in 0.1s'); print(); print('OK')\n",
+                                                        encoding="utf-8")
+    assert aieff("run", "--", PY, "scripts/run_checks.py", "--tests", "x.py", cwd=project, env=owns).returncode == 0
+    assert slot_rows() == []
+    res = aieff("run", "--", PY, "scripts/run_checks.py", "--full", cwd=project, env=owns)
+    assert res.returncode == 0, res.stdout + res.stderr
+    (row,) = slot_rows()
+    assert (row["run_id"], row["outcome"], row["bypass"], row["lane"], row["mode"]) == (
+        2, "bypass", "runner_lock", "none", "full")
+    assert "run_checks takes the machine lock itself" in row["reason"] and row["t_start"] <= row["t_end"]

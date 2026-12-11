@@ -156,3 +156,21 @@ def test_junit_import_prunes_after_its_transaction(project, monkeypatch, tmp_pat
 
     record(p, tmp_path, 1, "a", git(p, "rev-parse", "HEAD^{tree}"), [case("test_b", "pass", 0.3)], time.time() - 60)
     assert seen == [False]
+
+
+def test_prune_past_its_budget_keeps_the_rows_and_releases_the_connection(project):
+    """1.10.0: a spent budget interrupts the retention pick (a cold pick inside a post hook once took 6 s on a loaded
+    machine), the rows stay for the next import or the daily gc, and the connection works as before. No real-time
+    bound: the budget is already spent."""
+    import time
+
+    con = store.connect()
+    now = time.time()
+    expired = con.execute("INSERT INTO runs(project, t_start, t_end, outcome) VALUES('p', ?, ?, 'pass')",
+                          (now - (store.RETENTION_DAYS + 1) * 86400, now - (store.RETENTION_DAYS + 1) * 86400)).lastrowid
+    con.executemany("INSERT INTO tests(run_id, test, outcome, seconds) VALUES(?,?,'pass',0.01)",
+                    [(expired, f"t{i}") for i in range(50)])
+    assert store.prune_tests(con, 100, now, budget_s=-1) == 0
+    assert con.execute("SELECT COUNT(*) FROM tests").fetchone()[0] == 50  # the handler is gone: this read is not cut
+    assert store.prune_tests(con, 100, now) == 50
+    con.close()

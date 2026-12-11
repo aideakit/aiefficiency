@@ -872,7 +872,7 @@ def ingest(con, run_id: int, log_text: str | None = None) -> dict | None:
         # the import is committed, never inside it; prune_tests picks the rows outside the writer lock.
         from . import store
 
-        store.prune_tests(con, max(len(tests), store.IMPORT_PRUNE_MIN))
+        store.prune_tests(con, max(len(tests), store.IMPORT_PRUNE_MIN), budget_s=store.IMPORT_PRUNE_BUDGET_S)
         realtime = [c[0] for c in cases if c[1] == "fail" and realtime_bound(c[3])]
         if realtime:  # signals.evaluate keeps this key when it writes its notes
             con.execute("UPDATE run_meta SET notes=? WHERE run_id=?",
