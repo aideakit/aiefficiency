@@ -240,7 +240,7 @@ def test_the_v9_database_gets_slot_runs_and_keeps_its_rows(tmp_path):
 
 
 def test_a_run_checks_full_under_its_own_lock_is_recorded_as_a_runner_lock_bypass(project):
-    """1.10.0: a run_checks wrapper that owns the slot (AIEFF_RUN_CHECKS_OWNS_SLOT=1) takes its own lock, so the slot
+    """1.9.10: a run_checks wrapper that owns the slot (AIEFF_RUN_CHECKS_OWNS_SLOT=1) takes its own lock, so the slot
     leaves it alone, yet its full mode is a heavy run of the machine: the slot history records it. Its other modes stay
     unrecorded, like any light check."""
     owns = {"AIEFF_RUN_CHECKS_OWNS_SLOT": "1"}

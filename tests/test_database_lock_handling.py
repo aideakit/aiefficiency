@@ -159,7 +159,7 @@ def test_junit_import_prunes_after_its_transaction(project, monkeypatch, tmp_pat
 
 
 def test_prune_past_its_budget_keeps_the_rows_and_releases_the_connection(project):
-    """1.10.0: a spent budget interrupts the retention pick (a cold pick inside a post hook once took 6 s on a loaded
+    """1.9.10: a spent budget interrupts the retention pick (a cold pick inside a post hook once took 6 s on a loaded
     machine), the rows stay for the next import or the daily gc, and the connection works as before. No real-time
     bound: the budget is already spent."""
     import time

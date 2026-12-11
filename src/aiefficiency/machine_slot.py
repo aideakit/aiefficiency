@@ -427,7 +427,7 @@ def mode_for(display: str, argv: list[str] | None, cwd: str, cfg, *, heavy: bool
 
 
 # Why a check went without the slot, as a short tag for the slot record (1.8.9, `slot_runs.bypass`). A "light check"
-# leaves no record (None); since 1.10.0 a run_checks --full under its own lock is recorded as "runner_lock".
+# leaves no record (None); since 1.9.10 a run_checks --full under its own lock is recorded as "runner_lock".
 BYPASS_TAGS = (("machine slot off", "slot_off"), ("inside a check that holds", "nested"),
                ("inside the process tree", "nested_tree"), ("the project's full check is light", "light_history"),
                ("run_checks takes the machine lock itself", "runner_lock"))
@@ -446,7 +446,7 @@ def slot_class(display: str, argv: list[str] | None, cwd: str, cfg, *, heavy: bo
 
     invocation = classify.parse_run_checks(display, cwd, tuple(argv) if argv else None)
     if invocation is not None:
-        # 1.10.0: the runner takes its own lock, yet its full mode is a heavy run of this machine; it gets a bypass
+        # 1.9.10: the runner takes its own lock, yet its full mode is a heavy run of this machine; it gets a bypass
         # record ("runner_lock") so the slot history sees it.
         return "full" if "--full" in invocation.args else None
     full = str(((cfg.checks or {}) if cfg is not None else {}).get("full") or "")

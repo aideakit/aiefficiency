@@ -1,8 +1,8 @@
 # Changelog
 
-Versions use `x.y.n` with `n` from 0 to 9.
+Versions use `x.y.n` with `n` from 0 to 9; 1.9.10 is a one-off exception.
 
-## 1.10.0
+## 1.9.10
 
 **Upgrading from 1.9.9.** `aieff update` installs it and refreshes the rules block. After a manual update, run `deploy` and then `install --rules-only`. The hook commands and the database schema did not change, so Codex does not ask to approve the hooks again and `rollback` returns to 1.9.9 on the same state.
 

@@ -91,7 +91,7 @@ HOOK_NO_POST_S = 6 * 3600
 PASS_KEEP_DAYS = 2
 SLOW_PASS_KEEP_DAYS = 7
 IMPORT_PRUNE_MIN = 2_000
-IMPORT_PRUNE_BUDGET_S = 0.5  # 1.10.0: retention work of an import (often inside a post hook); lock waits not counted
+IMPORT_PRUNE_BUDGET_S = 0.5  # 1.9.10: retention work of an import (often inside a post hook); lock waits not counted
 GC_PRUNE_MAX = 15_000  # 20 000 took 150-204 ms on a real copy; keep the daily gc under ~200 ms
 # The per-test indexes: a run's rows and one test of a run (all readers look tests up run by run through
 # run_meta), and the failures of a run. They replace tests_run(run_id) and tests_test(test, outcome), whose random
@@ -366,7 +366,7 @@ def prune_tests(con: sqlite3.Connection, limit: int, now: float | None = None, b
     the lock, on a loaded machine, it kept hooks out for up to 38 s). The delete then only re-checks what can change in
     between: a new failure of the test keeps its passes, as the pick itself would have done. Age only grows.
 
-    1.10.0: `budget_s` bounds the SQLite work of the call (pick and delete; a wait for the writer lock is not counted,
+    1.9.10: `budget_s` bounds the SQLite work of the call (pick and delete; a wait for the writer lock is not counted,
     the progress handler does not run then); past it SQLite interrupts the statement and 0 is
     returned, the rows stay for the next import or the daily gc. On a loaded machine a cold pick inside a post hook
     took 6 s and hit the hook deadline (warm: ~40 ms on 280 000 rows)."""

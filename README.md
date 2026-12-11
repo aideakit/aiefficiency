@@ -4,7 +4,7 @@
 
 AIEFFICIENCY is a set of local hooks and a command-line tool for Claude Code and Codex. It records the checks your agents run as receipts that say what ran, on which files and with what outcome; lets other agents and later sessions read a receipt, or reuse it through `aieff run` while its inputs are unchanged; makes heavy test runs take turns on one machine; and reports where check time goes. It promises no time savings: the measured costs and gains, including where it did not help, are under [Performance and benchmarks](#performance-and-benchmarks).
 
-Version 1.10.0 · Windows · Python 3.11+ · standard library only · optional 24h GitHub Releases check, no telemetry · [MIT license](LICENSE)
+Version 1.9.10 · Windows · Python 3.11+ · standard library only · optional 24h GitHub Releases check, no telemetry · [MIT license](LICENSE)
 
 [Quick start](#quick-start) · [Features](#key-features) · [Benchmarks](docs/benchmarks/README.md) · [Examples](examples/README.md) · [Documentation](#documentation) · [Changelog](CHANGELOG.md)
 
